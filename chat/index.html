@@ -84,6 +84,8 @@ body.chat-open #main{display:flex}
 .m .who{display:block;font-size:12.8px;font-weight:500;color:var(--g);margin-bottom:1px}
 .m a{color:#027eb5}
 .m audio{display:block;width:250px;max-width:100%;height:40px;margin-bottom:2px}
+.proof{margin-top:6px;border:1px solid;border-radius:7px;padding:6px 9px;font-size:12.5px;line-height:1.6;white-space:normal;clear:both}
+.pbtn{border:none;background:rgba(0,0,0,.06);border-radius:12px;padding:3px 10px;font-size:12px;margin-top:4px}
 .day{display:flex;justify-content:center;margin:10px 0 6px}.day span{background:var(--side);color:var(--mu);font-size:12.5px;padding:5px 12px;border-radius:7.5px;box-shadow:0 1px .5px rgba(11,20,26,.13)}
 .warn{padding:8px 14px;font-size:13px;text-align:center;flex:none;background:#fff7d6;color:#54430e}
 .warn.r{background:#fde8e8;color:#8a1c1c}
@@ -330,7 +332,7 @@ async function openChat(id, fromPop){
   try{
     const r = await api(`/api/wa/conversations/${S.cur}/messages`);
     if(S.cur !== String(id)) return;
-    S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); $('msgs').innerHTML = ''; $('msgs').dataset.day = ''; $('msgs').dataset.lastDir = ''; addMsgs(r.messages || [], true);
+    S.proofs = r.proofs || {}; S.msgs = {}; S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); $('msgs').innerHTML = ''; $('msgs').dataset.day = ''; $('msgs').dataset.lastDir = ''; addMsgs(r.messages || [], true);
     markRead(); botAuto();
   }catch(e){ $('msgs').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   clearInterval(S.ci); S.ci = setInterval(() => { if(!document.hidden) pollChat(); }, 3000);
@@ -406,8 +408,37 @@ function msgHtml(m, first){
   else if(m.type === 'location'){ const ll = String(body).match(/-?\d+\.\d+/g); inner = ll && ll.length >= 2 ? `<a href="https://maps.google.com/?q=${ll[0]},${ll[1]}" target="_blank">📍 افتح اللوكيشن</a>` : '📍 ' + linkify(body); }
   else inner = linkify(body || ({ template:'📋 قالب', button:'🔘 زرار', interactive:'🔘 اختيار', reaction:'👍' })[m.type] || '');
   const out = m.dir === 'out';
+  (S.msgs || (S.msgs = {}))[m.id] = m;
+  if(!out && m.type === 'image') inner += proofBox(m);
   const who = out && first && m.sent_by && m.sent_by !== S.me ? `<span class="who">${esc(agName(m.sent_by))}</span>` : '';
   return `<div class="ln ${out ? 'o' : 'i'} ${first ? 'first' : ''}" data-id="${m.id}"><div class="m">${who}${inner}<span class="meta">${hm(m.ts)}${out ? ` <span data-st="${m.id}">${TICK[m.status] || '🕓'}</span>` : ''}</span>${m.status === 'failed' && m.error ? `<div style="font-size:11.5px;color:#ea0038;clear:both">${esc(m.error)}</div>` : ''}</div></div>`;
+}
+// 🧾 الحكم على صورة التحويل (زي OrderPro)
+function proofBox(m){
+  const p = m.wamid ? (S.proofs || {})[m.wamid] : null;
+  if(!p) return `<div style="margin-top:6px;white-space:normal"><button class="pbtn" onclick="checkProof(${m.id},this)">🔍 افحص صورة التحويل</button></div>`;
+  const r = p.result || {};
+  const L = r.declined ? ['❌','التحويل اترفض من InstaPay','#b91c1c','#fef2f2'] : ({ green:['🟢','سليمة','#047857','#ecfdf5'], yellow:['🟡','راجعها بعينك','#92400e','#fffbeb'], red:['🔴','مشبوهة','#b91c1c','#fef2f2'] }[p.level] || ['⚪','—','#555','#f3f4f6']);
+  const lines = [...(p.reasons || []).map(t => '❌ ' + t), ...(p.warn || []).map(t => '⚠️ ' + t)];
+  return `<div class="proof" style="background:${L[3]};border-color:${L[2]}44;color:${L[2]}">
+    <b>${L[0]} ${L[1]}</b>${p.order_id ? ` · طلب <bdi dir="ltr">${esc(String(p.order_id).replace(/^SH-/, ''))}</bdi>` : ''}
+    ${lines.length ? '<div>' + lines.map(esc).join('<br>') + '</div>' : ''}
+    <div style="color:#667781;direction:ltr;text-align:right;font-size:11.5px">${r.stars != null ? 'C' + '*'.repeat(Math.min(12, r.stars)) + ' · ' : ''}${esc((r.amounts || []).join('/') || '—')} EGP${r.expected != null ? ' (order ' + esc(r.expected) + ')' : ''}${r.ref ? ' · ref ' + esc(r.ref) : ''}</div>
+    <button class="pbtn" onclick="checkProof(${m.id},this)">🔄 افحص تاني</button></div>`;
+}
+async function checkProof(id, btn){
+  const m = (S.msgs || {})[id]; if(!m) return;
+  let oid = S.contact?.flow_order || '';
+  if(!oid) oid = prompt('رقم الطلب اللي الصورة دي ليه؟ (فاضي = من غير مقارنة مبلغ)') || '';
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ بفحص…'; }
+  try{
+    const r = await api(`/api/wa/messages/${id}/check`, { method:'POST', body: oid ? { order_id:oid } : {} });
+    S.proofs[m.wamid || ('local-' + m.id)] = { level:r.level, reasons:r.reasons, warn:r.warn, result:{ ...r.result, expected:r.expected }, order_id: oid ? (/^SH-/.test(oid) ? oid : 'SH-' + oid) : null };
+    if(!m.wamid) m.wamid = 'local-' + m.id;
+    const el = document.querySelector(`.ln[data-id="${id}"]`);
+    if(el){ const first = el.classList.contains('first'); el.outerHTML = msgHtml(m, first); }
+    pollChat();
+  }catch(e){ toast(e.message, 4000); if(btn){ btn.disabled = false; btn.textContent = '🔍 افحص'; } }
 }
 function addMsgs(ms, first){
   if(!ms.length) return;
@@ -431,6 +462,7 @@ async function pollChat(){
     const r = await api(`/api/wa/conversations/${id}/messages?after=${S.last}&since_status=${S.lastStat || S.last}`);
     if(S.cur !== id) return;
     if(r.contact){ S.contact = r.contact; renderBars(); }
+    Object.assign(S.proofs || (S.proofs = {}), r.proofs || {});
     if('ready' in r && JSON.stringify(r.ready || null) !== JSON.stringify(S.ready || null)){ S.ready = r.ready || null; readyRender(); }
     const ins = (r.messages || []).some(m => m.dir === 'in');
     addMsgs(r.messages || []);
@@ -637,7 +669,7 @@ async function openSettings(stay){
       <div style="font-size:12px;color:var(--mu);margin-top:6px">23-9 = من 11 بالليل لحد 9 الصبح</div></div>
     ${S.push.ai_can ? `<div class="card"><div style="color:var(--g);font-size:14px">Lax Bot</div><label class="sw"><span>حط توقيع «${esc(S.push.ai_sign || '— Lax Bot 🤖')}» على الرد المقترح</span><input type="checkbox" ${localStorage.getItem('laxchat_sign') === '1' ? 'checked' : ''} onchange="localStorage.setItem('laxchat_sign',this.checked?'1':'0')"></label></div>` : ''}
     <div class="card"><button class="btn" onclick="pushTest(this)">📨 جرّب إشعار</button><div style="height:10px"></div><button class="btn o" onclick="logout()">خروج</button></div>
-    <div style="text-align:center;color:var(--mu);font-size:11.5px;padding:14px">Lax Chat v5</div>`;
+    <div style="text-align:center;color:var(--mu);font-size:11.5px;padding:14px">Lax Chat v6</div>`;
 }
 
 window.addEventListener('popstate', e => {
