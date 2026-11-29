@@ -12680,7 +12680,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1100';
+const UI_BUILD = 'v1101';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46005,8 +46005,10 @@ const WF_TYPES = {
 };
 const WF_VARS_ORDER = ['{order_no}','{due}','{total}','{cod}','{eta}','{courier_name}','{courier_phone}','{area}'];   // 🚚 v1093: {cod} المطلوب بالرقم · {eta} الوصول المتوقع (من المندوب)
 const WF_STATUSES = ['جاري التوصيل','مكتمل','مرتجع','ملغي'];
-const WF_ACTS = { open_human:'🧑‍💼 حوّل لخدمة العملاء (الشات يتفتح)', close:'🔒 اقفل الشات', done:'✅ خلّص (من غير انتظار رد)', assign:'👤 وزّع على موظف' };
-const WF_CONDS = { in_hours:'🕐 جوه مواعيد العمل؟', has_orders:'🛍️ العميل طلب مننا قبل كده؟', paid:'💳 الطلب مدفوع؟', total_gt:'💰 إجمالي الطلب أكبر من…؟' };
+const WF_ACTS = { open_human:'🧑‍💼 حوّل لخدمة العملاء (الشات يتفتح)', close:'🔒 اقفل الشات', done:'✅ خلّص (من غير انتظار رد)', assign:'👤 وزّع على موظف',
+  proof_wait:'🧾 استنى صورة التحويل (InstaPay)', pickup_ok:'🏪 سجّل تأكيد الاستلام على الطلب', to_ship:'🚚 حوّل الطلب من استلام لشحن', to_cash:'💵 حوّل الطلب لكاش', set_status:'🏷️ غيّر حالة المحادثة' };   // 🔁 v1101
+const WF_CONDS = { in_hours:'🕐 جوه مواعيد العمل؟', has_orders:'🛍️ العميل طلب مننا قبل كده؟', paid:'💳 الطلب مدفوع؟', total_gt:'💰 إجمالي الطلب أكبر من…؟',
+  pay_has:'💸 طريقة الدفع فيها كلمة…؟', ship_has:'🚚 طريقة الشحن فيها كلمة…؟', distributed:'📦 الطلب اتوزّع / بدأ يتجهّز؟' };   // 🔁 v1101
 const WF_TRIG = { wa_first:'👋 أول رسالة من العميل (أو بعد غياب)', wa_keyword:'🔤 العميل كتب كلمة معيّنة',
   order_courier:'🛵 الطلب اتوزّع على مندوب', order_printed:'🖨️ ورقة التوصيل اتطبعت', order_status:'🔄 حالة الطلب اتغيّرت', order_ofd:'🚚 المندوب بعت «خرج للتوصيل» من Stars',
   order_new:'🆕 طلب جديد اتعمل', order_delivered:'✅ الطلب اتسلّم', cart_abandoned:'🛒 سلة متسابة', payment_failed:'💳 الدفع أونلاين فشل',
@@ -46111,7 +46113,22 @@ function wfSysSide(){
       ${long ? `<textarea class="form-input" rows="4" id="wfs-${k}" style="width:100%;line-height:1.7">${val}</textarea>` : `<input class="form-input" id="wfs-${k}" style="width:100%" value="${val}">`}
       ${x.note ? `<div style="font-size:11px;color:var(--muted)">${escapeHtml(x.note)}</div>` : ''}
       <button class="btn btn-xs btn-ghost" style="margin-top:3px" onclick="wfSysSave('${k}', this)">💾 احفظ</button></div>`; };
-  $('wf-side').innerHTML = `<div style="font-weight:800;margin-bottom:8px">${escapeHtml(_sFill(d.sysTitle))}</div>
+  // 📋 v1101: القالب بتفاصيله (النص + الزراير + الحالة) زي الفلوهات العادية
+  let tp = '';
+  if(n.type === 'tpl'){
+    if(!_wf.tpls){ apiFetch('/api/wf/templates/list', 'GET').then(t => { _wf.tpls = (t && t.templates) || []; if(_wf.sys) wfSysSide(); }); tp = '<div style="color:var(--muted);font-size:12px">⏳ بيحمّل القالب…</div>'; }
+    else {
+      const tk = (d.cfg || []).find(k => /_tpl$/.test(k)) || ({ start:'wa_start_tpl' })[_wf.sys];
+      const nm = String(_wfSysCfg[tk]?.value ?? _sv(tk) ?? '').trim();
+      const t = (_wf.tpls || []).find(x => x.name === nm && x.lang === 'ar') || (_wf.tpls || []).find(x => x.name === nm);
+      tp = !t ? `<div style="color:#b45309;font-size:12px;margin-bottom:8px">القالب «${escapeHtml(nm || '—')}» مش لاقيه في Meta</div>`
+        : `<div style="font-size:12px;font-weight:700">📋 ${escapeHtml(t.name)} (${t.lang})${t.category ? ' · ' + escapeHtml(t.category) : ''}</div>
+          <div style="margin-top:6px;padding:8px 10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;font-size:12.5px;white-space:pre-wrap;line-height:1.7">${escapeHtml(t.body || '')}</div>
+          ${(t.buttons || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">${t.buttons.map(b => `<span style="border:1px solid #93c5fd;color:#1d4ed8;border-radius:99px;padding:2px 9px;font-size:11.5px">${b.type === 'URL' ? '🔗 ' : b.type === 'PHONE_NUMBER' ? '📞 ' : '↩️ '}${escapeHtml(b.text)}</span>`).join('')}</div>` : ''}
+          <div style="font-size:11.5px;margin:6px 0 10px">${t.status === 'APPROVED' ? '<span style="color:#16a34a">✅ متوافق عليه</span>' : t.status === 'REJECTED' ? '<span style="color:#dc2626">❌ مرفوض</span>' : '<span style="color:#b45309">⏳ ' + escapeHtml(t.status || '') + '</span>'}</div>`;
+    }
+  }
+  $('wf-side').innerHTML = `<div style="font-weight:800;margin-bottom:8px">${escapeHtml(_sFill(d.sysTitle))}</div>${tp}
     ${(d.cfg || []).length ? (d.cfg || []).map(field).join('') : '<div style="font-size:12px;color:var(--muted)">الخطوة دي تلقائية ومفيهاش إعدادات</div>'}
     <div style="font-size:11px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px;margin-top:6px">🔒 فلو سيستم: النصوص والإعدادات بتتعدّل من هنا وبتشتغل على طول. الخطوات نفسها ثابتة.</div>`;
 }
@@ -46171,6 +46188,7 @@ function _wfOuts(n){
   if(d.outs) return d.outs.map(o => ({ ...o, label:_sFill(o.label) }));   // 🔒 v1098
   if(n.type === 'msg' && (d.mode === 'buttons' || d.mode === 'list')) return (d.buttons || []).map(b => ({ key:b.id, label:b.label || '…' }));
   if(n.type === 'cond') return [{ key:'yes', label:'✅ آه', cls:'yes' }, { key:'no', label:'❌ لأ', cls:'no' }];
+  if(n.type === 'act' && d.kind === 'to_ship') return [{ key:'ok', label:'✅ اتحوّل', cls:'yes' }, { key:'no', label:'⚠️ كان اتوزّع', cls:'no' }];
   if(n.type === 'ship') return [{ key:'out', label:'بعد ما يختار المنطقة' }];
   if(n.type === 'wait') return [{ key:'out', label:`بعد ${_wfDur(d.minutes)}` }];
   if(n.type === 'tpl'){ const t = _wfTpl(d); const q = (t?.buttons || []).map((b, i) => b.type === 'QUICK_REPLY' ? { key:'q' + i, label:b.text } : null).filter(Boolean); return q.length ? q : [{ key:'out', label:'' }]; }
@@ -46208,7 +46226,7 @@ function wfDraw(){
     items.push(`<div class="wfn t-${n.type} ${_wf.sel === id ? 'sel' : ''}" style="left:${cx - W / 2}px;top:${y}px" onclick="event.stopPropagation();wfSelect('${id}')">
       <div class="hd">${n.data?.sysTitle ? '' : T.ic + ' '}${escapeHtml(_wfNodeTitle(n))}</div><div class="bd">${escapeHtml(_wfNodeBody(n)) || '<span style="color:#94a3b8">— فاضي —</span>'}</div>
       ${sent ? `<span class="st" title="آخر 30 يوم">${sent}×</span>` : ''}</div>`);
-    if(n.type === 'act' && n.data?.kind !== 'assign' && !(n.next || {}).out) return;    // نهاية طبيعية
+    if(n.type === 'act' && ['open_human','close','done'].includes(n.data?.kind) && !(n.next || {}).out) return;    // نهاية طبيعية
     let xx = x0;
     for(const o of outs){
       const cid = (n.next || {})[o.key];
@@ -46255,8 +46273,10 @@ function _wfNodeBody(n){
   if(n.type === 'sms') return d.text || '';
   if(n.type === 'msg') return (d.text || '') + (d.mode === 'link' ? `\n🔗 ${d.link_label || ''}` : '');
   if(n.type === 'ship') return (d.text || '') + `\n(${_wf.regions.length} منطقة — السعر من إعدادات التوصيل)`;
-  if(n.type === 'cond') return d.kind === 'in_hours' ? `${d.hours || '10-17'} · إجازة: ${d.off_days || '—'}` : d.kind === 'total_gt' ? `> ${d.value || 0} ج` : '';
-  if(n.type === 'act') return d.kind === 'assign' ? (d.user || '— اختار موظف —') : ({ open_human:'الشات يتفتح ويبقى «مستني رد»', close:'الشات يتقفل', done:'الفلو يخلص من غير انتظار' })[d.kind] || '';
+  if(n.type === 'cond') return d.kind === 'in_hours' ? `${d.hours || '10-17'} · إجازة: ${d.off_days || '—'}` : d.kind === 'total_gt' ? `> ${d.value || 0} ج`
+    : d.kind === 'pay_has' ? (d.words || '—') : d.kind === 'ship_has' ? `${d.words || '—'}${d.except ? ' · ماعدا ' + d.except : ''}` : '';
+  if(n.type === 'act') return d.kind === 'assign' ? (d.user || '— اختار موظف —') : d.kind === 'set_status' ? (d.status || '—') + (d.users ? ' · ' + d.users : '')
+    : ({ open_human:'الشات يتفتح ويبقى «مستني رد»', close:'الشات يتقفل', done:'الفلو يخلص من غير انتظار', proof_wait:'العميل يبعت الصورة ← المراجعة التلقائية', pickup_ok:'ملاحظة + سجل على الطلب', to_ship:'بيحسب مصاريف الشحن من شوبيفاي', to_cash:'طريقة الدفع تبقى كاش' })[d.kind] || '';
   return '';
 }
 function wfSelect(id){ _wf.sel = id; wfMenuClose(); wfDraw(); wfSide(); }
@@ -46320,6 +46340,7 @@ function wfSide(){
   let h = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="font-size:18px">${T.ic || ''}</span><b style="font-size:14px">${escapeHtml(_wfNodeTitle(n))}</b></div>`;
   if(n.type === 'start'){
     const t = d.trigger || {};
+    if(t.replaces) h += `<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px">🔁 الفلو ده بديل لأوتوماتيك السيستم (<b>${t.replaces === 'wa_pickup_on' ? 'الاستلام من المحل' : t.replaces === 'wa_instapay_on' ? 'InstaPay' : escapeHtml(t.replaces)}</b>).<br>لما تنشره ← القديم بيتقفل لوحده. لو وقّفته ← القديم بيرجع زي ما كان.</div>`;
     h += `<label>الفلو يبدأ لما…</label><select class="form-input" onchange="_wfSet('data.trigger.type', this.value);wfSide()">${Object.entries(WF_TRIG).map(([k, v]) => `<option value="${k}" ${t.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     if(t.type === 'wa_first') h += `<label>يعتبر «راجع» لو ما كلّمناش بقاله كام يوم</label><input type="number" class="form-input" min="1" value="${t.days ?? 30}" style="width:110px" oninput="_wfSet('data.trigger.days', Number(this.value)||30)">
       <div style="font-size:11px;color:var(--muted);margin-top:6px">العميل الجديد خالص بيدخل على طول. لو فيه أكتر من فلو ترحيب منشور، أقدم واحد بس اللي بيشتغل.</div>`;
@@ -46369,6 +46390,9 @@ function wfSide(){
     h += `<label>الشرط</label><select class="form-input" onchange="_wfSet('data.kind', this.value);wfSide()">${Object.entries(WF_CONDS).map(([k, v]) => `<option value="${k}" ${d.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     if(d.kind === 'total_gt') h += inp('value', 'المبلغ (ج)', '2000', 10, true);
     if(d.kind === 'in_hours') h += inp('hours', 'المواعيد (من-لحد بالساعة)', '10-17', 10, true) + inp('off_days', 'أيام الإجازة', 'fri', 40, true) + `<div style="font-size:11px;color:var(--muted)">sat sun mon tue wed thu fri — مفصولة بفاصلة</div>`;
+    if(d.kind === 'pay_has') h += inp('words', 'كلمات في طريقة الدفع (بفاصلة)', 'instapay,انستا', 300, true);
+    if(d.kind === 'ship_has') h += inp('words', 'كلمات في طريقة الشحن (بفاصلة)', 'trivium', 300, true) + inp('except', 'ماعدا لو فيها (بفاصلة)', 'obour', 300, true);
+    if(d.kind === 'distributed') h += `<div style="font-size:11px;color:var(--muted)">آه = اتحدد مندوب / بوسطة / بدأ تجهيز / الحالة مش «جديد»</div>`;
     h += `<div style="font-size:11.5px;margin-top:8px">الرسمة بتتفرع لـ <b style="color:#16a34a">✅ آه</b> و <b style="color:#dc2626">❌ لأ</b> — كمّل كل فرع من الـ ＋ اللي تحته.</div>`;
   }
   if(n.type === 'act'){
@@ -46377,6 +46401,13 @@ function wfSide(){
       const sel = new Set(String(d.user || '').split(/[\s,،]+/).filter(Boolean));
       h += `<label>على مين؟ (لو أكتر من واحد ← الأقل شغل)</label><div style="display:flex;flex-wrap:wrap;gap:6px">${_wf.users.map(u => `<label style="display:inline-flex;gap:5px;align-items:center;font-weight:600;color:inherit;margin:0;padding:4px 9px;border:1px solid var(--border);border-radius:99px"><input type="checkbox" ${sel.has(u.username) ? 'checked' : ''} onchange="const s=new Set(String(_wf.g.nodes[_wf.sel].data.user||'').split(/[\\s,،]+/).filter(Boolean));this.checked?s.add('${escapeHtml(u.username)}'):s.delete('${escapeHtml(u.username)}');_wfSet('data.user',[...s].join(','))"> ${escapeHtml(u.name || u.username)}</label>`).join('')}</div>`;
     }
+    if(d.kind === 'set_status'){
+      h += inp('status', 'الحالة', 'قيد المتابعة', 60, true);
+      const sel = new Set(String(d.users || '').split(/[\s,،]+/).filter(Boolean));
+      h += `<label>وزّع على (اختياري — الأقل شغل)</label><div style="display:flex;flex-wrap:wrap;gap:6px">${_wf.users.map(u => `<label style="display:inline-flex;gap:5px;align-items:center;font-weight:600;color:inherit;margin:0;padding:4px 9px;border:1px solid var(--border);border-radius:99px"><input type="checkbox" ${sel.has(u.username) ? 'checked' : ''} onchange="const s=new Set(String(_wf.g.nodes[_wf.sel].data.users||'').split(/[\\s,،]+/).filter(Boolean));this.checked?s.add('${escapeHtml(u.username)}'):s.delete('${escapeHtml(u.username)}');_wfSet('data.users',[...s].join(','))"> ${escapeHtml(u.name || u.username)}</label>`).join('')}</div>`;
+    }
+    if(d.kind === 'to_ship') h += `<div style="font-size:11.5px;margin-top:8px">بيتفرع لـ <b style="color:#16a34a">✅ اتحوّل</b> (استخدم <code>{fee}</code> في الرسالة) و <b style="color:#dc2626">⚠️ كان اتوزّع</b> (بيروح «تحويلات من المحل»).</div>`;
+    if(d.kind === 'proof_wait') h += `<div style="font-size:11px;color:var(--muted);margin-top:8px">الشات بيتفتح، ولما العميل يبعت الصورة بيتعمل نفس الفحص والمراجعة بتوع InstaPay.</div>`;
     h += `<div style="font-size:11px;color:var(--muted);margin-top:8px">${d.kind === 'open_human' ? 'الشات بيتفتح ويبقى «مستني رد» — من غيره الشات بيفضل مقفول طول ما العميل بيدوس زراير.' : d.kind === 'done' ? 'الفلو يخلص والشات مش هيبان إنه مستني رد.' : ''}</div>`;
   }
   if(n.type === 'wait'){
@@ -46406,13 +46437,13 @@ async function wfPublish(){
   if(!confirm(_wf.f.live ? 'تنشر التعديلات؟ العملاء هيشوفوها من الرسالة الجاية.' : 'تنشر الفلو ده؟ هيبدأ يشتغل على العملاء الحقيقيين على طول.')) return;
   const r = await apiFetch(`/api/wf/${_wf.id}/publish`, 'POST', {});
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
-  toast('🚀 اتنشر'); _wf.id = null; const id = _wf.f.id; await wfPageLoad(); wfOpen(id);
+  toast(r.legacy === 'off' ? '🚀 اتنشر — والأوتوماتيك القديم اتقفل' : '🚀 اتنشر'); _wf.id = null; const id = _wf.f.id; await wfPageLoad(); wfOpen(id);
 }
 async function wfUnpublish(){
   if(!confirm('توقّف الفلو؟ مش هيشتغل على حد لحد ما تنشره تاني.')) return;
   const r = await apiFetch(`/api/wf/${_wf.id}/publish`, 'POST', { on:false });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
-  toast('⏸️ اتوقف'); const id = _wf.id; _wf.id = null; await wfPageLoad(); wfOpen(id);
+  toast(r.legacy === 'on' ? '⏸️ اتوقف — والأوتوماتيك القديم رجع' : '⏸️ اتوقف'); const id = _wf.id; _wf.id = null; await wfPageLoad(); wfOpen(id);
 }
 async function wfDelete(){
   if(!confirm(`تمسح «${_wf.f.name}» خالص؟`)) return;
