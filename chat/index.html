@@ -107,6 +107,8 @@ body.chat-open #main{display:flex}
 .botb{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .botb button{border:none;background:var(--side);color:var(--tx);border-radius:14px;padding:6px 12px;font-size:13px}
 .botb button.p{background:var(--g);color:#fff}
+.rdy{background:#e8f1ff;color:#0b3a82}
+@media (prefers-color-scheme:dark){.rdy{background:#0d2a52;color:#cfe2ff}}
 .botc input{width:100%;border:none;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13.5px;background:var(--side);outline:none}
 .card{background:var(--side);padding:14px 18px;border-bottom:8px solid var(--hd)}
 .sw{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--bd);font-size:15px}
@@ -169,6 +171,7 @@ body.chat-open #main{display:flex}
       <div class="ord" id="c-ord" hidden></div>
       <div class="msgs" id="msgs"></div>
       <div id="c-bars"></div>
+      <div class="botp" id="readyp" hidden></div>
       <div class="botp" id="botp" hidden></div>
       <div class="qr" id="qr"></div>
       <div class="cmp" id="cmp">
@@ -311,7 +314,7 @@ function renderList(){
 
 async function openChat(id, fromPop){
   if(S.rec) recStop(true);
-  S.cur = String(id); S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null;
+  S.cur = String(id); S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true;
   $('msgs').innerHTML = '<div class="empty">⏳</div>'; $('c-name').textContent = ''; $('c-sub').textContent = ''; $('c-ord').hidden = true; $('c-bars').innerHTML = ''; $('qr').innerHTML = ''; $('botp').hidden = true; $('b-bot').hidden = true;
   const li = S.list.find(x => x.wa_id === S.cur); if(li){ $('c-name').textContent = chIco(li.channel) + nameOf(li); li.unread = 0; }
   view('chat'); renderList();
@@ -320,7 +323,7 @@ async function openChat(id, fromPop){
   try{
     const r = await api(`/api/wa/conversations/${S.cur}/messages`);
     if(S.cur !== String(id)) return;
-    S.contact = r.contact; S.ai = r.ai || null; renderHead(r); $('msgs').innerHTML = ''; $('msgs').dataset.day = ''; $('msgs').dataset.lastDir = ''; addMsgs(r.messages || [], true);
+    S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); $('msgs').innerHTML = ''; $('msgs').dataset.day = ''; $('msgs').dataset.lastDir = ''; addMsgs(r.messages || [], true);
     markRead(); botAuto();
   }catch(e){ $('msgs').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   clearInterval(S.ci); S.ci = setInterval(() => { if(!document.hidden) pollChat(); }, 3000);
@@ -387,6 +390,7 @@ async function pollChat(){
     const r = await api(`/api/wa/conversations/${id}/messages?after=${S.last}&since_status=${S.lastStat || S.last}`);
     if(S.cur !== id) return;
     if(r.contact){ S.contact = r.contact; renderBars(); }
+    if('ready' in r && JSON.stringify(r.ready || null) !== JSON.stringify(S.ready || null)){ S.ready = r.ready || null; readyRender(); }
     const ins = (r.messages || []).some(m => m.dir === 'in');
     addMsgs(r.messages || []);
     for(const u of r.status_updates || []){ const e = document.querySelector(`[data-st="${u.id}"]`); if(e) e.innerHTML = TICK[u.status] || ''; }
@@ -397,7 +401,10 @@ function markRead(){ if(S.cur) api(`/api/wa/conversations/${S.cur}/read`, { meth
 async function sendText(){
   const t = $('txt'), text = t.value.trim(); if(!text || !S.cur) return;
   t.value = ''; autoH(t); sendIcon(); t.focus();
-  try{ const r = await api(`/api/wa/conversations/${S.cur}/send`, { method:'POST', body:{ text } }); if(r.message) addMsgs([r.message], true); }
+  const ready = !!(S.readySend && S.ready);
+  try{ const r = await api(`/api/wa/conversations/${S.cur}/send`, { method:'POST', body:{ text, ...(ready ? { ready:true } : {}) } }); if(r.message) addMsgs([r.message], true);
+    if(ready){ S.ready = null; S.readySend = false; readyRender();
+      if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
   catch(e){ toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
 }
 async function sendMedia(blob, mime, filename, extra){
@@ -473,7 +480,26 @@ function recStop(cancel){
 }
 
 // ── 🤖 Lax Bot ──
+// ✅ رد «وصل التحويل» الجاهز + تأكيد الدفع على شوبيفاي (زي OrderPro)
+function readyRender(){
+  const p = $('readyp'), rd = S.ready;
+  if(!rd || (S.contact && S.contact.window_open === false)){ p.hidden = true; return; }
+  const L = { ship:'🚚 شحن', pickup:'🏪 استلام من الفرع', express:'⚡ Same Day', transit:'📦 استلام من العبور' }[rd.kind] || '';
+  p.hidden = false; $('botp').hidden = true;
+  p.innerHTML = `<div class="botc rdy"><div class="h"><span style="flex:1">✅ رد جاهز بعد مراجعة التحويل${L ? ' · ' + L : ''} · طلب <bdi dir="ltr">${esc(String(rd.order_id).replace(/^SH-/, ''))}</bdi></span><button class="ic" style="width:28px;height:28px;font-size:15px" onclick="$('readyp').hidden=true" aria-label="قفل">✕</button></div>
+    <div class="t">${esc(rd.text)}</div>
+    <div class="botb"><button class="p" onclick="readyUse(true)">${rd.zero ? '✅ تأكيد الدفع + إرسال' : '📨 إرسال'}</button><button onclick="readyUse(false)">✏️ تعديل</button></div>
+    ${rd.zero ? '<div style="font-size:12px;margin-top:6px;opacity:.85">بيبعت الرد للعميل، وبيعلّم الطلب <b>Paid على شوبيفاي</b> (التحصيل بيتصفّر)، وبيبعت التحويل لمراجعة المحاسب.</div>' : ''}</div>`;
+  const m = $('msgs'); requestAnimationFrame(() => { m.scrollTop = m.scrollHeight; });
+}
+async function readyUse(send){
+  const rd = S.ready; if(!rd) return;
+  if(send && rd.zero && !confirm(`تأكيد الدفع لطلب ${String(rd.order_id).replace(/^SH-/, '')}؟\nهيتعلّم Paid على شوبيفاي ويتبعت الرد للعميل.`)) return;
+  const t = $('txt'); t.value = rd.text; autoH(t); sendIcon(); S.readySend = true; $('readyp').hidden = true;
+  if(send) await sendText(); else t.focus();
+}
 function botAuto(){
+  if(S.ready) return;
   if(!S.ai?.can || !S.ai.auto) return;
   const sg = S.ai.suggest, lastIn = [...$('msgs').querySelectorAll('.ln.i')].pop();
   if(!lastIn) return;
@@ -570,7 +596,7 @@ async function openSettings(stay){
       <div style="font-size:12px;color:var(--mu);margin-top:6px">23-9 = من 11 بالليل لحد 9 الصبح</div></div>
     ${S.push.ai_can ? `<div class="card"><div style="color:var(--g);font-size:14px">Lax Bot</div><label class="sw"><span>حط توقيع «${esc(S.push.ai_sign || '— Lax Bot 🤖')}» على الرد المقترح</span><input type="checkbox" ${localStorage.getItem('laxchat_sign') === '1' ? 'checked' : ''} onchange="localStorage.setItem('laxchat_sign',this.checked?'1':'0')"></label></div>` : ''}
     <div class="card"><button class="btn" onclick="pushTest(this)">📨 جرّب إشعار</button><div style="height:10px"></div><button class="btn o" onclick="logout()">خروج</button></div>
-    <div style="text-align:center;color:var(--mu);font-size:11.5px;padding:14px">Lax Chat v3</div>`;
+    <div style="text-align:center;color:var(--mu);font-size:11.5px;padding:14px">Lax Chat v4</div>`;
 }
 
 window.addEventListener('popstate', e => {
