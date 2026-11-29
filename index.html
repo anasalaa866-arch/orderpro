@@ -2834,6 +2834,7 @@ tr:hover td{background:#fafbff}
   <!-- COURIERS -->
   <div class="page" id="page-couriers">
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+      <button class="btn btn-ghost" onclick="pushMgrOpen()">🔔 إشعارات المناديب</button>
       <button class="btn btn-ghost" onclick="openShopUsersManager()" style="border-color:var(--accent);color:var(--accent)">🏪 حسابات موظفي المحل</button>
       <button class="btn btn-primary" onclick="openM('m-courier')">＋ إضافة مندوب</button>
     </div>
@@ -12680,7 +12681,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1101';
+const UI_BUILD = 'v1102';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -15464,6 +15465,51 @@ async function _sha256Hash(str){
 }
 
 // ===== Shop Users Manager =====
+// ═══ 🔔 v1102: إشعارات المناديب (Stars) — مين مفعّل + رسالة من الإدارة ═══
+async function pushMgrOpen(){
+  const r = await apiFetch('/api/push/couriers', 'GET');
+  if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
+  let m = document.getElementById('m-push-mgr');
+  if(!m){ m = document.createElement('div'); m.id = 'm-push-mgr'; m.className = 'modal-overlay';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9000;display:flex;align-items:center;justify-content:center;padding:14px';
+    m.onclick = e => { if(e.target === m) m.remove(); }; document.body.appendChild(m); }
+  const K = r.kinds || {}, cs = r.couriers || [];
+  const ago = t => { if(!t) return '—'; const mi = Math.round((Date.now() - new Date(t)) / 60000); return mi < 60 ? mi + ' د' : mi < 1440 ? Math.round(mi / 60) + ' س' : Math.round(mi / 1440) + ' يوم'; };
+  const nm = id => cs.find(c => c.id === String(id))?.name || id;
+  m.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:16px 18px">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><h3 style="margin:0">🔔 إشعارات المناديب</h3>
+      <span style="font-size:12px;font-weight:800;color:${r.on ? '#16a34a' : '#b45309'}">${r.on ? '🟢 شغالة' : '⏸️ مقفولة'}</span>
+      <span style="font-size:11.5px;color:var(--muted)">(التشغيل والتذكير من الإعدادات ← إشعارات المناديب)</span>
+      <button class="btn btn-sm btn-ghost" style="margin-inline-start:auto" onclick="document.getElementById('m-push-mgr').remove()">✕</button></div>
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:12px">
+      <b style="font-size:13px">📢 رسالة من الإدارة</b>
+      <input id="pm-title" class="form-input" placeholder="العنوان (مثلاً: تنبيه)" style="margin-top:6px">
+      <textarea id="pm-body" class="form-input" rows="2" placeholder="الرسالة" style="margin-top:6px"></textarea>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+        <label style="font-size:12.5px;display:inline-flex;gap:5px;align-items:center"><input type="checkbox" id="pm-all" checked onchange="document.querySelectorAll('.pm-c').forEach(x=>x.disabled=this.checked)"> كل المفعّلين</label>
+        ${cs.filter(c => c.devices).map(c => `<label style="font-size:12px;display:inline-flex;gap:4px;align-items:center;border:1px solid var(--border);border-radius:99px;padding:3px 8px"><input type="checkbox" class="pm-c" value="${escapeHtml(c.id)}" disabled> ${escapeHtml(c.name)}</label>`).join('')}
+        <button class="btn btn-sm btn-primary" style="margin-inline-start:auto" onclick="pushMgrSend(this)">📨 ابعت</button></div>
+    </div>
+    <div class="tw"><table><thead><tr><th>المندوب</th><th>مفعّل؟</th><th>آخر إشعار وصل</th><th>اللي مختاره</th></tr></thead><tbody>
+      ${cs.map(c => `<tr><td>${escapeHtml(c.name)}</td><td>${c.devices ? '✅ ' + c.devices + ' موبايل' : '<span style="color:var(--muted)">❌ لأ</span>'}</td><td style="font-family:Roboto">${ago(c.last_ok)}</td>
+        <td style="font-size:11.5px">${Object.keys(K).map(k => `<span style="opacity:${c.prefs[k] ? 1 : .35}" title="${escapeHtml(K[k])}">${c.prefs[k] ? '●' : '○'} ${escapeHtml(K[k])}</span>`).join(' · ')}${c.prefs.quiet ? ' · 🌙 ' + escapeHtml(c.prefs.quiet_hours) : ''}</td></tr>`).join('') || '<tr><td colspan="4" style="color:var(--muted)">مفيش مناديب</td></tr>'}
+    </tbody></table></div>
+    <details style="margin-top:10px"><summary style="cursor:pointer;font-size:12.5px">🧾 آخر الإشعارات اللي اتبعتت</summary>
+      <div style="font-size:12px;margin-top:6px">${(r.log || []).map(l => `<div style="padding:3px 0;border-bottom:1px dashed var(--border)"><span style="font-family:Roboto;color:var(--muted)">${new Date(l.at).toLocaleString('en-GB', { hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit' })}</span> · ${escapeHtml(nm(l.courier_id))} · ${escapeHtml(l.title)} ${l.sent ? '✅' : '<span style="color:var(--muted)">(موصلش — مش مفعّل أو قافل النوع ده)</span>'}</div>`).join('') || '<span style="color:var(--muted)">لسه مفيش</span>'}</div></details>
+    <div style="font-size:11.5px;color:var(--muted);margin-top:10px">كل مندوب بيفعّل الإشعارات ويختار أنواعها من Stars ← «🔔 الإشعارات».</div>
+  </div>`;
+}
+async function pushMgrSend(btn){
+  const all = document.getElementById('pm-all').checked, ids = [...document.querySelectorAll('.pm-c:checked')].map(x => x.value);
+  const title = document.getElementById('pm-title').value.trim(), body = document.getElementById('pm-body').value.trim();
+  if(!title && !body){ toast('اكتب الرسالة'); return; }
+  if(!all && !ids.length){ toast('اختار مندوب'); return; }
+  btn.disabled = true;
+  const r = await apiFetch('/api/push/broadcast', 'POST', { all, ids, title, body });
+  btn.disabled = false;
+  if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
+  toast(`📨 وصلت لـ ${r.reached} من ${r.couriers}`); pushMgrOpen();
+}
 async function openShopUsersManager(){
   console.log('🏪 openShopUsersManager called');
   // جيب الحسابات الموجودة
