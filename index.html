@@ -12681,7 +12681,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1102';
+const UI_BUILD = 'v1103';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -38996,18 +38996,66 @@ function tmxAddSearch(){
     try{
       const r = await apiFetch(`/api/inventory/search?q=${encodeURIComponent(q)}&limit=15`);
       _tmxAddRes = r?.results || [];
-      const have = new Set((_tmx.data?.items || []).map(i => String(i.variant_id)));
-      box.innerHTML = _tmxAddRes.length ? _tmxAddRes.map((p, i) => {
-        const has = have.has(String(p.variant_id));
-        return `<div onclick="tmxAddPick(${i})" style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background=''">
-          ${_imgThumb(p.image_url, 30)}
-          <div style="flex:1;min-width:0"><div style="font-weight:700">${escapeHtml(p.product_title)}${p.variant_title && p.variant_title !== 'Default Title' ? ' · ' + escapeHtml(p.variant_title) : ''}</div>
-          <div style="font-size:10px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(p.barcode || p.sku || '')}</div></div>
-          ${has ? '<span style="font-size:10px;color:#16a34a;font-weight:800;white-space:nowrap">✓ موجود</span>' : '<span style="font-size:11px;color:#0e7490;font-weight:800">➕</span>'}
-        </div>`; }).join('') : '<div style="padding:10px;font-size:12px;color:var(--muted)">مفيش نتايج</div>';
+      _tmxAddDraw();
       box.style.display = 'block';
     }catch(e){ box.innerHTML = `<div style="padding:10px;color:var(--danger);font-size:12px">❌ ${escapeHtml(e.message)}</div>`; box.style.display = 'block'; }
   }, 300);
+}
+// ☑️ v1103: إضافة متعددة — علّم كذا صنف (حتى من أكتر من بحث) وضيفهم مرة واحدة
+const _tmxSel = new Map();
+function _tmxAddDraw(){
+  const box = $('tmx-add-res'); if(!box) return;
+  const have = new Set((_tmx.data?.items || []).filter(i => !(_tmx.removed || new Set()).has(String(i.variant_id))).map(i => String(i.variant_id)));
+  const free = _tmxAddRes.filter(p => !have.has(String(p.variant_id)));
+  const allOn = free.length && free.every(p => _tmxSel.has(String(p.variant_id)));
+  box.innerHTML = (_tmxAddRes.length ? `<div style="position:sticky;top:0;z-index:2;display:flex;gap:6px;align-items:center;padding:6px 8px;background:#ecfeff;border-bottom:1px solid #a5f3fc;font-size:12px">
+      ${free.length ? `<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;font-weight:700"><input type="checkbox" ${allOn ? 'checked' : ''} onclick="event.stopPropagation()" onchange="tmxAddAll(this.checked)" style="width:15px;height:15px;margin:0"> كل النتايج</label>` : ''}
+      <span style="flex:1"></span>
+      ${_tmxSel.size ? `<button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px" onclick="event.stopPropagation();_tmxSel.clear();_tmxAddDraw()">إلغاء</button>` : ''}
+      <button class="btn btn-sm" style="padding:3px 12px;font-size:12px;background:#0e7490;color:#fff;border-color:#0e7490;${_tmxSel.size ? '' : 'opacity:.45;pointer-events:none'}" onclick="event.stopPropagation();tmxAddMany()">➕ ضيف المحددين (<span style="font-family:Roboto,sans-serif">${_tmxSel.size}</span>)</button></div>` : '')
+    + (_tmxAddRes.length ? _tmxAddRes.map((p, i) => {
+        const has = have.has(String(p.variant_id)), on = _tmxSel.has(String(p.variant_id));
+        return `<div onclick="${has ? `tmxAddPick(${i})` : `tmxAddToggle(${i})`}" style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px;${on ? 'background:#ecfeff' : ''}" onmouseover="if(!${on})this.style.background='#f1f5f9'" onmouseout="this.style.background='${on ? '#ecfeff' : ''}'">
+          ${has ? '<span style="width:15px"></span>' : `<input type="checkbox" ${on ? 'checked' : ''} style="width:15px;height:15px;margin:0;pointer-events:none">`}
+          ${_imgThumb(p.image_url, 30)}
+          <div style="flex:1;min-width:0"><div style="font-weight:700">${escapeHtml(p.product_title)}${p.variant_title && p.variant_title !== 'Default Title' ? ' · ' + escapeHtml(p.variant_title) : ''}</div>
+          <div style="font-size:10px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(p.barcode || p.sku || '')}</div></div>
+          ${has ? '<span style="font-size:10px;color:#16a34a;font-weight:800;white-space:nowrap">✓ موجود</span>' : ''}
+        </div>`; }).join('') : '<div style="padding:10px;font-size:12px;color:var(--muted)">مفيش نتايج</div>')
+    + (_tmxSel.size ? `<div style="padding:5px 8px;font-size:11px;color:#0e7490;background:#f8fafc">☑️ المحدد بيفضل محفوظ لو بحثت عن حاجة تانية — ابحث وعلّم وبعدين ضيفهم مرة واحدة</div>` : '');
+}
+function tmxAddToggle(i){ const p = _tmxAddRes[i]; if(!p) return; const v = String(p.variant_id); _tmxSel.has(v) ? _tmxSel.delete(v) : _tmxSel.set(v, p); _tmxAddDraw(); $('tmx-add-q')?.focus(); }
+function tmxAddAll(on){
+  const have = new Set((_tmx.data?.items || []).filter(i => !(_tmx.removed || new Set()).has(String(i.variant_id))).map(i => String(i.variant_id)));
+  for(const p of _tmxAddRes){ const v = String(p.variant_id); if(have.has(v)) continue; on ? _tmxSel.set(v, p) : _tmxSel.delete(v); }
+  _tmxAddDraw();
+}
+async function tmxAddMany(){
+  const d = _tmx.data; if(!d || !_tmxSel.size) return;
+  const vids = [..._tmxSel.keys()], add = [], back = [];
+  for(const v of vids){ if(d.items.some(x => String(x.variant_id) === v)) back.push(v); else add.push(v); }
+  for(const v of back) _tmx.removed?.delete(v);   // كان متشال ← يرجع
+  let got = [];
+  if(add.length){
+    const qs = new URLSearchParams({ from: d.from.id, to: d.to.map(w => w.id).join(','), poIds: '', smart: '0', extra: add.join(','),
+      days: $('tmx-days').value, target: $('tmx-target').value, keep: $('tmx-keep').value });
+    toast(`⏳ بضيف ${add.length} صنف…`);
+    const r = await apiFetch('/api/transfer-mix?' + qs);
+    if(!r || r.error){ toast('❌ ' + _errText(r?.error || _apiLastErr, 'الإضافة فشلت')); return; }
+    got = (r.items || []).filter(x => add.includes(String(x.variant_id)));
+    for(const it of got.reverse()){
+      const vid = String(it.variant_id); it.source = 'manual'; d.items.unshift(it);
+      _tmx.qty[vid] = {}; for(const w of d.to) _tmx.qty[vid][w.id] = it.wh[w.id]?.suggest || 0;
+    }
+  }
+  const okIds = [...got.map(x => String(x.variant_id)), ...back];
+  _tmx.manualIds = [...new Set([...(_tmx.manualIds || []), ...okIds])];
+  const miss = add.length - got.length;
+  _tmxSel.clear(); $('tmx-add-res').style.display = 'none'; $('tmx-add-q').value = '';
+  _tmx.srcF = ''; _tmx.talF = ''; _tmx.onlyNew = false; _tmx.q = '';
+  if(back.length && !_tmx.showSmart) _tmx.showSmart = true;
+  tmxRender(); if(okIds[0]) _tmxFlash(okIds[0]);
+  toast(`✅ اتضاف ${okIds.length} صنف — حط الكميات` + (miss ? ` · ⚠️ ${miss} مالقيتهمش` : ''));
 }
 function _tmxFlash(vid){
   setTimeout(() => {
