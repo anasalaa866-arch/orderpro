@@ -12678,7 +12678,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1096';
+const UI_BUILD = 'v1097';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47333,6 +47333,7 @@ async function savePOPricesBulk(poId, forceAll){
     if(pending.length){
       const left = pending.reduce((s, c) => s + c.items.length, 0);
       toast(`⚠️ اتبعت ${doneItems} من ${changes.length} — فاضل ${left}`, 'warning');
+      _poPriceResult(poId, `⚠️ اتبعت ${doneItems} من ${changes.length} — فاضل ${left}. آخر سبب: ${lastErr}`, agg, changes.length, doneItems, left);
       alert(`⚠️ ${doneItems} صنف اتبعت واتحفظت، و${left} لأ\n\n`
           + `جرّبت أبعتهم ${_PO_PRICE_TRIES} مرات لكل دفعة`
           + (stopped ? ' ووقفت لأن السيرفر مش بيرد خالص.' : ' ولفّة أخيرة في الآخر.') + '\n'
@@ -47347,6 +47348,7 @@ async function savePOPricesBulk(poId, forceAll){
       if(agg.skipped.length)  msg += ` · اتعدّى ${agg.skipped.length}`;
       if(agg.offer_deferred.length) msg += ` · ${agg.offer_deferred.length} مستنيين عرض`;   // 🏷️ v728
       toast(msg, 'success');
+      _poPriceResult(poId, msg, agg, changes.length, doneItems, 0);   // 📌 v1097: الناتج يفضل ظاهر
 
       // 🏷️ v728: الأصناف اللي عليها عرض — سعر الموقع ما اتغيّرش عن قصد.
       //   لازم أنس يعرف، وإلا هيفتكر إن التعديل مامشيش.
@@ -47378,6 +47380,27 @@ async function savePOPricesBulk(poId, forceAll){
   }
 }
 
+// 📌 v1097: ناتج تغيير الأسعار — كارت ثابت لحد ما تقفله بنفسك
+function _poPriceResult(poId, msg, agg, total, done, left){
+  let el = document.getElementById('po-price-result');
+  if(!el){ el = document.createElement('div'); el.id = 'po-price-result';
+    el.style.cssText = 'position:fixed;bottom:16px;left:16px;z-index:1300;width:min(420px,calc(100vw - 32px));max-height:60vh;overflow:auto;background:var(--card,#fff);border:2px solid #16a34a;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:12px 14px;font-size:12.5px;line-height:1.7';
+    document.body.appendChild(el); }
+  el.style.borderColor = left ? '#ca8a04' : '#16a34a';
+  const t = new Date().toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+  const li = (arr, f) => arr.slice(0, 30).map(f).join('') + (arr.length > 30 ? `<div>… و${arr.length - 30} كمان</div>` : '');
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13.5px">${left ? '⚠️' : '✅'} ناتج تغيير الأسعار</b>
+      <span style="color:var(--muted);font-family:Roboto">${escapeHtml(String(poId))} · ${t}</span>
+      <button onclick="document.getElementById('po-price-result').remove()" style="margin-inline-start:auto;background:none;border:none;font-size:18px;cursor:pointer;color:var(--muted)">×</button></div>
+    <div>${escapeHtml(msg)}</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0;text-align:center;font-family:Roboto">
+      <div style="background:#f1f5f9;border-radius:8px;padding:4px"><b>${done}/${total}</b><div style="font-family:Cairo;font-size:10.5px">اتبعت</div></div>
+      <div style="background:#f1f5f9;border-radius:8px;padding:4px"><b>${agg.sale_updated}</b><div style="font-family:Cairo;font-size:10.5px">بيع على Shopify</div></div>
+      <div style="background:#f1f5f9;border-radius:8px;padding:4px"><b>${agg.cost_pushed + agg.cost_confirmed}</b><div style="font-family:Cairo;font-size:10.5px">تكلفة</div></div></div>
+    ${agg.skipped.length ? `<details><summary style="cursor:pointer">⏭️ اتعدّى ${agg.skipped.length}</summary>${li(agg.skipped, x => `<div>• ${escapeHtml(x.sku || x.product_title || x.product || '')} — ${escapeHtml(x.reason || x.error || '')}</div>`)}</details>` : ''}
+    ${agg.offer_deferred.length ? `<details><summary style="cursor:pointer">🏷️ ${agg.offer_deferred.length} مستنيين العرض يخلص</summary>${li(agg.offer_deferred, d => `<div>• ${escapeHtml(d.sku || d.product_title || '')}: ${Number(d.was).toFixed(2)} ← ${Number(d.now).toFixed(2)}</div>`)}</details>` : ''}
+    ${agg.errors.length ? `<details open><summary style="cursor:pointer;color:#dc2626">❌ ${agg.errors.length} خطأ</summary>${li(agg.errors, e => `<div style="color:#dc2626">• ${escapeHtml(e.sku || e.product || '')}: ${escapeHtml(e.error || '')}</div>`)}</details>` : ''}`;
+}
 async function _savePOItemPrice(poId, itemId, type, inputEl){
   const newVal = parseFloat(inputEl.value);
   const original = parseFloat(inputEl.dataset.original);
