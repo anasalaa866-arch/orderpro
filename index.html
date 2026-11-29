@@ -12677,7 +12677,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1089';
+const UI_BUILD = 'v1091';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -13917,9 +13917,9 @@ async function apiFetch(path, method='GET', body=null){
       }
       // 🔧 v366: حاول تقرأ الـ error message من الـ response body
       // عشان الـ user يشوف الرسالة العربية من الـ backend بدل "❌ 400"
-      let errMsg = String(r.status);
+      let errMsg = String(r.status), errBody = null;
       try {
-        const errData = await r.json();
+        const errData = await r.json(); errBody = errData;
         if(errData?.error){
           errMsg = errData.error;
           console.warn(`[apiFetch] ${method} ${path} → ${r.status}: ${errMsg}`);
@@ -13928,7 +13928,7 @@ async function apiFetch(path, method='GET', body=null){
         // الـ response مش JSON - استخدم الـ status code
       }
       // 🚑 v998: رفض من السيرفر (409/400…) مش انقطاع شبكة — مايتحطّش في طابور الأوفلاين
-      const he = new Error(errMsg); he.http = r.status; throw he;
+      const he = new Error(errMsg); he.http = r.status; he.data = errBody; throw he;   // v1091: نحتفظ بباقي الرد (locked_to…)
     }
     const data = _xssClean(await r.json(), 0);   // 🛡️ v736
 
@@ -13952,7 +13952,7 @@ async function apiFetch(path, method='GET', body=null){
       addToOfflineQueue(path, method, body);
     }
     console.warn('API:', path, e.message);
-    _apiLastErr = { path, msg: e.message, at: Date.now() };   // 🚑 v766
+    _apiLastErr = { path, msg: e.message, at: Date.now(), http: e.http || 0, data: e.data || null };   // 🚑 v766 · v1091: +data
     return null;
   }
 }
@@ -46780,7 +46780,8 @@ async function waiSend(force){
     if(_wai.replyTo?.wamid) body.reply_to = _wai.replyTo.wamid;
     if(force) body.force = true;
     if(_wai.readySend && _wai.ready) body.ready = true;
-    const r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/send', 'POST', body);
+    let r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/send', 'POST', body);
+    if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;   // 🔒 v1091: 409 (مقفولة على موظف/عدّى 24 ساعة) بقى بيوصل
     if(r?.ok && body.ready){ _wai.ready = null; _wai.readySend = false; if(_wai.contact) _wai.contact.flow = 'paid_ok';
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', r.zero.ok && !/⚠️/.test(r.zero.result) ? undefined : 'warn', 7000); }
     if(r && r.locked_to){
