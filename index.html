@@ -12681,7 +12681,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1103';
+const UI_BUILD = 'v1104';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -15736,10 +15736,10 @@ function renderAssignPage(){
       return{...c,zs:zm.score,zm:zm.matched,zr:zm.reason,active};
     }).sort((a,b)=>b.zs-a.zs||(a.active-b.active));
     const areaShort=shortArea(o.area);
-    return`<tr>
+    return`<tr${o.riskHigh ? ' style="background:#fff1f2;box-shadow:inset -4px 0 0 #dc2626"' : ''}>
       <td style="text-align:center"><input type="checkbox" class="assign-chk" value="${o.id}" onchange="updateAssignBulkBtns()"></td>
       <td>
-        <div style="font-weight:700;font-size:12px">${o.id}</div>
+        <div style="font-weight:700;font-size:12px">${o.id}</div>${_riskBadge(o)}
         <div style="margin-top:3px;font-size:10px;color:var(--muted)">${o.time||''}</div>
       </td>
       <td>${deliveryBadge(o)}</td>
@@ -35005,7 +35005,11 @@ function renderBatchOrder(){
   const typeText=isSameDay(o)?'⚡ مستعجل':isPickupOrder?'🏪 استلام محل':'🚚 عادي';
   const typeTC=isSameDay(o)?'#991b1b':isPickupOrder?'#92400e':'#1e40af';
   const ocard=document.getElementById('batch-order-card');
-  if(ocard)ocard.style.borderColor=isProbOrder?'#ef4444':'#e2e8f0';
+  if(ocard){ ocard.style.borderColor=(isProbOrder||o.riskHigh)?'#ef4444':'#e2e8f0'; ocard.style.background=o.riskHigh?'#fff1f2':'#f8fafc'; }
+  // 🚨 v1104: High risk
+  let rka=document.getElementById('batch-risk-alert');
+  if(!rka && pra){ rka=document.createElement('div'); rka.id='batch-risk-alert'; rka.style.cssText='background:#fee2e2;border:2px solid #dc2626;border-radius:12px;padding:10px 12px;text-align:center;font-size:14px;font-weight:800;color:#991b1b;margin-bottom:10px'; pra.parentNode.insertBefore(rka, pra); }
+  if(rka){ rka.style.display=o.riskHigh?'block':'none'; rka.innerHTML='🚨 طلب <b>High risk</b> — المندوب يتصل بالعميل ويأكد قبل ما يتحرك'+(o.riskScore!=null?' <span style="font-family:Roboto,sans-serif;font-weight:600;opacity:.8">(R'+o.riskScore+')</span>':''); }
   const oid=document.getElementById('batch-order-id');
   if(oid)oid.innerHTML='<span style="font-size:12px;color:var(--muted)">طلب</span> <strong style="font-size:24px;color:var(--accent)">'+o.id+'</strong>';
   const onm=document.getElementById('batch-order-name');
@@ -35035,7 +35039,7 @@ function renderBatchOrder(){
 
     // 🆕 اعرض المناديب بس (courier) — أي دور تاني (محل/جرد/كاشير/محضر) يختفي
     // بوسطة موجود كزرار منفصل تحت
-    const ranked=couriers.filter(c => (c.role || 'courier') === 'courier').map(c=>({...c,zm:zoneMatchScore(o.area,c.zone)})).sort((a,b)=>(b.zm-a.zm));
+    const ranked=couriers.filter(c => (c.role || 'courier') === 'courier' && cDeliverable(c, o.courierId)).map(c=>({...c,zm:zoneMatchScore(o.area,c.zone)})).sort((a,b)=>(b.zm-a.zm));
     grid.innerHTML=ranked.map(c=>{
       // 🔧 v238: استخدم getShipCost
       const ship=getShipCost(o,c);
@@ -72258,6 +72262,7 @@ function dsShowNotesAlert(noted, onConfirm){
   document.getElementById('ds-notes-go').onclick = () => { ov.remove(); onConfirm(); };
 }
 
+function _riskBadge(o){ return o && o.riskHigh ? `<div style="margin-top:3px"><span title="درجة الخطورة${o.riskScore!=null?' R'+o.riskScore:''}" style="background:#dc2626;color:#fff;font-size:10px;font-weight:800;padding:1px 7px;border-radius:10px;white-space:nowrap">🚨 High risk</span></div>` : ''; }
 function dsOrderRow(o, cls){
   dsRowNum++;
   const isNew = dsLastPrintTimes[window._dsCourierId] && o.createdAt &&
@@ -72271,15 +72276,16 @@ function dsOrderRow(o, cls){
   const noteRow = noteText
     ? `<tr class="${cls} ds-note-row"><td colspan="7" style="background:#fef3c7;border-top:none;padding:4px 10px 6px"><div style="font-size:11px;line-height:1.5;color:#78350f;font-weight:600">📝 <strong>ملاحظة:</strong> ${noteText.replace(/[<>]/g,'')}</div></td></tr>`
     : '';
-  return `<tr class="${cls}${isNew?' ds-new-row':''}">
+  const riskRow = o.riskHigh ? `<tr class="${cls} ds-note-row"><td colspan="7" style="background:#fee2e2;border-top:none;padding:3px 10px 5px"><div style="font-size:11px;font-weight:800;color:#991b1b">🚨 طلب High risk — اتصل بالعميل وأكد قبل ما تتحرك</div></td></tr>` : '';
+  return `<tr class="${cls}${isNew?' ds-new-row':''}"${o.riskHigh ? ' style="background:#fff1f2"' : ''}>
     <td style="text-align:center;color:var(--muted);font-size:10px">${dsRowNum}</td>
-    <td><strong style="font-size:11px">${newBadge}${o.id}</strong></td>
+    <td><strong style="font-size:11px">${newBadge}${o.id}</strong>${o.riskHigh ? '<div style="margin-top:2px;border:1.5px solid #dc2626;color:#b91c1c;font-size:9px;font-weight:800;padding:0 4px;border-radius:4px;white-space:nowrap;display:inline-block">🚨 HIGH RISK</div>' : ''}</td>
     <td style="font-weight:700;font-size:12px">${o.name||''}${_dsPickBadge(o)}</td>
     <td style="direction:ltr;font-size:12px;font-weight:700;white-space:nowrap">${o.phone||''}</td>
     <td style="font-size:11px;color:var(--accent)">${zone}</td>
     <td style="font-size:12px;font-weight:700;color:var(--text);white-space:normal;word-break:break-word">${addrFull}</td>
     <td style="font-weight:700;color:var(--danger);text-align:center">${cod}</td>
-  </tr>${noteRow}`;
+  </tr>${riskRow}${noteRow}`;
 }
 
 function dsInit(){
