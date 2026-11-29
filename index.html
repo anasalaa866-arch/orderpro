@@ -12677,7 +12677,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1092';
+const UI_BUILD = 'v1093';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -45983,12 +45983,12 @@ const WF_TYPES = {
   wait:{ ic:'⏳', t:'استنى' },
   sms:{ ic:'📱', t:'SMS' },
 };
-const WF_VARS_ORDER = ['{order_no}','{due}','{total}','{courier_name}','{courier_phone}','{area}'];
+const WF_VARS_ORDER = ['{order_no}','{due}','{total}','{cod}','{eta}','{courier_name}','{courier_phone}','{area}'];   // 🚚 v1093: {cod} المطلوب بالرقم · {eta} الوصول المتوقع (من المندوب)
 const WF_STATUSES = ['جاري التوصيل','مكتمل','مرتجع','ملغي'];
 const WF_ACTS = { open_human:'🧑‍💼 حوّل لخدمة العملاء (الشات يتفتح)', close:'🔒 اقفل الشات', done:'✅ خلّص (من غير انتظار رد)', assign:'👤 وزّع على موظف' };
 const WF_CONDS = { in_hours:'🕐 جوه مواعيد العمل؟', has_orders:'🛍️ العميل طلب مننا قبل كده؟', paid:'💳 الطلب مدفوع؟', total_gt:'💰 إجمالي الطلب أكبر من…؟' };
 const WF_TRIG = { wa_first:'👋 أول رسالة من العميل (أو بعد غياب)', wa_keyword:'🔤 العميل كتب كلمة معيّنة',
-  order_courier:'🛵 الطلب اتوزّع على مندوب', order_printed:'🖨️ ورقة التوصيل اتطبعت', order_status:'🔄 حالة الطلب اتغيّرت' };
+  order_courier:'🛵 الطلب اتوزّع على مندوب', order_printed:'🖨️ ورقة التوصيل اتطبعت', order_status:'🔄 حالة الطلب اتغيّرت', order_ofd:'🚚 المندوب بعت «خرج للتوصيل» من Stars' };
 const _wfIsOrder = () => /^order_/.test(_wf.g?.nodes?.[_wf.g.start]?.data?.trigger?.type || '');
 const _wfTpl = d => (_wf.tpls || []).find(t => t.name === d?.name && t.lang === (d?.lang || 'ar'));
 const _wfLen = s => [...String(s || '')].length;
@@ -46186,6 +46186,7 @@ function wfSide(){
     h += `<label>الفلو يبدأ لما…</label><select class="form-input" onchange="_wfSet('data.trigger.type', this.value);wfSide()">${Object.entries(WF_TRIG).map(([k, v]) => `<option value="${k}" ${t.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     if(t.type === 'wa_first') h += `<label>يعتبر «راجع» لو ما كلّمناش بقاله كام يوم</label><input type="number" class="form-input" min="1" value="${t.days ?? 30}" style="width:110px" oninput="_wfSet('data.trigger.days', Number(this.value)||30)">
       <div style="font-size:11px;color:var(--muted);margin-top:6px">العميل الجديد خالص بيدخل على طول. لو فيه أكتر من فلو ترحيب منشور، أقدم واحد بس اللي بيشتغل.</div>`;
+    else if(t.type === 'order_ofd') h += `<div style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.8">بيبدأ لما المندوب يبعت من Stars (هو اللي بيختار: مع ورقة التوصيل، أو طلب/كذا طلب/منطقة).<br>المتاح: {courier_name} {courier_phone} = اسم ورقم المندوب من «بياناتي» · {eta} الوصول المتوقع · {cod} المطلوب بالرقم · زرار InstaPay ← «💳 InstaPay بتاع المندوب».<br>زرار «أضف تعليمات توصيل للمندوب» بيتعامل لوحده (التعليمات بتوصل للمندوب).<br>لو مفيش فلو منشور بالتريجر ده، الرسالة بتتبعت بالقالب الافتراضي.</div>`;
     else if(/^order_/.test(t.type)){
       if(t.type === 'order_status') h += `<label>لما الحالة تبقى</label><select class="form-input" onchange="_wfSet('data.trigger.status', this.value)">${['', ...WF_STATUSES].map(s => `<option value="${s}" ${t.status === s ? 'selected' : ''}>${s || '— اختار —'}</option>`).join('')}</select>`;
       h += `<label>${t.type === 'order_printed' ? 'بعد الطباعة بكام دقيقة' : 'بعدها بكام دقيقة'} (0 = على طول)</label><input type="number" class="form-input" min="0" value="${t.delay_min ?? 0}" style="width:110px" oninput="_wfSet('data.trigger.delay_min', Number(this.value)||0)">
@@ -46336,7 +46337,7 @@ function _wfTplPanel(d){
     if(b.type === 'URL' && b.dyn){
       const v = (d.url || {})[i] || '';
       h += `<label>زرار «${escapeHtml(b.text)}» يفتح</label><select class="form-input" onchange="const u={...(_wf.g.nodes[_wf.sel].data.url||{})};u[${i}]=this.value;_wfSet('data.url',u)">
-        ${[['','— اختار —'],['{call_code}','📞 اتصال بالمندوب'],['{wa_code}','💬 واتساب المندوب']].map(([k, l]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+        ${[['','— اختار —'],['{call_code}','📞 اتصال بالمندوب'],['{wa_code}','💬 واتساب المندوب'],['{ipn}','💳 InstaPay بتاع المندوب']].map(([k, l]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     }
   });
   const q = (t.buttons || []).filter(b => b.type === 'QUICK_REPLY');
