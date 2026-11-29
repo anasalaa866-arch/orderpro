@@ -123,6 +123,11 @@ body.chat-open #main{display:flex}
 .lg input:focus{border-color:var(--g)}
 .err{color:#ea0038;font-size:13px;min-height:18px;margin:6px 0}
 .toast{position:fixed;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#3b4a54;color:#fff;padding:10px 18px;border-radius:8px;font-size:14px;z-index:99;max-width:90%;display:none}
+.menu{position:fixed;z-index:80;background:var(--side);border-radius:10px;box-shadow:0 4px 18px rgba(11,20,26,.2);padding:6px 0;min-width:220px;max-height:70vh;overflow-y:auto}
+.menu .mh{font-size:12px;color:var(--g);padding:8px 16px 4px}
+.menu button{display:flex;width:100%;border:none;background:none;text-align:right;padding:10px 16px;font-size:14.5px;gap:8px;align-items:center}
+.menu button:hover{background:var(--hov)}.menu button.on{color:var(--g);font-weight:600}
+.menu-bg{position:fixed;inset:0;z-index:79}
 .zoom{position:fixed;inset:0;background:rgba(11,20,26,.94);z-index:90;display:flex;align-items:center;justify-content:center}
 .zoom img{max-width:100%;max-height:100%}
 </style>
@@ -166,6 +171,8 @@ body.chat-open #main{display:flex}
         <button class="ic" id="b-back" onclick="history.back()" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M4 11h12.17l-5.59-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z"/></svg></button>
         <div class="av" id="c-av" style="width:40px;height:40px;font-size:14px"></div>
         <div class="nm"><b id="c-name"></b><span id="c-sub"></span></div>
+        <button class="ic" id="b-assign" onclick="menuOpen(event)" aria-label="توزيع وحالة"><svg viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg></button>
+        <button class="ic" id="b-close" onclick="closeToggle()" aria-label="اقفل المحادثة"><svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></button>
         <a class="ic" id="c-call" href="#" aria-label="اتصال"><svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.15 15.15 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg></a>
       </div>
       <div class="ord" id="c-ord" hidden></div>
@@ -333,7 +340,7 @@ function closeChat(){ S.cur = null; clearInterval(S.ci); if(S.rec) recStop(true)
 function renderHead(r){
   const c = r.contact || {}, nm = c.name || c.handle || ('+' + S.cur);
   $('c-name').textContent = chIco(c.channel) + nm;
-  $('c-sub').innerHTML = [c.channel && c.channel !== 'wa' ? '' : `<bdi dir="ltr">+${esc(S.cur)}</bdi>`, c.assigned_to ? esc(agName(c.assigned_to)) : 'مش متوزّعة', c.status ? esc(c.status) : ''].filter(Boolean).join(' · ');
+  renderSub(); closeBtn();
   $('c-av').style.background = c.avatar ? 'none' : avColor(S.cur); $('c-av').innerHTML = avHtml(c, nm);
   $('c-call').hidden = !!(c.channel && c.channel !== 'wa'); $('c-call').href = 'tel:+' + S.cur;
   const os = r.orders || [];
@@ -343,6 +350,40 @@ function renderHead(r){
   renderBars();
   $('qr').innerHTML = (S.quick || []).map((q, i) => `<button onclick="useQuick(${i})">${esc(q.length > 30 ? q.slice(0, 30) + '…' : q)}</button>`).join('');
 }
+// ── قفل الشات + التوزيع + الحالة ──
+function closeBtn(){ const closed = S.contact && S.contact.status === S.closed; const b = $('b-close'); b.style.color = closed ? 'var(--g)' : ''; b.setAttribute('aria-label', closed ? 'افتح المحادثة' : 'اقفل المحادثة'); b.title = closed ? 'مقفولة — دوس تفتحها' : 'اقفل المحادثة'; }
+async function setStatus(st, quiet){
+  try{ await api(`/api/wa/conversations/${S.cur}/status`, { method:'POST', body:{ status:st } }); if(S.contact) S.contact.status = st; renderSub(); closeBtn(); if(!quiet) toast('اتغيّرت: ' + st, 1500); loadList().catch(() => {}); return true; }
+  catch(e){ toast(e.message, 4000); return false; }
+}
+async function closeToggle(){
+  if(!S.cur || !S.closed) return;
+  const closed = S.contact && S.contact.status === S.closed;
+  if(closed){ if(await setStatus((S.statuses || []).find(x => x !== S.closed) || S.statuses[0], true)) toast('📂 اتفتحت', 1500); return; }
+  if(await setStatus(S.closed, true)){ toast('✅ اتقفلت — هتتفتح لوحدها لو العميل بعت', 2200); if(!desk()) history.back(); }
+}
+async function assignTo(u){
+  menuClose();
+  try{ await api(`/api/wa/conversations/${S.cur}/assign`, { method:'POST', body:{ to:u } }); if(S.contact) S.contact.assigned_to = u; renderSub(); toast(u ? '👤 اتوزّعت على ' + agName(u) : 'اتشال التوزيع', 1800); loadList().catch(() => {}); }
+  catch(e){ toast(e.message, 4000); }
+}
+function menuOpen(ev){
+  menuClose();
+  const c = S.contact || {}, r = ev.currentTarget.getBoundingClientRect();
+  const bg = document.createElement('div'); bg.className = 'menu-bg'; bg.id = 'menu-bg'; bg.onclick = menuClose;
+  const m = document.createElement('div'); m.className = 'menu'; m.id = 'menu';
+  m.innerHTML = `<div class="mh">👤 وزّعها على</div>
+    ${S.agents.map(a => `<button class="${c.assigned_to === a.username ? 'on' : ''}" onclick="assignTo('${esc(a.username)}')">${c.assigned_to === a.username ? '✓ ' : ''}${esc(a.name)}${a.username === S.me ? ' (أنا)' : ''}</button>`).join('')}
+    ${c.assigned_to ? `<button onclick="assignTo(null)" style="color:var(--mu)">✕ شيل التوزيع</button>` : ''}
+    <div class="mh" style="border-top:1px solid var(--bd);margin-top:4px">🏷️ الحالة</div>
+    ${(S.statuses || []).map(x => `<button class="${c.status === x ? 'on' : ''}" onclick="menuClose();setStatus(${esc(JSON.stringify(x))})">${c.status === x ? '✓ ' : ''}${esc(x)}</button>`).join('')}`;
+  document.body.append(bg, m);
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.top = Math.min(r.bottom + 4, innerHeight - h - 8) + 'px';
+  m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+}
+function menuClose(){ $('menu')?.remove(); $('menu-bg')?.remove(); }
+function renderSub(){ const c = S.contact || {}; $('c-sub').innerHTML = [c.channel && c.channel !== 'wa' ? '' : `<bdi dir="ltr">+${esc(S.cur)}</bdi>`, c.assigned_to ? esc(agName(c.assigned_to)) : 'مش متوزّعة', c.status ? esc(c.status) : ''].filter(Boolean).join(' · '); }
 function renderBars(){
   const c = S.contact || {}, b = []; let lock = false;
   if(c.mgr_lock && c.mgr_lock !== S.me){ b.push(`<div class="warn r">🔒 المدير قافل الشات ده عليه — مينفعش ترد</div>`); lock = true; }
@@ -596,7 +637,7 @@ async function openSettings(stay){
       <div style="font-size:12px;color:var(--mu);margin-top:6px">23-9 = من 11 بالليل لحد 9 الصبح</div></div>
     ${S.push.ai_can ? `<div class="card"><div style="color:var(--g);font-size:14px">Lax Bot</div><label class="sw"><span>حط توقيع «${esc(S.push.ai_sign || '— Lax Bot 🤖')}» على الرد المقترح</span><input type="checkbox" ${localStorage.getItem('laxchat_sign') === '1' ? 'checked' : ''} onchange="localStorage.setItem('laxchat_sign',this.checked?'1':'0')"></label></div>` : ''}
     <div class="card"><button class="btn" onclick="pushTest(this)">📨 جرّب إشعار</button><div style="height:10px"></div><button class="btn o" onclick="logout()">خروج</button></div>
-    <div style="text-align:center;color:var(--mu);font-size:11.5px;padding:14px">Lax Chat v4</div>`;
+    <div style="text-align:center;color:var(--mu);font-size:11.5px;padding:14px">Lax Chat v5</div>`;
 }
 
 window.addEventListener('popstate', e => {
