@@ -12680,7 +12680,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1099';
+const UI_BUILD = 'v1100';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -45518,6 +45518,7 @@ function waiRenderChat(scroll){
       ${_wai.ai?.can ? `<button class="btn btn-ghost btn-sm" title="ملخص المحادثة بالـ AI" onclick="waiAi('summary', !!_wai.ai.summary && _wai.ai.showSum)">📝 ملخص</button>` : ''}
       <button class="btn btn-ghost btn-sm wai-sidebtn" style="display:none" title="بيانات العميل وطلباته" onclick="waiSideToggle(true)">👤 العميل</button>
       <button class="btn btn-ghost btn-sm" title="نسخ لينك المحادثة دي" onclick="_waiCopy(_waiLink(_wai.cur))">🔗</button>
+      ${(currentUser?.username === 'admin' || currentUser?.role === 'admin') ? `<button class="btn btn-sm ${c.mgr_lock ? '' : 'btn-ghost'}" style="${c.mgr_lock ? 'background:#7c3aed;color:#fff;border-color:#7c3aed' : ''}" title="${c.mgr_lock ? 'الشات مقفول عليك — دوس عشان أي حد يقدر يرد' : 'اقفل الشات عليك — محدش غيرك يقدر يرد'}" onclick="waiMgrLock(${c.mgr_lock ? 'false' : 'true'})">${c.mgr_lock ? '🔒 مقفول عليّ' : '🔓 اقفل عليّ'}</button>` : (c.mgr_lock ? '<span style="font-size:11px;background:#ede9fe;color:#6d28d9;border-radius:8px;padding:3px 8px">🔒 مقفول على المدير</span>' : '')}
       ${(_wai.orders || []).length || _wai.contact?.flow_order ? `<button class="btn btn-ghost btn-sm" title="لينك فاتورة الطلب على cafelax.com" onclick="waiInvPick()">🧾 فاتورة</button>` : ''}
       <button class="btn btn-sm ${c.status === m.closed ? 'btn-ghost' : ''}" style="${c.status === m.closed ? '' : 'background:#16a34a;color:#fff;border-color:#16a34a;'}padding:3px 10px" onclick="waiCloseToggle()">${c.status === m.closed ? '📂 افتح' : '✅ اقفل'}</button>
       <select class="form-input" style="width:auto;padding:4px 6px;font-size:12px" onchange="waiStatus(this.value)">
@@ -45527,7 +45528,7 @@ function waiRenderChat(scroll){
     <div id="wai-aisum"></div>
     <div class="wai-msgs" id="wai-msgs">${rows || '<div style="margin:auto;color:#667781">مفيش رسايل</div>'}</div>
 `;
-  const _comp = `<div class="wai-comp">
+  const _comp = (c.mgr_lock && c.mgr_lock !== me) ? `<div class="wai-comp"><div style="text-align:center;font-size:12.5px;color:#6d28d9;background:#f5f3ff;border-radius:8px;padding:10px">🔒 المدير قافل الشات ده عليه — هو بس اللي يرد</div></div>` : `<div class="wai-comp">
       ${c.standby ? `<div style="text-align:center;font-size:12.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px">👀 المحادثة دي بيرد عليها ${escapeHtml(m.other_label || 'الشركة')} — OrderPro بيشوفها بس. عشان ترد من هنا لازم تحوّل «Conversation routing» لـ CAFELAX API.</div>` : (locked && !c.last_in_at) ? `<div style="text-align:center;font-size:12.5px;color:#92400e;padding:8px">⏳ العميل لسه مارّدش — Meta بتسمح بالكتابة الحرة أول ما العميل يبعت أي رسالة أو يدوس زرار.</div>` : locked ? `<div style="text-align:center;font-size:12.5px;color:#b91c1c;padding:8px">${_waiMeta() ? 'عدّت مدة الرد المسموحة من آخر رسالة من العميل (7 أيام) — ميتا مش بتسمح بالرد. استنى العميل يبعت تاني.' : 'عدّى 24 ساعة من آخر رسالة من العميل — Meta مش بتسمح برسالة حرة. الرد بقالب هيتعمل في المرحلة الجاية.'}</div>` : `
       <div id="wai-sugbox"></div>
       <div id="wai-rbar"></div>
@@ -47010,6 +47011,12 @@ async function waiSend(force){
     if(cc && r?.ok){ cc.last_dir = 'out'; cc.last_text = text || '📎'; cc.last_msg_at = new Date().toISOString(); waiRenderList(); }
     $('wai-text')?.focus();
   } finally { _wai.busy = false; const b2 = $('wai-sendbtn'); if(b2) b2.disabled = false; }
+}
+async function waiMgrLock(on){   // 🔒 v1100
+  const r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/mgr-lock', 'POST', { on });
+  if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل'))); return; }
+  _wai.contact.mgr_lock = r.mgr_lock; toast(on ? '🔒 الشات اتقفل عليك' : '🔓 أي حد يقدر يرد دلوقتي');
+  const keep = $('wai-text')?.value || ''; waiRenderChat(false); if($('wai-text')) $('wai-text').value = keep;
 }
 async function waiAssign(to){
   const r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/assign', 'POST', { to: to || null });
