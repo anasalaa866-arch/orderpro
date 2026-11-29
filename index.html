@@ -7972,12 +7972,14 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <span id="wf-state" style="font-size:12px"></span>
       <span style="margin-inline-start:auto"></span>
       <button class="btn btn-sm btn-ghost" onclick="wfZoom(-0.1)">－</button><span id="wf-zoom" style="font-size:11px;font-family:Roboto;min-width:34px;text-align:center">100%</span><button class="btn btn-sm btn-ghost" onclick="wfZoom(0.1)">＋</button>
+      <span id="wf-tb-edit" style="display:contents">
       <button class="btn btn-sm btn-ghost" onclick="wfLogOpen()">📜 السجل</button>
       <button class="btn btn-sm btn-ghost" onclick="wfTest()">🧪 جرّب على رقمي</button>
       <button class="btn btn-sm" id="wf-save" onclick="wfSave()">💾 احفظ</button>
       <button class="btn btn-sm btn-primary" id="wf-pub" onclick="wfPublish()">🚀 انشر</button>
       <button class="btn btn-sm btn-ghost" id="wf-unpub" onclick="wfUnpublish()" style="color:#b45309">⏸️ وقّف</button>
       <button class="btn btn-sm btn-ghost" onclick="wfDelete()" style="color:var(--danger)">🗑️</button>
+      </span><span id="wf-tb-sys" style="display:none"></span>
     </div>
     <div id="wf-wrap">
       <div id="wf-canvas-box" onclick="if(event.target===this||event.target.id==='wf-canvas'){wfMenuClose()}"><div id="wf-canvas"></div></div>
@@ -12678,7 +12680,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1097';
+const UI_BUILD = 'v1098';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46004,7 +46006,115 @@ const _wfTpl = d => (_wf.tpls || []).find(t => t.name === d?.name && t.lang === 
 const _wfLen = s => [...String(s || '')].length;
 const _wfNid = p => (p || 'n') + Math.random().toString(36).slice(2, 8);
 
+// ═══ 🔒 v1098: فلوهات السيستم — الأوتوماتيك اللي شغال من الإعدادات، مرسوم هنا (قراءة + تعديل النصوص + تشغيل/إيقاف) ═══
+const _wfSysCfg = {};
+async function _wfSysLoadCfg(force){
+  if(!force && Object.keys(_wfSysCfg).length) return;
+  const r = await apiFetch('/api/config', 'GET');
+  for(const x of (r?.rows || [])) _wfSysCfg[x.key] = x;
+}
+const _sv = k => { const x = _wfSysCfg[k]; return x ? String(x.value ?? '') : ''; };
+const _sFill = s => String(s || '').replace(/\{\{(\w+)\}\}/g, (m, k) => _sv(k) || '—');
+// تعريف كل فلو: n(type, title, body, cfgKeys[], outs[], next{})
+const _wfN = (type, title, body, cfg, outs, next, extra) => ({ type, data:{ sysTitle:title, sysBody:body, cfg:cfg || [], ...(outs ? { outs } : {}), ...(extra || {}) }, next:next || {} });
+function _wfSysDefs(){
+  const pickT = () => _sv('wa_pickup_tpl'), insT = () => _sv('wa_instapay_tpl');
+  return [
+    { key:'instapay', name:'💸 InstaPay للطلبات الجديدة', on:'wa_instapay_on', group:'واتساب', g:{ start:'s', nodes:{
+      s:_wfN('start', '🆕 طلب جديد بالدفع InstaPay', 'طريقة الدفع فيها: {{wa_instapay_gateways}}\nاتعمل في آخر {{wa_instapay_max_age_min}} دقيقة', ['wa_instapay_gateways','wa_instapay_max_age_min'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: ' + insT(), 'بيتبعت للعميل تلقائي — الشات بيتوزّع حسب «كل قالب يتوزّع على مين»', ['wa_instapay_tpl','wa_instapay_image'],
+        [{ key:'p', label:_sv('wa_btn_paid') || 'تم التحويل' }, { key:'x', label:_sv('wa_btn_problem') || 'أواجه مشكلة' }, { key:'c', label:_sv('wa_btn_cash') || 'كاش' }], { p:'m1', x:'mx', c:'mc' }),
+      m1:_wfN('msg', '💬 رد «تم التحويل»', '{{wa_txt_send_proof}}', ['wa_btn_paid','wa_txt_send_proof'], null, { out:'w' }),
+      w:_wfN('act', '🖼️ العميل بيبعت صورة التحويل', 'خلال {{wa_proof_window_h}} ساعة من الرسالة', ['wa_proof_window_h'], null, { out:'m2' }),
+      m2:_wfN('msg', '💬 رد استلام الصورة', '{{wa_txt_proof_got}}\n\nالشات ← «{{wa_proof_status}}»', ['wa_txt_proof_got','wa_proof_status','wa_proof_reviewers'], null, { out:'ck' }),
+      ck:_wfN('act', '🔍 فحص الصورة أوتوماتيك', 'بيطلّع 🟢/🟡/🔴 للموظف\nالحساب: {{wa_proof_account}} · الاسم: {{wa_proof_name}}', ['wa_proof_check_on','wa_proof_account','wa_proof_name','wa_proof_stars','wa_proof_tol'], null, { out:'rv' }),
+      rv:_wfN('act', '👤 الموظف يراجع ويدوس «وصل التحويل»', 'من الشات في OrderPro', [], null, { out:'ok' }),
+      ok:_wfN('msg', '✅ رد وصول التحويل + علّم مدفوع', 'شحن عادي: {{wa_txt_paid_ship}}\n\nاستلام تريفيوم: {{wa_txt_paid_pickup}}\n\nSame Day: {{wa_txt_paid_express}}\n\nاستلام العبور: {{wa_txt_paid_transit}}',
+        ['wa_ready_on','wa_pay_zero_on','wa_txt_paid_ship','wa_txt_paid_pickup','wa_txt_paid_express','wa_txt_paid_transit','wa_express_cutoff'], null, {}),
+      mx:_wfN('msg', '💬 رد «أواجه مشكلة»', '{{wa_txt_problem}}\n\nالشات ← «{{wa_problem_status}}»', ['wa_btn_problem','wa_txt_problem','wa_problem_status'], null, {}),
+      mc:_wfN('msg', '💬 رد «تغيير لكاش»', '{{wa_txt_cash}}\n\nطريقة الدفع بتتغيّر لـ: {{wa_cash_gateway}}', ['wa_btn_cash','wa_txt_cash','wa_cash_update_order','wa_cash_gateway'], null, {}) } } },
+    { key:'pickup', name:'🏪 استلام من المحل', on:'wa_pickup_on', group:'واتساب', g:{ start:'s', nodes:{
+      s:_wfN('start', '🆕 طلب جديد «استلام من المحل»', 'طريقة الشحن فيها: {{wa_pickup_match}}\nماعدا: {{wa_pickup_exclude}}', ['wa_pickup_match','wa_pickup_exclude'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: ' + pickT(), 'بيتبعت للعميل تلقائي', ['wa_pickup_tpl'], [{ key:'ok', label:_sv('wa_btn_pickup_ok') || 'تاكيد' }, { key:'sh', label:_sv('wa_btn_pickup_ship') || 'شحن الطلب' }], { ok:'mo', sh:'ms' }),
+      mo:_wfN('msg', '💬 رد «تأكيد»', '{{wa_txt_pickup_ok}}', ['wa_btn_pickup_ok','wa_txt_pickup_ok'], null, {}),
+      ms:_wfN('msg', '💬 رد «شحن الطلب»', '{{wa_txt_pickup_ship}}', ['wa_btn_pickup_ship','wa_txt_pickup_ship'], null, { out:'cv' }),
+      cv:_wfN('act', '🚚 الطلب يتحوّل لشحن للمنزل', 'بيتضاف مصاريف الشحن · طريقة الشحن ← {{wa_ship_title}}\nلو كان اتوزّع: الشات ← «{{wa_ship_convert_status}}»', ['wa_ship_edit_shopify','wa_ship_title','wa_ship_skip_methods','wa_ship_convert_assignees','wa_ship_convert_status'], null, {}) } } },
+    { key:'store', name:'🧾 فاتورة المحل', on:'wa_store_on', group:'واتساب — فاتورة المحل', g:{ start:'s', nodes:{
+      s:_wfN('start', '🛍️ بيعة في المحل (Stars)', 'بعد {{wa_store_delay_min}} دقيقة · عميل جديد بس: {{wa_store_new_only}}\nماعدا: {{wa_store_skip_names}}', ['wa_store_delay_min','wa_store_max_age_min','wa_store_new_only','wa_store_skip_names','wa_store_skip_phones','wa_store_branch'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: ' + _sv('wa_store_tpl'), 'وبعدها سؤال العروض: {{wa_txt_optin}}', ['wa_store_tpl','wa_txt_optin','wa_txt_optin_yes','wa_txt_optin_no'], [{ key:'i', label:_sv('wa_btn_invoice') || 'Get my invoice' }, { key:'r', label:_sv('wa_btn_rate') || 'Rate my visit' }], { i:'mi', r:'mr' }),
+      mi:_wfN('msg', '🧾 الفاتورة + التطبيق', '{{wa_txt_inv}}\n\n{{wa_txt_app_pitch}}\n[{{wa_btn_app}}]', ['wa_btn_invoice','wa_txt_inv','wa_inv_page','wa_txt_app_pitch','wa_btn_app','wa_app_link'], null, {}),
+      mr:_wfN('msg', '⭐ سؤال التقييم (1-5 نجوم)', '{{wa_txt_rate_ask}}', ['wa_btn_rate','wa_txt_rate_ask','wa_rate_bad_max'], [{ key:'g', label:'⭐ أكتر من {{wa_rate_bad_max}}', cls:'yes' }, { key:'b', label:'⭐ {{wa_rate_bad_max}} أو أقل', cls:'no' }], { g:'mg', b:'mb' }),
+      mg:_wfN('msg', '💬 رد التقييم الحلو + التطبيق', '{{wa_txt_rate_good}}', ['wa_txt_rate_good','wa_google_review'], null, {}),
+      mb:_wfN('msg', '💬 رد التقييم السلبي', '{{wa_txt_rate_bad}}\n\nالشات ← «{{wa_rate_bad_status}}» ويتفتح لموظف', ['wa_txt_rate_bad','wa_rate_bad_status','wa_rate_bad_assignees'], null, {}) } } },
+    { key:'start', name:'✉️ بدء محادثة بقالب', on:null, group:'واتساب', g:{ start:'s', nodes:{
+      s:_wfN('start', '✉️ موظف دوس «محادثة جديدة»', 'من الإنبوكس — القوالب المتاحة: {{wa_start_tpls}}', ['wa_start_tpl','wa_start_tpls'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: {{wa_start_tpl}}', 'الموظف بيختار القالب', [], [{ key:'g', label:'كمّل المحادثة' }, { key:'n', label:'شكراً، مش محتاج' }], { g:'mg', n:'mn' }),
+      mg:_wfN('msg', '💬 رد «كمّل المحادثة»', '{{wa_start_go}}', ['wa_start_go'], null, {}),
+      mn:_wfN('msg', '💬 رد «مش محتاج»', '{{wa_start_no}}', ['wa_start_no'], null, {}) } } },
+    { key:'ai', name:'🤖 Lax AI', on:'wa_ai_on', group:'واتساب — AI', g:{ start:'s', nodes:{
+      s:_wfN('start', '💬 رسالة من العميل', 'في أي محادثة', [], null, { out:'a' }),
+      a:_wfN('act', '🤖 Lax AI يجهّز رد مقترح', 'لوحده: {{wa_ai_auto}} · آخر {{wa_ai_msgs}} رسالة · البحث في الموقع: {{wa_ai_site_search}}', ['wa_ai_auto','wa_ai_msgs','wa_ai_site_search','wa_ai_sign','wa_ai_style','wa_ai_kb'], null, { out:'h' }),
+      h:_wfN('act', '👤 الموظف يبعته أو يعدّله', 'من الشات', [], null, {}) } } },
+    { key:'ac', name:'🛒 السلة المتسابة (القديم)', on:'wa_ac_on', group:'واتساب — السلات المتسابة', g:{ start:'s', nodes:{
+      s:_wfN('start', '🛒 سلة متسابة', 'بعد {{wa_ac_delay_min}} دقيقة · فوق {{wa_ac_min_total}} ج · مرة كل {{wa_ac_repeat_days}} يوم\nسكوت: {{wa_ac_quiet}}', ['wa_ac_delay_min','wa_ac_min_total','wa_ac_max_age_h','wa_ac_repeat_days','wa_ac_quiet'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: {{wa_ac_tpl}}', 'Marketing', ['wa_ac_tpl'], null, {}) } } },
+    { key:'pf', name:'💳 فشل الدفع (القديم)', on:'wa_pf_on', group:'واتساب — السلات المتسابة', g:{ start:'s', nodes:{
+      s:_wfN('start', '💳 الدفع أونلاين فشل', 'بعد {{wa_pf_delay_min}} دقيقة', ['wa_pf_delay_min'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: {{wa_pf_tpl}}', '', ['wa_pf_tpl'], null, {}) } } },
+    { key:'tal', name:'🛵 فاتورة طلبات Talabat', on:'wa_tal_on', group:'واتساب — فاتورة طلبات', g:{ start:'s', nodes:{
+      s:_wfN('start', '🛵 طلب Talabat', 'بعد {{wa_tal_delay_min}} دقيقة · عميل جديد بس: {{wa_tal_new_only}}', ['wa_tal_delay_min','wa_tal_max_age_min','wa_tal_new_only'], null, { out:'t' }),
+      t:_wfN('tpl', '📋 قالب: {{wa_tal_tpl}}', 'نفس زراير فاتورة المحل (الفاتورة/التقييم)', ['wa_tal_tpl','wa_txt_rate_ask_tal'], null, {}) } } }
+  ];
+}
+function wfSysListHtml(){
+  return `<div style="width:100%;font-size:11.5px;color:var(--muted);margin:6px 0 2px">🔒 فلوهات السيستم</div>` + _wfSysDefs().map(f => {
+    const on = f.on ? _sv(f.on) === '1' : true;
+    return `<div class="wf-card ${_wf.sys === f.key ? 'on' : ''}" onclick="wfSysOpen('${f.key}')" title="فلو سيستم — النصوص بتتعدّل، الخطوات ثابتة">
+      <span>${on ? '🟢' : '⏸️'}</span><b>${escapeHtml(f.name)}</b><span style="font-size:11px">🔒</span></div>`; }).join('');
+}
+async function wfSysOpen(key){
+  if(_wf.dirty && !confirm('فيه تعديلات ما اتحفظتش — تسيبها؟')) return;
+  await _wfSysLoadCfg();
+  const f = _wfSysDefs().find(x => x.key === key); if(!f) return;
+  _wf.sys = key; _wf.id = null; _wf.f = null; _wf.g = JSON.parse(JSON.stringify(f.g)); _wf.sel = 's'; _wf.dirty = false; _wf.stats = {};
+  $('wf-editor').style.display = ''; $('wf-name').value = f.name; $('wf-name').disabled = true;
+  $('wf-tb-edit').style.display = 'none'; $('wf-tb-sys').style.display = '';
+  const on = f.on ? _sv(f.on) === '1' : true;
+  $('wf-state').innerHTML = `🔒 <b>فلو سيستم</b> · ${on ? '<span style="color:#16a34a;font-weight:800">🟢 شغّال</span>' : '<span style="color:#b45309;font-weight:800">⏸️ واقف</span>'}`;
+  $('wf-tb-sys').innerHTML = f.on ? `<button class="btn btn-sm ${on ? 'btn-ghost' : 'btn-primary'}" style="${on ? 'color:#b45309' : ''}" onclick="wfSysToggle('${f.on}', ${on ? 0 : 1})">${on ? '⏸️ وقّف' : '▶️ شغّل'}</button>` : '';
+  wfListRender(); wfDraw(); wfSide();
+}
+async function wfSysToggle(k, v){
+  if(!confirm(v ? 'تشغّل الفلو ده؟' : 'توقّف الفلو ده؟ مش هيتبعت حاجة لحد ما تشغّله تاني.')) return;
+  const r = await apiFetch('/api/config', 'POST', { key:k, value:String(v) });
+  if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل'))); return; }
+  _wfSysCfg[k] && (_wfSysCfg[k].value = v); toast(v ? '▶️ اشتغل' : '⏸️ وقف'); wfSysOpen(_wf.sys);
+}
+function wfSysSide(){
+  const n = _wf.g.nodes[_wf.sel]; if(!n){ $('wf-side').innerHTML = ''; return; }
+  const d = n.data || {};
+  const field = k => { const x = _wfSysCfg[k]; if(!x) return '';
+    const long = (x.type === 'text' && (String(x.value || '').length > 40 || /\n/.test(String(x.value)))) || x.max > 120;
+    const val = escapeHtml(String(x.value ?? '').replace(/\\n/g, '\n'));
+    return `<div style="margin-bottom:10px"><label style="font-size:12px;font-weight:700;display:block">${escapeHtml(x.label || k)}</label>
+      ${long ? `<textarea class="form-input" rows="4" id="wfs-${k}" style="width:100%;line-height:1.7">${val}</textarea>` : `<input class="form-input" id="wfs-${k}" style="width:100%" value="${val}">`}
+      ${x.note ? `<div style="font-size:11px;color:var(--muted)">${escapeHtml(x.note)}</div>` : ''}
+      <button class="btn btn-xs btn-ghost" style="margin-top:3px" onclick="wfSysSave('${k}', this)">💾 احفظ</button></div>`; };
+  $('wf-side').innerHTML = `<div style="font-weight:800;margin-bottom:8px">${escapeHtml(_sFill(d.sysTitle))}</div>
+    ${(d.cfg || []).length ? (d.cfg || []).map(field).join('') : '<div style="font-size:12px;color:var(--muted)">الخطوة دي تلقائية ومفيهاش إعدادات</div>'}
+    <div style="font-size:11px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px;margin-top:6px">🔒 فلو سيستم: النصوص والإعدادات بتتعدّل من هنا وبتشتغل على طول. الخطوات نفسها ثابتة.</div>`;
+}
+async function wfSysSave(k, btn){
+  const el = $('wfs-' + k); if(!el) return;
+  btn.disabled = true;
+  const r = await apiFetch('/api/config', 'POST', { key:k, value:el.value });
+  btn.disabled = false;
+  if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل'))); return; }
+  if(_wfSysCfg[k]) _wfSysCfg[k].value = el.value;
+  toast('✅ اتحفظ'); wfDraw();
+}
 async function wfPageLoad(){
+  await _wfSysLoadCfg(true).catch(() => {});   // 🔒 v1098
   const r = await apiFetch('/api/wf', 'GET');
   if(!r || r.error){ $('wf-list').innerHTML = `<span style="color:var(--danger)">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
   _wf.list = r.flows || [];
@@ -46018,13 +46128,14 @@ function wfListRender(legacy){
       <span>${f.live ? '🟢' : '⚪'}</span><b>${escapeHtml(f.name)}</b>
       ${f.live && f.dirty ? '<span title="فيه تعديلات لسه ما اتنشرتش" style="color:#b45309">● تعديلات</span>' : ''}
       <span style="color:var(--muted);font-size:11px;font-family:Roboto">${f.starts7 || 0} / 7d</span></div>`).join('')
-    : `<span style="color:var(--muted);font-size:12.5px">لسه مفيش فلوهات — ابدأ بـ «استورد الترحيبي الحالي» أو «فلو جديد»</span>`)
+    : `<span style="color:var(--muted);font-size:12.5px">لسه مفيش فلوهات — ابدأ بـ «استورد الترحيبي الحالي» أو «فلو جديد»</span>`) + wfSysListHtml()
     + (legacy && !L.some(f => f.live) ? `<span style="font-size:11.5px;color:#92400e;align-self:center">ℹ️ الترحيبي القديم (من الإعدادات) شغال — أول ما تنشر فلو ترحيب مرسوم، هو اللي هيشتغل بداله</span>` : '');
 }
 async function wfOpen(id){
   if(_wf.dirty && _wf.id !== id && !confirm('فيه تعديلات ما اتحفظتش — تسيبها؟')) return;
   const r = await apiFetch('/api/wf/' + id, 'GET');
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
+  _wf.sys = null; $('wf-name').disabled = false; $('wf-tb-edit').style.display = 'contents'; $('wf-tb-sys').style.display = 'none';   // 🔒 v1098
   _wf.id = id; _wf.f = r.flow; _wf.g = JSON.parse(JSON.stringify(r.flow.graph || {})); _wf.sel = _wf.g.start; _wf.dirty = false;
   _wf.regions = r.regions || []; _wf.users = r.users || [];
   if(!_wf.tpls) apiFetch('/api/wf/templates/list', 'GET').then(t => { _wf.tpls = (t && t.templates) || []; wfDraw(); if(_wf.g.nodes[_wf.sel]?.type === 'tpl') wfSide(); }).catch(() => {});
@@ -46033,7 +46144,7 @@ async function wfOpen(id){
   wfListRender(); wfDraw(); wfSide(); wfBar();
 }
 function wfBar(){
-  const f = _wf.f; if(!f) return;
+  const f = _wf.f; if(!f || _wf.sys) return;
   const dirtyLive = f.live && JSON.stringify(f.live_graph) !== JSON.stringify(_wf.g);
   $('wf-state').innerHTML = (f.live ? '<span style="color:#16a34a;font-weight:800">🟢 منشور</span>' : '<span style="color:var(--muted);font-weight:800">⚪ مسودة — مش شغال</span>')
     + (_wf.dirty ? ' · <span style="color:#dc2626;font-weight:700">● مش محفوظ</span>' : dirtyLive ? ' · <span style="color:#b45309;font-weight:700">● محفوظ بس لسه ما اتنشرش</span>' : '');
@@ -46046,6 +46157,7 @@ function wfZoom(d){ _wf.zoom = Math.min(1.4, Math.max(0.4, +(_wf.zoom + d).toFix
 function _wfOuts(n){
   if(!n) return [];
   const d = n.data || {};
+  if(d.outs) return d.outs.map(o => ({ ...o, label:_sFill(o.label) }));   // 🔒 v1098
   if(n.type === 'msg' && (d.mode === 'buttons' || d.mode === 'list')) return (d.buttons || []).map(b => ({ key:b.id, label:b.label || '…' }));
   if(n.type === 'cond') return [{ key:'yes', label:'✅ آه', cls:'yes' }, { key:'no', label:'❌ لأ', cls:'no' }];
   if(n.type === 'ship') return [{ key:'out', label:'بعد ما يختار المنطقة' }];
@@ -46069,6 +46181,7 @@ function wfDraw(){
   const items = [], edges = [];
   const place = (id, x0, y, parentPt, edge) => {
     if(!id || !N[id] || seen.has(id)){
+      if(_wf.sys) return;   // 🔒 فلو سيستم: مفيش إضافة
       const cx = x0 + (W + GAP) / 2;
       items.push(`<div class="wfadd" style="left:${cx - 15}px;top:${y + 6}px" title="ضيف خطوة" onclick="event.stopPropagation();wfAddMenu(this,'${parentPt.id}','${edge.key}')">＋</div>`);
       edges.push({ x1:parentPt.x, y1:parentPt.y, x2:cx, y2:y + 6, label:edge.label, cls:edge.cls });
@@ -46082,7 +46195,7 @@ function wfDraw(){
     const T = WF_TYPES[n.type] || { ic:'?', t:n.type };
     const sent = _wf.stats[id + '|sent'] || _wf.stats[id + '|start'] || 0;
     items.push(`<div class="wfn t-${n.type} ${_wf.sel === id ? 'sel' : ''}" style="left:${cx - W / 2}px;top:${y}px" onclick="event.stopPropagation();wfSelect('${id}')">
-      <div class="hd">${T.ic} ${escapeHtml(_wfNodeTitle(n))}</div><div class="bd">${escapeHtml(_wfNodeBody(n)) || '<span style="color:#94a3b8">— فاضي —</span>'}</div>
+      <div class="hd">${n.data?.sysTitle ? '' : T.ic + ' '}${escapeHtml(_wfNodeTitle(n))}</div><div class="bd">${escapeHtml(_wfNodeBody(n)) || '<span style="color:#94a3b8">— فاضي —</span>'}</div>
       ${sent ? `<span class="st" title="آخر 30 يوم">${sent}×</span>` : ''}</div>`);
     if(n.type === 'act' && n.data?.kind !== 'assign' && !(n.next || {}).out) return;    // نهاية طبيعية
     let xx = x0;
@@ -46108,6 +46221,7 @@ function wfDraw(){
 function _wfDur(m){ m = Number(m) || 60; return m % 1440 === 0 ? (m / 1440) + ' يوم' : m % 60 === 0 ? (m / 60) + ' ساعة' : m + ' دقيقة'; }
 function _wfNodeTitle(n){
   const d = n.data || {};
+  if(d.sysTitle) return _sFill(d.sysTitle);
   if(n.type === 'start') return WF_TRIG[d.trigger?.type] || 'البداية';
   if(n.type === 'msg') return ({ text:'رسالة', buttons:'رسالة بزراير', list:'رسالة بقايمة', link:'رسالة بلينك' })[d.mode || 'text'] || 'رسالة';
   if(n.type === 'cond') return WF_CONDS[d.kind] || 'شرط';
@@ -46119,6 +46233,7 @@ function _wfNodeTitle(n){
 }
 function _wfNodeBody(n){
   const d = n.data || {};
+  if(d.sysBody != null) return _sFill(d.sysBody).replace(/\\n/g, '\n');
   if(n.type === 'start'){ const t = d.trigger || {};
     if(t.type === 'wa_keyword') return 'الكلمات: ' + (t.words || '—');
     if(/^order_/.test(t.type)) return (t.type === 'order_status' ? 'بقت: ' + (t.status || '—') + '\n' : '') + (Number(t.delay_min) ? `بعدها بـ ${_wfDur(t.delay_min)}` : 'على طول') + (t.own_only !== false ? ' · مناديبنا بس' : '');
@@ -46182,6 +46297,7 @@ function wfOptDel(i){ const n = _wf.g.nodes[_wf.sel]; const b = n.data.buttons[i
 function wfVarIns(fld, v){ const t = document.getElementById('wfx-' + fld); if(!t) return; const p = t.selectionStart ?? t.value.length; t.value = t.value.slice(0, p) + v + t.value.slice(p); t.dispatchEvent(new Event('input')); t.focus(); }
 
 function wfSide(){
+  if(_wf.sys) return wfSysSide();   // 🔒 v1098
   const box = $('wf-side'), id = _wf.sel, n = _wf.g.nodes[id];
   if(!n){ box.innerHTML = '<div style="color:var(--muted)">دوس على أي خطوة في الرسمة عشان تعدّلها، أو على ＋ عشان تضيف خطوة</div>'; return; }
   const d = n.data || {}, T = WF_TYPES[n.type] || {};
