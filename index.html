@@ -2852,6 +2852,7 @@ tr:hover td{background:#fafbff}
       <button onclick="startBatch()" id="btn-start-batch" style="background:linear-gradient(135deg,#3b82f6,#6366f1);color:#fff;border:none;border-radius:9px;padding:8px 18px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer">🚀 ابدأ توزيع</button>
       <button onclick="resumeBatch()" id="btn-resume-batch" style="display:none;background:#f0fdf4;color:#15803d;border:2px solid #86efac;border-radius:9px;padding:8px 18px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer">▶ استكمال الدفعة</button>
       <button onclick="endBatch()" id="btn-end-batch" style="display:none;background:#fef2f2;color:#ef4444;border:2px solid #fca5a5;border-radius:9px;padding:8px 18px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer">⏹ إنهاء الدفعة</button></div>
+    <div id="dp-bar" style="display:none;padding:9px 16px;border-bottom:1px solid var(--border);background:#f5f3ff;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px"></div>
     <div class="tbl-wrap"><table><thead><tr>
   <th style="width:30px"><input type="checkbox" id="assign-check-all" onchange="assignToggleAll(this.checked)"></th>
   <th style="width:75px">الطلب</th>
@@ -8170,6 +8171,13 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
     </div>
     <div id="da-cov" style="padding:10px 16px;font-size:12px;color:var(--muted)">اضغط «احسب» — بيطبّق القواعد على طلبات التوصيل ويقارنها باللي اتوزع فعلاً</div>
   </div>
+  <div class="card" style="margin-top:14px">
+    <div style="padding:13px 16px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span style="font-weight:900">🔮 سجل التوزيع بالتوقع</span>
+      <button class="btn btn-sm btn-ghost" style="margin-inline-start:auto" onclick="daLog()">🔄</button>
+    </div>
+    <div id="da-log" style="padding:10px 16px;font-size:12px">⏳</div>
+  </div>
 </div>
 
 <div class="page" id="page-abandoned">
@@ -12681,7 +12689,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1105';
+const UI_BUILD = 'v1106';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -15726,6 +15734,7 @@ function renderAssignPage(){
   //   يدخل التوزيع والطباعة وهو متسلّم أصلاً. (حصل في ١٩٢٤٩٩)
   const u=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&!isTransit(o)&&o.sourceName!=='cafelax_manual'&&!o.directHandover);
   $('assign-count').textContent=u.length+' طلب';
+  dpLoad(); _dpBar(u);
   const probCount=u.filter(o=>o.hasProblem).length;
   const probBtn=$('assign-prob-btn');
   if(probBtn){probBtn.style.display=probCount?'inline-flex':'none';probBtn.textContent='⚠️ '+probCount+' طلب مشكلة';}
@@ -15754,6 +15763,7 @@ function renderAssignPage(){
         }
       </td>
       <td style="min-width:220px">
+        ${_dpBtn(o)}
         ${rankedCouriers.map((c,i)=>{
           const color=c.zs>=100?'#10b981':c.zs>=70?'#f59e0b':c.zs>=50?'#3b82f6':'#94a3b8';
           const rank=i===0&&c.zs>0?'🥇 ':i===1&&c.zs>0?'🥈 ':i===2&&c.zs>0?'🥉 ':'';
@@ -31736,10 +31746,73 @@ const _AC_ST = {
   recovered:      ['✅ اترجعت',    '#d1fae5', '#065f46'],
 };
 const _acBadge = s => { const b = _AC_ST[s] || [s, '#f1f5f9', '#475569']; return `<span class="badge" style="background:${b[1]};color:${b[2]};white-space:nowrap">${b[0]}</span>`; };
+
+// ═══ 🔮 v1106: توقع التوزيع — من قواعد المناطق + اللي اتعلّمناه من التوزيع الفعلي ═══
+let _dpP = {}, _dpAt = 0, _dpBusy = false, _dpMeta = {};
+async function dpLoad(force){
+  if(!API_URL || _dpBusy || (!force && Date.now() - _dpAt < 60000)) return;
+  _dpBusy = true;
+  try{
+    const r = await apiFetch('/api/dist-pred');
+    _dpP = (r && r.preds) || {}; _dpMeta = { on:!!r?.on, conf:r?.conf, auto:!!r?.auto }; _dpAt = Date.now();
+    if(currentPage === 'assign') renderAssignPage();
+  }catch(e){ console.warn('dist-pred:', e.message); }
+  finally{ _dpBusy = false; }
+}
+function _dpOf(o){ return (o && _dpP[o.id]) || null; }
+function _dpTid(p){ return p.target === 'bosta' ? 0 : Number(String(p.target).slice(2)); }
+function _dpPct(p){ return p.pickup ? '' : (p.conf != null ? `<span style="font-family:Roboto,sans-serif">${p.conf}%</span>` : ''); }
+function _dpBtn(o){
+  const p = _dpOf(o); if(!p) return '';
+  const act = p.target === 'bosta' ? `assignToBosta('${o.id}')` : `assignOrderId='${o.id}';selCAndConfirm(${_dpTid(p)})`;
+  const tip = `${p.area}${p.urgent ? ' · مستعجل' : ''}${p.n ? ' · من ' + p.n + ' طلب' : ''}${p.backup ? ' · الأساسي في أجازة' : ''}`;
+  return `<button class="btn btn-xs" style="background:#7c3aed;color:#fff;border:none;margin:1px;padding:3px 9px;font-size:10.5px;font-weight:800;box-shadow:0 0 0 2px #ddd6fe" onclick="${act}" title="${escapeAttr(tip)}">🔮 ${escapeHtml(p.name)} ${_dpPct(p)}${p.backup ? ' ↩' : ''}</button><br>`;
+}
+function _dpBar(u){
+  const bar = $('dp-bar'); if(!bar) return;
+  if(!_dpMeta.on){ bar.style.display = 'none'; return; }
+  const ok = u.filter(o => _dpOf(o) && !o.riskHigh);
+  bar.style.display = 'flex';
+  bar.innerHTML = `<b style="color:#5b21b6">🔮 توقع التوزيع</b>
+    <span>${ok.length} طلب ليهم توقع (ثقة ${_dpMeta.conf || 90}% أو أكتر)</span>
+    ${ok.length ? `<button class="btn btn-sm" style="background:#7c3aed;color:#fff;border:none" onclick="dpApply()">وزّع حسب التوقع</button>` : ''}
+    <span style="color:var(--muted)">لو محدد طلبات، بيوزّع المحدد بس · الـ High risk مابيتوزّعش</span>
+    <span style="margin-inline-start:auto;padding:3px 10px;border-radius:20px;background:${_dpMeta.auto ? '#dcfce7' : '#f1f5f9'};color:${_dpMeta.auto ? '#166534' : '#64748b'};font-weight:700">🤖 التوزيع التلقائي: ${_dpMeta.auto ? 'شغال' : 'مقفول'}</span>
+    <button class="btn btn-ghost btn-xs" onclick="goPage(document.querySelector('[data-p=delivery-areas]'),'delivery-areas')">🗺️ المناطق والسجل</button>`;
+}
+async function dpApply(){
+  const sel = [...document.querySelectorAll('.assign-chk:checked')].map(c => c.value);
+  const ids = (sel.length ? sel : Object.keys(_dpP)).filter(id => { const o = orders.find(x => String(x.id) === String(id)); return o && _dpP[id] && !o.riskHigh && !o.courierId && !o.isBosta; });
+  if(!ids.length){ toast('مفيش طلبات ليها توقع' + (sel.length ? ' في المحدد' : '')); return; }
+  const by = {}; ids.forEach(id => { const n = _dpP[id].name; by[n] = (by[n] || 0) + 1; });
+  if(!confirm(`توزّع ${ids.length} طلب حسب التوقع؟\n\n` + Object.entries(by).map(([n, c]) => `• ${n}: ${c}`).join('\n') + '\n\nهيتعمل Fulfil على شوبيفاي زي التوزيع العادي.')) return;
+  toast('⏳ بيوزّع ' + ids.length + ' طلب…');
+  try{
+    const r = await apiFetch('/api/dist-pred/apply', 'POST', { ids });
+    const bad = (r.results || []).filter(x => !x.ok);
+    toast(`✅ اتوزّع ${r.done} طلب` + (bad.length ? ` · ${bad.length} اتساب` : ''), bad.length ? 'warn' : 'success');
+    if(bad.length) console.warn('dist-pred skipped:', bad);
+    _dpAt = 0; await loadOrders(); dpLoad(true); if(typeof updateBatchIndicator === 'function') updateBatchIndicator();
+  }catch(e){ toast('❌ ' + e.message); }
+}
+async function daLog(){
+  const box = $('da-log'); if(!box) return; box.innerHTML = '⏳';
+  try{
+    const r = await apiFetch('/api/dist-pred/log');
+    const t = d => new Date(d).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+    box.innerHTML = `<div style="margin-bottom:8px;color:var(--text)">🤖 التوزيع التلقائي: <b style="color:${r.auto ? '#16a34a' : '#64748b'}">${r.auto ? 'شغال' : 'مقفول'}</b>
+        <span style="color:var(--muted)">— بيتشغّل ويتظبط من الإعدادات ← «توقع التوزيع»</span></div>` +
+      (r.log.length ? `<table style="width:100%;font-size:12px;border-collapse:collapse;color:var(--text)"><thead><tr style="background:var(--bg)"><th style="padding:5px;text-align:right">الوقت</th><th>الطلب</th><th>اتوزّع على</th><th>المنطقة</th><th>الثقة</th><th>إزاي</th><th>شوبيفاي</th></tr></thead><tbody>
+        ${r.log.map(l => `<tr style="border-top:1px solid var(--border)"><td style="padding:5px;font-family:Roboto,sans-serif">${t(l.at)}</td><td style="text-align:center;font-family:Roboto,sans-serif">${escapeHtml(l.order_id)}</td>
+          <td style="text-align:center">${l.ok ? escapeHtml(l.target_name || '') : `<span style="color:#dc2626">❌ ${escapeHtml(l.error || '')}</span>`}</td><td style="text-align:center">${escapeHtml(l.area || '')}${l.urgent ? ' ⚡' : ''}</td>
+          <td style="text-align:center;font-family:Roboto,sans-serif">${l.conf != null ? l.conf + '%' : '—'}</td><td style="text-align:center">${l.mode === 'auto' ? '🤖 تلقائي' : '👆 ' + escapeHtml(l.by_user || '')}</td>
+          <td style="text-align:center">${l.shopify_ok === true ? '✅' : l.shopify_ok === false ? '⚠️' : '—'}</td></tr>`).join('')}</tbody></table>` : '<span style="color:var(--muted)">لسه مفيش طلبات اتوزّعت بالتوقع</span>');
+  }catch(e){ box.innerHTML = `<span style="color:#dc2626">${escapeHtml(e.message)}</span>`; }
+}
 // ═══ 🗺️ v966: إعدادات التوصيل — المناطق ومين بياخدها ═══
 let _da = null;
 async function daOpen(){
-  try{ _da = await apiFetch('/api/delivery-areas'); daRender(); }
+  try{ _da = await apiFetch('/api/delivery-areas'); daRender(); daLog(); }
   catch(e){ $('da-list').innerHTML = `<div style="color:#dc2626">${escapeHtml(e.message)}</div>`; }
 }
 function _daName(k){ if(!k) return '—'; const c = (_da?.couriers || []).find(x => x.key === k); return c ? c.name : k; }
@@ -31757,7 +31830,11 @@ function daRender(){
       <input type="checkbox" ${offs.has(c.key)?'checked':''} onchange="daOff('${c.key}',this.checked)">${escapeHtml(c.name)}</label>`).join(' ')
     + `<span style="font-size:11px;color:var(--muted)">— اللي في أجازة طلباته بتروح للبديل</span>`;
   const fbLabel = { alx:'محافظة الإسكندرية', provinces:'أي محافظة غير القاهرة والجيزة والقليوبية', unknown:'العنوان مافيهوش منطقة معروفة' };
-  const st = a => { const s = a.stats || {}; return s.reg_n ? `<div style="font-size:10px;color:var(--muted)">من أغسطس: عادي ${s.reg_n}${s.reg_pct?` (${s.reg_pct}% للأساسي)`:''} · مستعجل ${s.urg_n||0}</div>` : ''; };
+  const lr = (L, main) => { const e = Object.entries(L || {}).sort((x, y) => y[1] - x[1]); const n = e.reduce((s, x) => s + x[1], 0); if(!n) return '<span style="color:var(--muted)">مفيش</span>';
+    return `<span style="font-family:Roboto,sans-serif">${n}</span> طلب: ` + e.slice(0, 3).map(([k, v]) => `<span style="${k === main ? 'color:#5b21b6;font-weight:800' : ''}">${escapeHtml(_daName(k))} <span style="font-family:Roboto,sans-serif">${Math.round(v / n * 100)}%</span></span>`).join(' · '); };
+  const st = a => { const s = a.stats || {};
+    if(s.learn) return `<div style="font-size:10.5px;color:var(--muted);margin-top:2px;line-height:1.7">📚 اتعلّمنا: 🚚 ${lr(s.learn.reg, a.reg_courier)}<br>⚡ ${lr(s.learn.urg, a.urg_courier)}</div>`;
+    return s.reg_n ? `<div style="font-size:10px;color:var(--muted)">من أغسطس: عادي ${s.reg_n}${s.reg_pct?` (${s.reg_pct}% للأساسي)`:''} · مستعجل ${s.urg_n||0}</div>` : ''; };
   $('da-list').innerHTML = `<div style="overflow:auto"><table style="width:100%;font-size:12px;border-collapse:collapse">
     <thead><tr style="background:var(--bg)"><th style="padding:7px;text-align:right">المنطقة</th>
       <th style="padding:7px">🚚 عادي</th><th style="padding:7px">بديل العادي</th>
@@ -31770,7 +31847,7 @@ function daRender(){
       <td style="padding:7px">${_daSel(a,'urg_courier')}</td><td style="padding:7px">${_daSel(a,'urg_backup')}</td>
       <td style="padding:7px;white-space:nowrap">${a.fallback ? '' : `<button class="btn btn-ghost btn-xs" title="الكلمات والمحافظات" onclick="daEdit(${a.id})">✏️</button>
         <button class="btn btn-ghost btn-xs" style="color:#dc2626" title="امسح المنطقة" onclick="daDel(${a.id})">🗑️</button>`}</td></tr>`).join('')}</tbody></table></div>
-    <div style="font-size:11px;color:var(--muted);margin-top:8px">الترتيب مهم: أول منطقة كلمتها موجودة في العنوان هي اللي بتكسب، عشان كدا «زهراء المعادي» فوق «المعادي». البداية اتعملت من توزيع الطلبات الفعلي من أغسطس لنوفمبر 2026.</div>`;
+    <div style="font-size:11px;color:var(--muted);margin-top:8px">الترتيب مهم: أول منطقة كلمتها موجودة في العنوان هي اللي بتكسب، عشان كدا «زهراء المعادي» فوق «المعادي». البداية اتعملت من توزيع الطلبات الفعلي من أغسطس لنوفمبر 2026. «📚 اتعلّمنا» = مين خد طلبات المنطقة فعلاً${(_da.areas||[]).find(a=>a.stats?.learn)?.stats.learn.src ? ' (' + escapeHtml((_da.areas||[]).find(a=>a.stats?.learn).stats.learn.src) + ')' : ''} — ودي نسبة الثقة اللي التوقع بيستخدمها.</div>`;
 }
 async function daSet(id, field, v){
   try{ const r = await apiFetch('/api/delivery-areas/' + id, 'PUT', { [field]: v || null });
@@ -35040,7 +35117,11 @@ function renderBatchOrder(){
     // 🆕 اعرض المناديب بس (courier) — أي دور تاني (محل/جرد/كاشير/محضر) يختفي
     // بوسطة موجود كزرار منفصل تحت
     const ranked=couriers.filter(c => (c.role || 'courier') === 'courier' && cDeliverable(c, o.courierId)).map(c=>({...c,zm:zoneMatchScore(o.area,c.zone)})).sort((a,b)=>(b.zm-a.zm));
-    grid.innerHTML=ranked.map(c=>{
+    const _dp = _dpOf(o);
+    const _dpHtml = _dp ? `<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;justify-content:center;background:#f5f3ff;border:2px solid #8b5cf6;border-radius:12px;padding:8px 12px;margin-bottom:4px">
+        <span style="font-size:13px;font-weight:800;color:#5b21b6">🔮 التوقع: ${escapeHtml(_dp.name)} ${_dpPct(_dp)}</span>
+        <button onclick="batchAssign(${_dpTid(_dp)})" style="background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-family:Cairo,sans-serif;font-weight:800;cursor:pointer">وزّع عليه</button></div>` : '';
+    grid.innerHTML=_dpHtml+ranked.map(c=>{
       // 🔧 v238: استخدم getShipCost
       const ship=getShipCost(o,c);
       const star=c.zm===2?'⭐ ':'';
