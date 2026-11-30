@@ -4268,7 +4268,11 @@ tr:hover td{background:#fafbff}
           <div class="fg"><label>القيمة *</label><input id="chk-amount" type="number" placeholder="0" step="0.01"></div>
           <div class="fg"><label>تاريخ الاستحقاق *</label><input id="chk-date" type="date"></div>
         </div>
-        <div class="fg"><label>رقم الفاتورة</label><input id="chk-invoice" placeholder="اختياري"></div>
+        <div class="fg"><label>رقم الفاتورة</label>
+          <div style="display:flex;gap:6px"><input id="chk-invoice" placeholder="اختياري" style="flex:1" onfocus="chkBillsOpen()">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="chkBillsOpen(true)" title="فواتير المورد من Zoho" style="white-space:nowrap">🧾 فواتير المورد</button></div>
+          <div id="chk-bills" style="display:none;margin-top:6px;border:1px solid var(--border);border-radius:10px;max-height:260px;overflow:auto;background:var(--bg)"></div>
+        </div>
         </div>
         <div class="fg"><label id="chk-note-lbl">ملاحظات</label><textarea id="chk-note" rows="2" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:13px"></textarea></div>
         <div class="fg">
@@ -12691,7 +12695,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1108';
+const UI_BUILD = 'v1110';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -29271,6 +29275,7 @@ function openAddChk(){
   chkSetKind(''); if($('chk-kind-row')) $('chk-kind-row').style.display='flex';
   document.getElementById('chk-modal-title').textContent='شيك جديد';
   ['chk-payee','chk-amount','chk-invoice','chk-note'].forEach(id=>$(id)&&($(id).value=''));
+  if($('chk-amount')) $('chk-amount').dataset.auto=''; _chkBills = { name:null, list:[] }; if($('chk-bills')){ $('chk-bills').style.display='none'; $('chk-bills').innerHTML=''; }   // 🧾 v1109
   $('chk-date').value='';
   if($('chk-book-sel'))$('chk-book-sel').value='';
   if($('chk-num-sel'))$('chk-num-sel').innerHTML='<option value="">— اختر الدفتر أولاً —</option>';
@@ -30551,6 +30556,17 @@ async function doLogout(){
 function _deepLink(){
   try{
     const q = new URLSearchParams(location.search), p = q.get('p');
+    // ✏️ v1110: ?edit=SH-123 (من Lax Chat) ← يفتح «تعديل الطلب» على طول
+    const ed = q.get('edit');
+    if(ed && !p){
+      if(q.get('solo') === '1'){ document.body.classList.add('solo'); document.title = 'تعديل ' + ed + ' — CAFELAX'; }
+      const id = /^SH-/i.test(ed) || !/^\d+$/.test(ed) ? ed : 'SH-' + ed;
+      let n = 0; const t = setInterval(() => {
+        if(typeof orders !== 'undefined' && orders.some(o => o.id === id)){ clearInterval(t); openEditOrder(id); }
+        else if(++n > 60){ clearInterval(t); toast('❗ الطلب ' + id + ' مش لاقيه'); }
+      }, 500);
+      return false;
+    }
     if(!p) return false;
     const nav = document.querySelector(`.ni[data-p="${p}"]`);
     if(!nav || !canPage(p)){ toast('⛔ مش مسموحلك بالصفحة دي', 'warn'); return false; }
@@ -35708,6 +35724,54 @@ function onChkPayeeChange(){
     input.value=sel?.value||'';
     input.style.display='none'; // مخفي دايماً
   }
+  _chkBills = { name:null, list:[] }; const b = $('chk-bills'); if(b){ b.style.display='none'; b.innerHTML=''; }
+}
+// 🧾 v1109: فواتير المورد من Zoho — تختار منها (أكتر من فاتورة كمان) ورقمها يتكتب في الشيك
+let _chkBills = { name:null, list:[], all:false };
+async function chkBillsOpen(force){
+  const box = $('chk-bills'), name = ($('chk-payee-sel')?.value || '').trim();
+  if(!box) return;
+  if(!name){ if(force) toast('اختار المورد الأول'); return; }
+  box.style.display = 'block';
+  if(_chkBills.name !== name){
+    box.innerHTML = '<div style="padding:12px;text-align:center;color:var(--muted)">⏳ بيجيب فواتير المورد من Zoho…</div>';
+    const v = (typeof chkZohoVendors !== 'undefined' ? chkZohoVendors : []).find(x => String(x.name || '').trim() === name);
+    try{
+      const r = await apiFetch('/api/checks/vendor-bills?' + new URLSearchParams({ zid:v?.zid || '', name }));
+      _chkBills = { name, list:r.bills || [], zoho:r.zoho, all:false };
+    }catch(e){ box.innerHTML = `<div style="padding:12px;color:var(--danger)">❌ ${escapeHtml(e.message)}</div>`; _chkBills = { name:null, list:[] }; return; }
+  }
+  chkBillsRender();
+}
+function chkBillsRender(){
+  const box = $('chk-bills'); if(!box) return;
+  if(!_chkBills.zoho){ box.innerHTML = '<div style="padding:12px;color:var(--muted)">المورد ده مش متربط بـ Zoho — اكتب رقم الفاتورة بإيدك</div>'; return; }
+  const open = _chkBills.list.filter(b => b.balance > 0.009);
+  const rows = _chkBills.all ? _chkBills.list : open;
+  const cur = new Set(String($('chk-invoice')?.value || '').split(/[,،\s]+/).filter(Boolean).map(x => x.toLowerCase()));
+  const f = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits:2 });
+  const d = x => x ? new Date(x).toLocaleDateString('en-GB', { day:'2-digit', month:'2-digit', year:'2-digit' }) : '';
+  box.innerHTML = `<div style="display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);font-size:12px">
+      <b>${open.length} فاتورة مفتوحة</b> · متبقي <b style="font-family:Roboto">${f(open.reduce((s, b) => s + b.balance, 0))}</b> ج
+      <label style="margin-inline-start:auto;display:flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" ${_chkBills.all ? 'checked' : ''} onchange="_chkBills.all=this.checked;chkBillsRender()"> كل الفواتير</label>
+      <button type="button" class="btn btn-ghost btn-xs" onclick="$('chk-bills').style.display='none'">✕</button></div>`
+    + (rows.length ? rows.map(b => `<label style="display:flex;gap:8px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12.5px">
+        <input type="checkbox" ${cur.has(String(b.no).toLowerCase()) ? 'checked' : ''} onchange="chkBillsPick()" data-no="${escapeHtml(b.no)}" data-bal="${b.balance}">
+        <span style="font-family:Roboto;font-weight:700;min-width:90px">${escapeHtml(b.no)}</span>
+        <span style="color:var(--muted);font-family:Roboto">${d(b.date)}</span>
+        <span style="flex:1"></span>
+        <span style="font-family:Roboto">${f(b.total)} ج</span>
+        ${b.balance > 0.009 && b.balance < b.total - 0.009 ? `<span style="font-size:11px;color:#b45309;font-family:Roboto">متبقي ${f(b.balance)}</span>` : b.balance <= 0.009 ? '<span style="font-size:11px;color:#16a34a">✅ مدفوعة</span>' : ''}
+        ${b.checks.length ? `<span title="${escapeHtml(b.checks.map(c => 'شيك ' + (c.num || '') + ' · ' + f(c.amount)).join('\n'))}" style="font-size:11px;background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 6px">عليها شيك</span>` : ''}
+      </label>`).join('') : '<div style="padding:12px;text-align:center;color:var(--muted)">مفيش فواتير' + (_chkBills.all ? '' : ' مفتوحة') + '</div>');
+}
+function chkBillsPick(){
+  const picked = [...document.querySelectorAll('#chk-bills input[data-no]:checked')];
+  $('chk-invoice').value = picked.map(x => x.dataset.no).join(', ');
+  const sum = picked.reduce((s, x) => s + (Number(x.dataset.bal) || 0), 0);
+  const a = $('chk-amount');
+  if(a && picked.length && (!a.value || Number(a.value) === 0 || a.dataset.auto === '1')){ a.value = Math.round(sum * 100) / 100; a.dataset.auto = '1'; }
+  if(a && !a._chkHook){ a._chkHook = true; a.addEventListener('input', () => { a.dataset.auto = ''; }); }
 }
 
 function openAddSupplier(){
