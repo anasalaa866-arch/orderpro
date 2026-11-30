@@ -2846,6 +2846,7 @@ tr:hover td{background:#fafbff}
     <div class="card"><div class="card-hd">
       <h3>📍 الطلبات بدون مندوب</h3>
       <span id="assign-count" style="font-size:12px;color:var(--muted)"></span>
+      <button id="bpk-btn" onclick="bpkOpen()" style="display:none;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px"></button>
       <div id="batch-indicator" style="flex:1;text-align:center;padding:6px 12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;font-size:12px"></div>
       <button onclick="printBatchInvoices()" style="background:#6366f1;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer;margin-left:6px">🖨️ طباعة فواتير الدفعة</button>
       <button onclick="closeBatch()" style="background:#dc2626;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer;margin-left:6px">🔒 إنهاء الدفعة</button>
@@ -12695,7 +12696,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1110';
+const UI_BUILD = 'v1111';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -14552,7 +14553,7 @@ function updateStats(){
   $('st-rev').textContent=rev.toLocaleString()+' ج';
   $('nb-orders').textContent=orders.filter(o=>o.status==='جديد').length;
   // 🆕 badge التوزيع يطابق صفحة التوزيع: يستثني اليدوية (مش محتاجة توزيع)
-  $('nb-assign').textContent=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&!isTransit(o)&&o.sourceName!=='cafelax_manual'&&!o.directHandover&&!o.spRoutedAt).length;
+  $('nb-assign').textContent=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&!isTransit(o)&&o.sourceName!=='cafelax_manual'&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup).length;
   $('nb-notifs').textContent=notifications.filter(n=>!n.read).length||'';
   // فقط الطلبات الموزعة وفي انتظار الاستلام
   const pickupCount=orders.filter(o=>isPickup(o) && o.courierId && !o.pickedUpAt && o.status!=='مكتمل' && o.status!=='ملغي').length;
@@ -15738,9 +15739,9 @@ function renderAssignPage(){
   //   التوزيع خالص — بالعلامة نفسها مش بالحالة. قبل كده كان الاستثناء
   //   معلّق على status='مكتمل'، فأول ما حد يغيّر الحالة الطلب كان بيرجع
   //   يدخل التوزيع والطباعة وهو متسلّم أصلاً. (حصل في ١٩٢٤٩٩)
-  const u=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&!isTransit(o)&&o.sourceName!=='cafelax_manual'&&!o.directHandover&&!o.spRoutedAt);   // 🛍️ v1089: بيتحضّر في الفرع
+  const u=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&!isTransit(o)&&o.sourceName!=='cafelax_manual'&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup);   // 🏪 v1111: طلبات المحل ليها زرار لوحدها · 🛍️ v1089: بيتحضّر في الفرع
   $('assign-count').textContent=u.length+' طلب';
-  dpLoad(); _dpBar(u);
+  dpLoad(); _dpBar(u); bpkLoad();
   const probCount=u.filter(o=>o.hasProblem).length;
   const probBtn=$('assign-prob-btn');
   if(probBtn){probBtn.style.display=probCount?'inline-flex':'none';probBtn.textContent='⚠️ '+probCount+' طلب مشكلة';}
@@ -31767,6 +31768,83 @@ const _acBadge = s => { const b = _AC_ST[s] || [s, '#f1f5f9', '#475569']; return
 
 // ═══ 🔮 v1106: توقع التوزيع — من قواعد المناطق + اللي اتعلّمناه من التوزيع الفعلي ═══
 let _dpP = {}, _dpAt = 0, _dpBusy = false, _dpMeta = {};
+// ═══ 🏪 v1111: طلبات المحل — بره التوزيع والدفعات، بتتطبع مرة واحدة في اليوم ═══
+//   الفرع بيجهّز اللي يقدر عليه ويدوس «خلصت التحضير» في ستارز ← الزرار هنا يخضر ← اطبع الباقي وابعته للمحل.
+let _bpk = { orders:[], branch_done:false, done_at:null, dispatch_at:null }, _bpkAt = 0, _bpkBusy = false;
+async function bpkLoad(force){
+  if(!API_URL || _bpkBusy || (!force && Date.now() - _bpkAt < 30000)){ bpkRenderBtn(); return; }
+  _bpkBusy = true;
+  try{ const r = await apiFetch('/api/branch-pickups'); if(r && r.ok){ _bpk = r; _bpkAt = Date.now(); } }
+  catch(e){ console.warn('branch-pickups:', e.message); }
+  finally{ _bpkBusy = false; bpkRenderBtn(); if($('bpk-modal')) bpkRender(); }
+}
+function _bpkTime(t){ return t ? new Date(t).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) : ''; }
+function bpkRenderBtn(){
+  const b = $('bpk-btn'); if(!b) return;
+  const n = (_bpk.orders || []).length;
+  if(!n && !_bpk.branch_done){ b.style.display = 'none'; return; }
+  b.style.display = '';
+  if(_bpk.branch_done){ b.style.background = '#16a34a'; b.style.color = '#fff'; b.innerHTML = `🏪 طلبات المحل (${n}) — ✅ الفرع خلّص، تقدر تطبعه`; }
+  else { b.style.background = '#f59e0b'; b.style.color = '#fff'; b.innerHTML = `🏪 طلبات المحل (${n}) — ⏳ الفرع لسه ماجهّزش`; }
+}
+function bpkOpen(){
+  if($('bpk-modal')) $('bpk-modal').remove();
+  const ov = document.createElement('div'); ov.id = 'bpk-modal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.onclick = e => { if(e.target === ov) ov.remove(); };
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;width:min(760px,96vw);max-height:90vh;display:flex;flex-direction:column;font-family:Cairo,sans-serif">
+    <div style="padding:14px 18px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:10px"><b style="font-size:16px;flex:1">🏪 طلبات المحل</b>
+      <button class="btn btn-ghost btn-xs" onclick="bpkLoad(true)">🔄</button><button class="btn btn-ghost btn-xs" onclick="$('bpk-modal').remove()">✕</button></div>
+    <div id="bpk-body" style="padding:12px 18px;overflow:auto;flex:1"></div>
+    <div style="padding:12px 18px;border-top:1px solid #e5e7eb;display:flex;gap:8px;align-items:center"><span id="bpk-sel" style="flex:1;font-size:12px;color:#64748b"></span>
+      <button id="bpk-go" class="btn" style="background:#16a34a;color:#fff;border:none;font-weight:800" onclick="bpkDispatch()">🖨️ اطبع وابعت للمحل</button></div></div>`;
+  document.body.appendChild(ov); bpkRender(); bpkLoad(true);
+}
+function bpkRender(){
+  const box = $('bpk-body'); if(!box) return;
+  const L = _bpk.orders || [];
+  const head = _bpk.branch_done
+    ? `<div style="background:#f0fdf4;border:1px solid #86efac;color:#166534;border-radius:9px;padding:9px 12px;margin-bottom:10px;font-weight:700">✅ الفرع خلّص التحضير ${_bpkTime(_bpk.done_at)} — الباقي هنا بتاع العبور</div>`
+    : `<div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:9px;padding:9px 12px;margin-bottom:10px;font-weight:700">⏳ الفرع لسه ماداسش «خلصت التحضير» — اللي «عند الفرع» ممكن يتجهّز هناك</div>`;
+  const last = _bpk.dispatch_at ? `<div style="font-size:11px;color:#64748b;margin-bottom:8px">آخر طباعة: ${new Date(_bpk.dispatch_at).toLocaleString('en-GB')}</div>` : '';
+  if(!L.length){ box.innerHTML = head + last + '<div style="text-align:center;color:#94a3b8;padding:30px">مفيش طلبات محل مستنية</div>'; bpkSel(); return; }
+  box.innerHTML = head + last + `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f8fafc">
+    <th style="padding:6px;width:28px"><input type="checkbox" checked onchange="document.querySelectorAll('.bpk-chk').forEach(c=>c.checked=this.checked);bpkSel()"></th>
+    <th style="padding:6px;text-align:right">الطلب</th><th style="padding:6px;text-align:right">العميل</th><th style="padding:6px;text-align:right">الأصناف</th><th style="padding:6px">المبلغ</th><th style="padding:6px">الحالة</th></tr></thead><tbody>
+    ${L.map(o => { const at = o.at_branch && !_bpk.branch_done;
+      const st = o.at_branch ? '<span style="background:#ede9fe;color:#6d28d9;border-radius:6px;padding:2px 7px;font-weight:700">عند الفرع</span>' : o.released ? '<span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 7px;font-weight:700">الفرع ماجهّزوش</span>' : '<span style="background:#e0f2fe;color:#075985;border-radius:6px;padding:2px 7px;font-weight:700">للعبور</span>';
+      const it = (o.line_items || []).map(x => `${escapeHtml(x.title || x.name || '')}${(x.quantity || 1) > 1 ? ' ×' + x.quantity : ''}`).join('، ') || escapeHtml(o.items || '');
+      return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px;text-align:center"><input type="checkbox" class="bpk-chk" value="${o.id}" ${at ? '' : 'checked'} onchange="bpkSel()"></td>
+        <td style="padding:6px;font-weight:700;font-family:Roboto,sans-serif">${o.id}</td><td style="padding:6px">${escapeHtml(o.name || '')}</td>
+        <td style="padding:6px;font-size:11.5px;color:#475569">${it}</td><td style="padding:6px;text-align:center;font-family:Roboto,sans-serif">${Number(o.total || 0).toLocaleString('en-US')}${o.paid ? ' ✅' : ''}</td><td style="padding:6px;text-align:center">${st}</td></tr>`; }).join('')}
+    </tbody></table>`;
+  bpkSel();
+}
+function bpkSel(){
+  const n = document.querySelectorAll('.bpk-chk:checked').length, el = $('bpk-sel'), go = $('bpk-go');
+  if(el) el.textContent = n ? `${n} طلب هيتطبع ويروح للمحل (من غير دفعة)` : 'اختار طلبات';
+  if(go) go.disabled = !n;
+}
+async function bpkDispatch(){
+  const ids = [...document.querySelectorAll('.bpk-chk:checked')].map(c => c.value);
+  if(!ids.length) return;
+  const atB = ids.filter(id => (_bpk.orders || []).find(o => o.id === id && o.at_branch));
+  if(atB.length && !confirm(`⚠️ ${atB.length} طلب لسه «عند الفرع» والفرع ماخلّصش.\nلو طبعتهم هيتشالوا من الفرع ويتجهّزوا من العبور. أكمل؟`)) return;
+  const go = $('bpk-go'); if(go){ go.disabled = true; go.textContent = '⏳ جاري…'; }
+  try{
+    const r = await apiFetch('/api/branch-pickups/dispatch', 'POST', { ids });
+    const okIds = (r.results || []).filter(x => x.ok).map(x => x.id), bad = (r.results || []).filter(x => !x.ok);
+    if(bad.length) toast(`⚠️ ${bad.length} طلب ماتبعتش: ${bad.slice(0, 5).map(x => x.id + ' (' + x.error + ')').join('، ')}`);
+    if(okIds.length){
+      await loadOrders();
+      const list = orders.filter(o => okIds.includes(o.id));
+      $('bpk-modal')?.remove();
+      toast(`✅ ${okIds.length} طلب اتبعت للمحل`);
+      await doBatchPrint({ label:'طلبات المحل ' + new Date().toLocaleDateString('en-GB'), list });
+    }
+  }catch(e){ toast('❌ ' + e.message); }
+  finally{ if(go){ go.disabled = false; go.textContent = '🖨️ اطبع وابعت للمحل'; } _bpkAt = 0; bpkLoad(true); }
+}
 async function dpLoad(force){
   if(!API_URL || _dpBusy || (!force && Date.now() - _dpAt < 60000)) return;
   _dpBusy = true;
@@ -34187,7 +34265,7 @@ async function printBatchInvoices(){
 
   const batchList = Object.values(batches).sort((a,b)=>b.code.localeCompare(a.code));
   // 🐛 v968: طلبات اتوزعت من غير دفعة (توزيع جماعي / زرار بوسطة قبل v968) — ماكانتش بتظهر هنا
-  const _orph = orders.filter(o => o.status === 'جاري التوصيل' && (o.courierId || o.isBosta) && !o.batchCode);
+  const _orph = orders.filter(o => o.status === 'جاري التوصيل' && (o.courierId || o.isBosta) && !o.batchCode && !o.branchPickup);   // 🏪 v1111: طلبات المحل من غير دفعة عمداً
   if(_orph.length && confirm(`⚠️ فيه ${_orph.length} طلب موزّع ومش في أي دفعة، فمش هيطلعوا في الطباعة:\n${_orph.slice(0,15).map(o => o.id).join('، ')}${_orph.length>15?' …':''}\n\nأضمّهم للدفعة المفتوحة دلوقتي؟`)){
     const b = await ensureCurrentBatchAsync().catch(() => null);
     if(b?.code){
@@ -34312,16 +34390,16 @@ async function printBatchInvoices(){
   document.body.appendChild(ov);
 }
 
-async function doBatchPrint(){
-  const selected = [...document.querySelectorAll('.batch-chk:checked')].map(c=>c.value);
+async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } — طباعة طلبات المحل من غير دفعة
+  const selected = custom ? [custom.label] : [...document.querySelectorAll('.batch-chk:checked')].map(c=>c.value);
   if(!selected.length){ toast('❗ اختر دفعة واحدة على الأقل'); return; }
 
-  const optSummary = document.getElementById('opt-summary').checked;
-  const optDivider = document.getElementById('opt-divider').checked;
-  const optBosta = document.getElementById('opt-bosta').checked;
-  const optSkipUnassigned = document.getElementById('opt-skip-unassigned')?.checked ?? true;
+  const optSummary = custom ? false : document.getElementById('opt-summary').checked;
+  const optDivider = custom ? false : document.getElementById('opt-divider').checked;
+  const optBosta = custom ? false : document.getElementById('opt-bosta').checked;
+  const optSkipUnassigned = custom ? true : (document.getElementById('opt-skip-unassigned')?.checked ?? true);
 
-  document.getElementById('batch-print-popup').remove();
+  if(!custom) document.getElementById('batch-print-popup').remove();
 
   // اجمع كل الطلبات المطلوبة
   const allPages = []; // مصفوفة صفحات HTML
@@ -34334,7 +34412,7 @@ async function doBatchPrint(){
   const finalCounter = {}; // { courierName: count }
 
   for(const batchCode of selected){
-    const batchOrders = orders.filter(o=>o.batchCode===batchCode);
+    const batchOrders = custom ? custom.list : orders.filter(o=>o.batchCode===batchCode);
     if(!batchOrders.length) continue;
 
     const groups = {};
@@ -34451,7 +34529,7 @@ async function doBatchPrint(){
   // 🆕 v261 LAYER 1: Pre-Print Verification
   // قبل ما نطبع، نتحقق من الـ DB إن الـ orders array مش stale
   // ═══════════════════════════════════════════════════════════════
-  const verifyResult = await _verifyBatchesBeforePrint(selected, allOrderIds, optSkipUnassigned);
+  const verifyResult = custom ? 'continue' : await _verifyBatchesBeforePrint(selected, allOrderIds, optSkipUnassigned);
   if(verifyResult === 'cancel') return;
   
   // لو الـ user اختار "جدد البيانات"، اعد التحميل و وقف
@@ -35063,7 +35141,7 @@ async function buildPackingSlipHtml(o){
 
 function startBatch(){
   // 🆕 استثني الطلبات اليدوية — بتروح Shopify fulfilled، مش محتاجة توزيع
-  const unassigned=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&o.status!=='مدمج'&&!isTransit(o)&&o.sourceName!=='cafelax_manual');
+  const unassigned=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&o.status!=='مدمج'&&!isTransit(o)&&o.sourceName!=='cafelax_manual'&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup);   // 🏪 v1111
   if(!unassigned.length){toast('❗ لا توجد طلبات للتوزيع');return;}
   batchOrders=[...unassigned].sort((a,b)=>{
     const na=parseInt((a.shopifyId||a.id.replace('SH-','')||0));
