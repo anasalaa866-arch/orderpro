@@ -12696,7 +12696,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1118';
+const UI_BUILD = 'v1119';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -64205,11 +64205,15 @@ function openNeoEdit(id, presetPrice){
       <h3 style="margin:0 0 4px;font-size:16px">✏️ تعديل العرض</h3>
       <div style="font-size:12px;color:var(--muted);margin-bottom:14px">${escapeHtml(o.product_title || '')}</div>
 
-      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">السعر المخفض (ج)</label>
-      <input id="neo-ed-price" type="number" step="0.01" class="form-input" style="width:100%"
-             value="${presetPrice != null ? presetPrice : parseFloat(o.offer_price).toFixed(2)}">
+      <div style="display:flex;gap:8px">
+        <div style="flex:1"><label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">السعر المخفض (ج)</label>
+          <input id="neo-ed-price" type="number" step="0.01" class="form-input" style="width:100%"
+                 value="${presetPrice != null ? presetPrice : parseFloat(o.offer_price).toFixed(2)}"></div>
+        <div style="flex:1"><label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">السعر قبل (المشطوب)</label>
+          <input id="neo-ed-orig" type="number" step="0.01" class="form-input" style="width:100%" value="${parseFloat(o.original_price).toFixed(2)}"></div>
+      </div>
       <div style="font-size:11px;color:var(--muted);margin-top:4px">
-        الأصلي ${parseFloat(o.original_price).toFixed(2)} ج${o.cost ? ` · التكلفة ${Number(o.cost).toFixed(2)} ج` : ''}
+        السعر قبل = اللي بيظهر مشطوب على شوبيفاي، والسعر اللي بيرجعله المنتج لما العرض يخلص${o.cost ? ` · التكلفة ${Number(o.cost).toFixed(2)} ج` : ''}
       </div>
 
       <label style="display:block;font-size:12px;font-weight:700;margin:12px 0 4px">الحصّة (قطعة)</label>
@@ -64257,13 +64261,18 @@ async function saveNeoEdit(id){
     if(exp && exp !== String(o.exp_date || '').slice(0,10)) body.expDate = exp;
     if(kind && kind !== (o.kind || 'near_expire')) body.kind = kind;
     if(notes != null && notes !== (o.notes || '')) body.notes = notes;
+    const orig = parseFloat(document.getElementById('neo-ed-orig')?.value);
+    if(Number.isFinite(orig) && orig.toFixed(2) !== parseFloat(o.original_price).toFixed(2)){
+      if(!(orig > price)) return show('السعر قبل لازم يكون أكبر من السعر المخفض');
+      body.originalPrice = orig;
+    }
     if(Number(price) === Number(parseFloat(o.offer_price))) delete body.offerPrice;
     if(qty === (parseInt(o.qty_limit) || 0)) delete body.qtyLimit;
     if(!Object.keys(body).length){ document.getElementById('neo-edit-modal')?.remove(); return; }
     const r = await apiFetch(`/api/near-expiry-offers/${id}`, 'PATCH', body);
     if(!r || r.error) return show(r?.error || 'مانفعش');
     document.getElementById('neo-edit-modal')?.remove();
-    toast(r.updated?.marks_error ? '⚠️ اتعدّل بس علامات شوبيفاي فشلت: ' + r.updated.marks_error : '✅ اتعدّل' + (body.offerPrice != null || body.expDate || body.kind ? ' — واتحدّث على Shopify' : ''));
+    toast(r.updated?.marks_error ? '⚠️ اتعدّل بس علامات شوبيفاي فشلت: ' + r.updated.marks_error : '✅ اتعدّل' + (body.offerPrice != null || body.originalPrice != null || body.expDate || body.kind ? ' — واتحدّث على Shopify' : ''));
     loadNeoPage();
   }catch(e){ show(e.message); }
 }
