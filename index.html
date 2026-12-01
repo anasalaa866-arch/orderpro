@@ -12718,7 +12718,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1125';
+const UI_BUILD = 'v1126';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -74950,15 +74950,29 @@ async function bkMapSet(slot, sel){
 
 
 // 🧾 v762: شارة صغيرة جوه كارت التصفية في القايمة
+// 🚦 v1126: الكروت كانت بتبعت كل المراجعات مرة واحدة وكل رسم جديد يكرّرها
+//   فالسيرفر اتخنق. دلوقتي: طلبين في نفس الوقت بس + النتيجة بتتحفظ 5 دقايق.
+const _vcMiniCache = new Map(); let _vcMiniRun = 0; const _vcMiniQ = [];
+function _vcMiniNext(){
+  while(_vcMiniRun < 2 && _vcMiniQ.length){ const job = _vcMiniQ.shift(); _vcMiniRun++;
+    job().finally(() => { _vcMiniRun--; _vcMiniNext(); }); }
+}
 async function vcMini(id, from, to, storeId){
-  const el = document.getElementById('vz-s-' + id);
-  if(!el) return;
+  if(!document.getElementById('vz-s-' + id)) return;
   try{
     const q = (from && to)
       ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
       : `?date=${String(from || '').slice(0,10)}`;
-    const d = await apiFetch('/api/pos/visa-check/summary' + q +
-                             (storeId ? '&store_id=' + storeId : ''));
+    const url = '/api/pos/visa-check/summary' + q + (storeId ? '&store_id=' + storeId : '');
+    let c = _vcMiniCache.get(url);
+    if(!c || Date.now() - c.at > 300000){
+      c = { at: Date.now(), p: new Promise((ok, no) => { _vcMiniQ.push(() => apiFetch(url).then(ok, no)); _vcMiniNext(); }) };
+      _vcMiniCache.set(url, c);
+      c.p.then(d => { if(!d || d.error) _vcMiniCache.delete(url); }, () => _vcMiniCache.delete(url));
+    }
+    const d = await c.p;
+    if(!d) throw new Error('ماردّش');
+    const el = document.getElementById('vz-s-' + id); if(!el) return;
     if(d?.error) throw new Error(d.error);
     const bad = (d.sales_without_event?.count || 0) + (d.events_without_sale?.count || 0);
     if(d.clean && d.matched.count)
@@ -74969,7 +74983,7 @@ async function vcMini(id, from, to, storeId){
       el.innerHTML = '<span style="color:var(--muted)">—</span>';
   }catch(e){
     // مانقولش «متأكدة» لو مانعرفش
-    el.innerHTML = '<span style="color:#92400e">⚠️ مااتراجعتش</span>';
+    const el = document.getElementById('vz-s-' + id); if(el) el.innerHTML = '<span style="color:#92400e">⚠️ مااتراجعتش</span>';
   }
 }
 
