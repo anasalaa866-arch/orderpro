@@ -12718,7 +12718,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1130';
+const UI_BUILD = 'v1131';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46673,7 +46673,7 @@ const WF_STATUSES = ['جاري التوصيل','مكتمل','مرتجع','ملغ
 const WF_ACTS = { open_human:'🧑‍💼 حوّل لخدمة العملاء (الشات يتفتح)', close:'🔒 اقفل الشات', done:'✅ خلّص (من غير انتظار رد)', assign:'👤 وزّع على موظف',
   proof_wait:'🧾 استنى صورة التحويل (InstaPay)', pickup_ok:'🏪 سجّل تأكيد الاستلام على الطلب', to_ship:'🚚 حوّل الطلب من استلام لشحن', to_cash:'💵 حوّل الطلب لكاش', set_status:'🏷️ غيّر حالة المحادثة' };   // 🔁 v1101
 const WF_CONDS = { in_hours:'🕐 جوه مواعيد العمل؟', has_orders:'🛍️ العميل طلب مننا قبل كده؟', paid:'💳 الطلب مدفوع؟', total_gt:'💰 إجمالي الطلب أكبر من…؟',
-  pay_has:'💸 طريقة الدفع فيها كلمة…؟', ship_has:'🚚 طريقة الشحن فيها كلمة…؟', distributed:'📦 الطلب اتوزّع / بدأ يتجهّز؟' };   // 🔁 v1101
+  pay_has:'💸 طريقة الدفع فيها كلمة…؟', ship_has:'🚚 طريقة الشحن فيها كلمة…؟', distributed:'📦 الطلب اتوزّع / بدأ يتجهّز؟', cart_ordered:'🛒 العميل طلب بعد ما ساب السلة؟ (يتأكد من شوبيفاي)' };   // 🔁 v1101
 const WF_TRIG = { wa_first:'👋 أول رسالة من العميل (أو بعد غياب)', wa_keyword:'🔤 العميل كتب كلمة معيّنة',
   order_courier:'🛵 الطلب اتوزّع على مندوب', order_printed:'🖨️ ورقة التوصيل اتطبعت', order_status:'🔄 حالة الطلب اتغيّرت', order_ofd:'🚚 المندوب بعت «خرج للتوصيل» من Stars',
   order_new:'🆕 طلب جديد اتعمل', order_delivered:'✅ الطلب اتسلّم', cart_abandoned:'🛒 سلة متسابة', payment_failed:'💳 الدفع أونلاين فشل',
@@ -46931,7 +46931,15 @@ function _wfNodeBody(n){
   if(n.type === 'start'){ const t = d.trigger || {};
     if(t.type === 'wa_keyword') return 'الكلمات: ' + (t.words || '—');
     if(/^order_/.test(t.type)) return (t.type === 'order_status' ? 'بقت: ' + (t.status || '—') + '\n' : '') + (Number(t.delay_min) ? `بعدها بـ ${_wfDur(t.delay_min)}` : 'على طول') + (t.own_only !== false ? ' · مناديبنا بس' : '');
-    return 'عميل جديد أو ما كلّمناش من ' + (t.days ?? 30) + ' يوم'; }
+    // 🔧 v1131: الوصف كان ثابت «عميل جديد أو ما كلّمناش…» لكل التريجرات — ده بتاع أول رسالة بس
+    if(t.type === 'cart_abandoned') return `بعد ${_wfDur(t.delay_min ?? 60)} من ما يسيب السلة` + (Number(t.min_total) ? ` · لو السلة فوق ${t.min_total} ج` : '');
+    if(t.type === 'payment_failed') return `بعد ${_wfDur(t.delay_min ?? 10)} من فشل الدفع`;
+    if(t.type === 'customer_inactive') return `آخر طلب من ${t.days ?? 60} يوم`;
+    if(t.type === 'wa_waiting') return `العميل مستني رد بقاله ${_wfDur(t.delay_min ?? 15)}`;
+    if(t.type === 'wa_button') return 'الزرار: ' + (t.buttons || t.words || '—');
+    if(t.type === 'manual') return 'بيتشغّل يدوي على لستة';
+    if(t.type === 'wa_first') return 'عميل جديد أو ما كلّمناش من ' + (t.days ?? 30) + ' يوم';
+    return ''; }
   if(n.type === 'tpl'){ const t = _wfTpl(d); if(!t) return d.name ? '⏳ بيحمّل…' : ''; const st = t.status === 'APPROVED' ? '' : `[${t.status}] `;
     return st + t.body.replace(/\{\{(\d+)\}\}/g, (m, k) => (d.vars || [])[k - 1] || m); }
   if(n.type === 'wait') return '';
@@ -47058,6 +47066,7 @@ function wfSide(){
     if(d.kind === 'pay_has') h += inp('words', 'كلمات في طريقة الدفع (بفاصلة)', 'instapay,انستا', 300, true);
     if(d.kind === 'ship_has') h += inp('words', 'كلمات في طريقة الشحن (بفاصلة)', 'trivium', 300, true) + inp('except', 'ماعدا لو فيها (بفاصلة)', 'obour', 300, true);
     if(d.kind === 'distributed') h += `<div style="font-size:11px;color:var(--muted)">آه = اتحدد مندوب / بوسطة / بدأ تجهيز / الحالة مش «جديد»</div>`;
+    if(d.kind === 'cart_ordered') h += `<div style="font-size:11px;color:var(--muted);line-height:1.7">آه = العميل عمل طلب من وقت ما ساب السلة — بيتأكد من طلباتنا ومن شوبيفاي نفسه بالرقم والإيميل (عشان لو الطلب لسه ماوصلناش). لفلو «سلة متسابة» بس.<br>حطها قبل القالب: «آه» ← إنهاء، «لأ» ← القالب.</div>`;
     h += `<div style="font-size:11.5px;margin-top:8px">الرسمة بتتفرع لـ <b style="color:#16a34a">✅ آه</b> و <b style="color:#dc2626">❌ لأ</b> — كمّل كل فرع من الـ ＋ اللي تحته.</div>`;
   }
   if(n.type === 'act'){
