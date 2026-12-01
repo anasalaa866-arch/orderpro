@@ -2178,6 +2178,7 @@ tr:hover td{background:#fafbff}
     <button class="btn btn-ghost desktop-only" onclick="syncNow()">🔄 مزامنة</button>
       <button class="btn btn-ghost desktop-only" id="btn-import-shopify" onclick="openImportModal()" style="color:var(--purple);border-color:var(--purple)">📥 استيراد من Shopify</button>
     <button id="tb-wa" class="btn btn-ghost" style="display:none;position:relative;padding:6px 10px;border-color:#25d366" title="محادثات واتساب" onclick="goPage(document.querySelector('.ni[data-p=wa-inbox]'),'wa-inbox')">💬<span id="tb-wa-n" style="display:none;position:absolute;top:-6px;left:-6px;background:#25d366;color:#fff;border-radius:99px;font-size:10px;font-weight:800;min-width:18px;height:18px;line-height:18px;padding:0 4px;font-family:Roboto,sans-serif">0</span></button>
+    <button id="tb-team" class="btn btn-ghost" style="position:relative;padding:6px 10px;border-color:#4f46e5" title="شات الفريق" onclick="teamOpen()">👥<span id="tb-team-n" style="display:none;position:absolute;top:-6px;left:-6px;background:#4f46e5;color:#fff;border-radius:99px;font-size:10px;font-weight:800;min-width:18px;height:18px;line-height:18px;padding:0 4px;font-family:Roboto,sans-serif">0</span></button>
     <button class="btn btn-primary" onclick="openM('m-order')">＋ طلب جديد</button>
     <div class="desktop-only" style="display:flex;align-items:center;gap:8px;margin-right:8px;border-right:1px solid var(--border);padding-right:12px">
       <span id="user-badge" style="font-size:12px;color:var(--muted);font-family:Roboto,sans-serif">👤</span>
@@ -12696,7 +12697,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1119';
+const UI_BUILD = 'v1120';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -17769,6 +17770,7 @@ function openEditOrder(id){
   _editingOrderId = id;
   const set = (elId, val) => { const el=document.getElementById(elId); if(el) el.value = val||''; };
   document.getElementById('eo-order-id').innerHTML = '# '+id + (o.src==='shopify'?' — Shopify':'') +
+    ' <button onclick="teamOpen(\''+id+'\')" title="ابعت الطلب في شات الفريق" style="background:#4f46e5;color:#fff;border:none;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;margin-right:6px;font-family:Cairo,sans-serif">📤 ابعت للفريق</button>' +
     (o.src==='shopify' && o.shopifyId ? ' <button onclick="checkShopifyPrice(\''+id+'\')" style="background:#96bf48;color:#fff;border:none;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;margin-right:6px;font-family:Cairo,sans-serif">🔍 تحليل السعر</button>' : '');
   set('eo-name', o.name);
   set('eo-phone', o.phone==='—'?'':o.phone);
@@ -31846,6 +31848,43 @@ async function bpkDispatch(){
   }catch(e){ toast('❌ ' + e.message); }
   finally{ if(go){ go.disabled = false; go.textContent = '🖨️ اطبع وابعت للمحل'; } _bpkAt = 0; bpkLoad(true); }
 }
+// ═══ 👥 v1120: شات الفريق — بيفتح فوق الصفحة (team/) ═══
+let _team = { n:0, open:false };
+function teamOpen(share){
+  let ov = document.getElementById('team-ov');
+  if(!ov){
+    ov = document.createElement('div'); ov.id = 'team-ov';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.45);display:flex;align-items:stretch;justify-content:center';
+    ov.innerHTML = `<iframe id="team-if" src="team/?as=op${share ? '&share=' + encodeURIComponent(share) : ''}" style="border:none;width:min(1200px,100%);height:100%;background:#fff" allow="microphone; clipboard-write"></iframe>`;
+    ov.onclick = e => { if(e.target === ov) teamClose(); };
+    document.body.appendChild(ov);
+  } else {
+    ov.style.display = 'flex';
+    if(share) document.getElementById('team-if')?.contentWindow?.postMessage({ type:'team-share', id:share }, '*');
+  }
+  _team.open = true;
+}
+function teamClose(){ const ov = document.getElementById('team-ov'); if(ov) ov.style.display = 'none'; _team.open = false; teamPoll(); }
+function teamBadge(n){
+  const b = document.getElementById('tb-team-n'); if(!b) return;
+  if(n > _team.n && !_team.open){ try{ const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.18, a.currentTime); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + .35); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .36); }catch(_){} }
+  _team.n = n; b.textContent = n > 99 ? '99+' : n; b.style.display = n ? '' : 'none';
+}
+async function teamPoll(){
+  if(!API_URL || _team.open) return;
+  try{ const r = await apiFetch('/api/team/unread'); if(r && r.ok) teamBadge(r.unread); }catch(_){}
+}
+window.addEventListener('message', e => {
+  const d = e.data || {};
+  if(d.type === 'team-close') teamClose();
+  else if(d.type === 'team-unread') teamBadge(d.n || 0);
+  else if(d.type === 'team-open-order' && d.id){
+    const id = /^SH-/i.test(d.id) ? d.id : 'SH-' + d.id;
+    if(typeof orders !== 'undefined' && orders.some(o => o.id === id)){ teamClose(); openEditOrder(id); }
+    else window.open('./?edit=' + encodeURIComponent(id) + '&solo=1', '_blank');
+  }
+});
+setTimeout(teamPoll, 5000); setInterval(teamPoll, 20000);
 async function dpLoad(force){
   if(!API_URL || _dpBusy || (!force && Date.now() - _dpAt < 60000)) return;
   _dpBusy = true;
