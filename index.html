@@ -12718,7 +12718,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1128';
+const UI_BUILD = 'v1129';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -43549,6 +43549,8 @@ async function viewPO(id){
         style="background:${adj?'#eef2ff':'#dcfce7'};border:1px solid ${adj?'#6366f1':'#16a34a'};
                color:${adj?'#4338ca':'#166534'};font-weight:700;cursor:default">${
         adj ? '🤝 تسوية مخزون في Zoho' : '🧾 في Zoho'}: ${escapeHtml(po.zoho_po_number || po.zoho_po_id)}</span>`;
+      // 🔄 v1129: تحديث الأسعار في Zoho (والفواتير اللي اتعملت من الأمر)
+      if(!adj) actionButtons += `<button class="btn btn-sm" onclick="poZohoPrices(${po.id})" title="يبعت أسعار الشراء الحالية لأمر الشراء في Zoho، ويعدّل الـ Bills اللي اتعملت منه" style="background:#0ea5e9;border-color:#0ea5e9;color:#fff;font-weight:700">🔄 حدّث الأسعار في Zoho</button>`;
       if(po.zoho_cg_reverse_number)
         actionButtons += `<span class="btn btn-sm" title="عكس تسوية المخزون وقت القطع — طلّع المباع من حساب Consignment goods"
           style="background:#fff7ed;border:1px solid #f59e0b;color:#92400e;font-weight:700;cursor:default">↩️ عكس التسوية: ${escapeHtml(po.zoho_cg_reverse_number)}</span>`;
@@ -48620,6 +48622,31 @@ async function syncAllPOTransfers(){
 }
 
 // 🧾 v582: إرسال/إعادة إرسال أمر شراء لـ Zoho يدوياً
+// 🔄 v1129: تحديث أسعار أمر شراء متبعت لـ Zoho — بيعرض الخطة الأول، وبعد الموافقة بيعدّل الأمر والفواتير
+async function poZohoPrices(poId){
+  try{
+    toast('⏳ بيقارن الأسعار مع Zoho…');
+    const p = await apiFetch('/api/purchase-orders/' + poId + '/zoho-update-prices', 'POST', { dryRun:true });
+    if(!p || p.error) throw new Error(p?.error || 'مانفعش');
+    const f = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits:2 });
+    const ch = p.po_lines.filter(x => x.change);
+    if(!p.changes){ alert(`✅ أسعار ${p.po_number} في Zoho مطابقة لأوردر برو — مفيش حاجة تتغيّر.` + (p.unmatched.length ? `\n\n⚠️ سطور في Zoho مالقيتلهاش سعر هنا:\n${p.unmatched.join('\n')}` : '')); return; }
+    let msg = `🔄 تحديث أسعار ${p.po_number} في Zoho\n\nأمر الشراء: ${ch.length} سطر هيتغيّر — الإجمالي ${f(p.po_total_old)} ← ${f(p.po_subtotal_new)}\n`;
+    msg += ch.slice(0, 12).map(x => `• ${x.name}: ${f(x.old)} ← ${f(x.new)}`).join('\n') + (ch.length > 12 ? `\n… و${ch.length - 12} كمان` : '');
+    if(p.bills.length) msg += '\n\nالفواتير (Bills):\n' + p.bills.map(b => `• ${b.bill_number} (${b.status}): ${b.changes ? `${b.changes} سطر — ${f(b.total)} ← ${f(b.new_subtotal)}` : 'مطابقة'}${b.paid > 0 ? ` · مدفوع ${f(b.paid)}` : ''}`).join('\n');
+    if(p.unmatched.length) msg += `\n\n⚠️ سطور مالقيتلهاش سعر هنا (هتفضل زي ما هي):\n${p.unmatched.join('\n')}`;
+    if(!confirm(msg + '\n\nأكمّل؟')) return;
+    const r = await apiFetch('/api/purchase-orders/' + poId + '/zoho-update-prices', 'POST', { dryRun:false });
+    if(!r) throw new Error('مفيش رد');
+    if(r.error && !r.done) throw new Error(r.error);
+    const parts = [];
+    if(r.done?.po) parts.push(`أمر الشراء: ${f(r.po_total_after)}`);
+    if(r.done?.bills?.length) parts.push(`الفواتير: ${(r.bills_after || []).filter(b => r.done.bills.includes(b.bill_number)).map(b => b.bill_number + ' = ' + f(b.total)).join('، ')}`);
+    if(r.errors?.length) alert('⚠️ حصلت مشاكل:\n' + r.errors.join('\n') + (parts.length ? '\n\nاللي اتعدّل: ' + parts.join(' · ') : ''));
+    else toast('✅ اتحدّث في Zoho — ' + parts.join(' · '));
+  }catch(e){ toast('❌ ' + e.message); }
+}
+
 async function pushPOToZoho(id){
   if(!confirm('🧾 ابعت أمر الشراء ده لـ Zoho؟\n\nبيتبعت كـ draft — مفيش أثر محاسبي لحد ما تعتمده في Zoho.\nبنفس رقم الأمر، بالبنود والشحن والضريبة.')) return;
   toast('🔄 جاري الإرسال لـ Zoho...');
