@@ -12718,7 +12718,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1121';
+const UI_BUILD = 'v1122';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -21412,6 +21412,12 @@ let _pendingSessions = []; // 🆕 v263: الشيفتات المستنية ال�
 let _currentSettlementDetails = null;
 let _receivingCashFor = null;
 
+// 🔁 v1122: إلغاء تصفية مكررة فاضية
+async function voidDupSettlement(id, of){
+  if(!confirm(`تلغي التصفية #${id}؟\nدي نسخة مكررة من #${of} ومفيهاش ولا بيعة — #${of} هي اللي فيها البيعات وهتفضل زي ما هي.`)) return;
+  try{ const r = await apiFetch('/api/cashier-settlements/' + id + '/void-duplicate', 'POST', {}); if(!r || r.error) throw new Error(r?.error || 'مانفعش');
+    toast('✅ #' + id + ' اتلغت'); loadSettlementsReceipts(); }catch(e){ toast('❌ ' + e.message); }
+}
 async function loadSettlementsReceipts(){
   if(!API_URL) return;
   try {
@@ -21634,10 +21640,13 @@ function renderSettlementsReceipts(){
             ` : ''}
           </div>
 
+          ${s.dup_of ? `<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:9px;padding:8px 10px;margin-bottom:8px;color:#991b1b;font-weight:800;font-size:12.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span style="flex:1">🔁 تصفية مكررة من #${s.dup_of} — نفس الكاشير ونفس الشيفت ومفيهاش ولا بيعة (اتعملت من ضغط مكرر)</span>
+              <button class="btn btn-sm" style="background:#dc2626;border-color:#dc2626;color:#fff" onclick="voidDupSettlement(${s.id},${s.dup_of})">🗑️ ألغيها</button></div>` : ''}
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="btn btn-sm btn-ghost" onclick="openSettlementDetails(${s.id})" style="flex:1;min-width:120px">📋 تفاصيل</button>
             <button class="btn btn-sm btn-ghost" onclick="printSettlement(${s.id})" style="flex:1;min-width:100px">🖨️ طباعة</button>
-            ${cashPending ? `<button class="btn btn-sm" onclick="openReceiveCash(${s.id})" style="background:#16a34a;color:#fff;border-color:#16a34a;flex:1;min-width:140px">💵 استلم الكاش (${cashAmt.toLocaleString()})</button>` : ''}
+            ${cashPending && !s.dup_of ? `<button class="btn btn-sm" onclick="openReceiveCash(${s.id})" style="background:#16a34a;color:#fff;border-color:#16a34a;flex:1;min-width:140px">💵 استلم الكاش (${cashAmt.toLocaleString()})</button>` : ''}
             ${instaPending ? `<button class="btn btn-sm" onclick="confirmInstapay(${s.id})" style="background:#4f46e5;color:#fff;border-color:#4f46e5;flex:1;min-width:140px">📱 أكد الانستاباي</button>` : ''}
             ${cashDone ? `<button class="btn btn-sm btn-ghost" onclick="unreceiveCash(${s.id})" style="color:#dc2626;border-color:#fecaca" title="ارجاع - يشيل من الخزنة">↩️ ارجاع الكاش</button>` : ''}
             ${instaDone ? `<button class="btn btn-sm btn-ghost" onclick="unconfirmInstapay(${s.id})" style="color:#dc2626;border-color:#fecaca" title="ارجاع التأكيد">↩️ ارجاع الانستاباي</button>` : ''}
