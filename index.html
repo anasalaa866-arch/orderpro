@@ -12696,7 +12696,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1116';
+const UI_BUILD = 'v1117';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -64105,7 +64105,7 @@ function renderNeoList(){
         </div>
         ${o.status === 'active'
           ? `<div style="display:flex;gap:6px">
-               <button class="btn btn-sm" onclick="openNeoEdit(${o.id})" style="font-weight:700">✏️ عدّل السعر</button>
+               <button class="btn btn-sm" onclick="openNeoEdit(${o.id})" style="font-weight:700">✏️ تعديل</button>
                <button class="btn btn-sm" onclick="endNeo(${o.id})" style="background:#dc2626;border-color:#dc2626;color:#fff;font-weight:700">⏹️ إنهاء ورجّع السعر</button>
              </div>`
           : ''}
@@ -64202,6 +64202,20 @@ function openNeoEdit(id, presetPrice){
       <input id="neo-ed-qty" type="number" class="form-input" style="width:100%" value="${parseInt(o.qty_limit)||0}">
       <div style="font-size:11px;color:var(--muted);margin-top:4px">اتباع منها ${parseInt(o.sold_qty)||0} أونلاين — مينفعش تقل عن كده</div>
 
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <div style="flex:1"><label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">صلاحية البضاعة</label>
+          <input id="neo-ed-exp" type="date" class="form-input" style="width:100%" value="${o.exp_date ? String(o.exp_date).slice(0,10) : ''}"></div>
+        <div style="flex:1"><label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">النوع</label>
+          <select id="neo-ed-kind" class="form-input" style="width:100%">
+            <option value="near_expire" ${o.kind !== 'best_before' ? 'selected' : ''}>⏳ قرب انتهاء</option>
+            <option value="best_before" ${o.kind === 'best_before' ? 'selected' : ''}>📅 Best Before</option>
+          </select></div>
+      </div>
+      ${o.marks_applied ? '<div style="font-size:11px;color:var(--muted);margin-top:4px">لو غيّرت التاريخ أو النوع، الاسم والـ metafield على شوبيفاي هيتعدّلوا لوحدهم</div>' : ''}
+
+      <label style="display:block;font-size:12px;font-weight:700;margin:12px 0 4px">ملاحظات</label>
+      <textarea id="neo-ed-notes" class="form-input" rows="2" style="width:100%;resize:vertical">${escapeHtml(o.notes || '')}</textarea>
+
       <div id="neo-ed-err" style="display:none;margin-top:10px;background:#fee2e2;color:#991b1b;border-radius:6px;padding:7px 10px;font-size:12px"></div>
 
       <div style="display:flex;gap:8px;margin-top:16px">
@@ -64222,11 +64236,20 @@ async function saveNeoEdit(id){
   if(!(price > 0)) return show('السعر لازم يكون أكبر من صفر');
   if(!(qty > 0))   return show('الحصّة لازم تكون أكبر من صفر');
   try{
-    const r = await apiFetch(`/api/near-expiry-offers/${id}`, 'PATCH',
-                             { offerPrice: price, qtyLimit: qty });
+    const o = _neoOffers.find(x => String(x.id) === String(id)) || {};
+    const body = { offerPrice: price, qtyLimit: qty };
+    const exp = document.getElementById('neo-ed-exp')?.value || '', kind = document.getElementById('neo-ed-kind')?.value;
+    const notes = document.getElementById('neo-ed-notes')?.value ?? null;
+    if(exp && exp !== String(o.exp_date || '').slice(0,10)) body.expDate = exp;
+    if(kind && kind !== (o.kind || 'near_expire')) body.kind = kind;
+    if(notes != null && notes !== (o.notes || '')) body.notes = notes;
+    if(Number(price) === Number(parseFloat(o.offer_price))) delete body.offerPrice;
+    if(qty === (parseInt(o.qty_limit) || 0)) delete body.qtyLimit;
+    if(!Object.keys(body).length){ document.getElementById('neo-edit-modal')?.remove(); return; }
+    const r = await apiFetch(`/api/near-expiry-offers/${id}`, 'PATCH', body);
     if(!r || r.error) return show(r?.error || 'مانفعش');
     document.getElementById('neo-edit-modal')?.remove();
-    toast('✅ اتعدّل — السعر راح على Shopify');
+    toast(r.updated?.marks_error ? '⚠️ اتعدّل بس علامات شوبيفاي فشلت: ' + r.updated.marks_error : '✅ اتعدّل' + (body.offerPrice != null || body.expDate || body.kind ? ' — واتحدّث على Shopify' : ''));
     loadNeoPage();
   }catch(e){ show(e.message); }
 }
