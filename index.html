@@ -12719,7 +12719,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1137';
+const UI_BUILD = 'v1138';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46306,9 +46306,9 @@ async function waiTplOpen(){
       ${['APPROVED','REJECTED','PAUSED'].includes(t.status) ? `<button class="btn btn-xs btn-ghost" onclick="wfTplNew('edit','${escapeHtml(t.name)}')">✏️ تعديل</button>` : ''}
       <button class="btn btn-xs btn-ghost" onclick="wfTplNew('dup','${escapeHtml(t.name)}')">📄 نسخ كقالب جديد</button>
       <button class="btn btn-xs btn-ghost" style="color:var(--danger)" onclick="waiTplDel('${escapeHtml(t.name)}')">🗑️ حذف</button></div>`;
-  b.innerHTML = `<div style="margin-bottom:10px"><button class="btn btn-sm btn-primary" onclick="wfTplNew('new')">＋ قالب جديد</button></div><div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">${list.length} قالب · ✅ ${n('APPROVED')} · ⏳ ${n('PENDING')} · ❌ ${n('REJECTED')} — <button class="btn btn-ghost btn-sm" onclick="waiTplOpen()">🔄 تحديث</button></div>` +
+  b.innerHTML = `<div style="margin-bottom:10px;display:flex;gap:8px;align-items:center"><button class="btn btn-sm btn-primary" onclick="wfTplNew('new')">＋ قالب جديد</button><input id="wai-tpl-q" class="form-input" style="flex:1" placeholder="🔍 دوّر بالاسم أو النص أو الحالة…" oninput="waiTplFilter()"><span id="wai-tpl-n" style="font-size:12px;color:var(--muted)"></span></div><div style="font-size:12.5px;color:var(--muted);margin-bottom:10px">${list.length} قالب · ✅ ${n('APPROVED')} · ⏳ ${n('PENDING')} · ❌ ${n('REJECTED')} — <button class="btn btn-ghost btn-sm" onclick="waiTplOpen()">🔄 تحديث</button></div>` +
     list.map(t => { const s = ST[t.status] || ['•', t.status, '#555', '#f3f4f6'], c = CAT[t.category] || [t.category, '#555', '#f3f4f6'];
-      return `<div style="border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin-bottom:8px">
+      return `<div class="wai-tpl-card" data-q="${escapeHtml([t.name, t.body, t.category, t.status, s[1], c[0], t.language].join(' ').toLowerCase())}" style="border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin-bottom:8px">
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <b style="font-family:Roboto,sans-serif;direction:ltr">${escapeHtml(t.name)}</b>
           <span style="font-size:11px;color:var(--muted)">${escapeHtml(t.language)}</span>
@@ -46325,7 +46325,14 @@ async function waiTplOpen(){
         ${(t.buttons || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">${t.buttons.map(x => `<span style="font-size:11px;border:1px solid var(--border);border-radius:8px;padding:1px 8px;color:#0284c7">${escapeHtml(x)}</span>`).join('')}</div>` : ''}
       </div>`; }).join('') +
     ((r.submitted || []).filter(x => x.error).length ? `<div style="font-size:12px;color:#b91c1c;margin-top:6px">أخطاء التقديم: ${(r.submitted || []).filter(x => x.error).map(x => escapeHtml((x.name || '') + ': ' + x.error)).join(' · ')}</div>` : '');
+  const qi = $('wai-tpl-q'); if(qi && _waiTplQv){ qi.value = _waiTplQv; waiTplFilter(); }
 }
+// 🔍 v1138: سيرش القوالب
+let _waiTplQv = '';
+function waiTplFilter(){ const i = $('wai-tpl-q'); if(!i) return; _waiTplQv = i.value; const q = i.value.trim().toLowerCase();
+  const cs = [...document.querySelectorAll('#wai-tpl-body .wai-tpl-card')]; let n = 0;
+  cs.forEach(c => { const ok = !q || c.dataset.q.includes(q); c.style.display = ok ? '' : 'none'; if(ok) n++; });
+  const e = $('wai-tpl-n'); if(e) e.textContent = q ? n + ' / ' + cs.length : ''; }
 // 👤 v1070: توزيع القالب على موظف — من القايمة بدل ما تكتب في الإعدادات
 let _waiTplA = { map:{}, agents:[] };
 async function waiTplAssign(name, user, el){
@@ -47225,13 +47232,17 @@ async function wfLogOpen(){
 }
 
 // ── 📋 v1079: لوحة القالب ──
+// 🔍 v1138: سيرش في اختيار القالب
+function _wfTplQ(inp){ const q = inp.value.trim().toLowerCase(), sel = inp.nextElementSibling; if(!sel) return;
+  let n = 0; [...sel.options].forEach(o => { if(!o.value) return; const ok = !q || (o.dataset.q || '').includes(q); o.hidden = !ok; if(ok) n++; });
+  sel.size = q ? Math.min(Math.max(n, 2), 8) : 0; }
 function _wfTplPanel(d){
   const T = _wf.tpls;
   if(!T) return '<div style="color:var(--muted)">⏳ بيحمّل القوالب…</div>';
   const usable = T.filter(t => t.category !== 'AUTHENTICATION');
   const st = s => s === 'APPROVED' ? '✅' : s === 'REJECTED' ? '❌' : '⏳';
-  let h = `<label>القالب</label><select class="form-input" onchange="const [n,l]=this.value.split('|');_wfSet('data.name',n,false);_wfSet('data.lang',l||'ar',false);_wfSet('data.vars',[],false);_wfSet('data.url',{});wfSide()">
-    <option value="">— اختار قالب —</option>${usable.map(t => `<option value="${escapeHtml(t.name)}|${t.lang}" ${d.name === t.name && (d.lang || 'ar') === t.lang ? 'selected' : ''}>${st(t.status)} ${escapeHtml(t.name)} (${t.lang})</option>`).join('')}</select>
+  let h = `<label>القالب</label><input class="form-input" placeholder="🔍 دوّر على قالب…" style="margin-bottom:5px" oninput="_wfTplQ(this)"><select class="form-input" onchange="const [n,l]=this.value.split('|');_wfSet('data.name',n,false);_wfSet('data.lang',l||'ar',false);_wfSet('data.vars',[],false);_wfSet('data.url',{});wfSide()">
+    <option value="">— اختار قالب —</option>${usable.map(t => `<option data-q="${escapeHtml((t.name + ' ' + (t.body || '')).toLowerCase())}" value="${escapeHtml(t.name)}|${t.lang}" ${d.name === t.name && (d.lang || 'ar') === t.lang ? 'selected' : ''}>${st(t.status)} ${escapeHtml(t.name)} (${t.lang})</option>`).join('')}</select>
     <div style="display:flex;gap:6px;margin-top:6px"><button class="btn btn-sm btn-ghost" onclick="wfTplNew()">＋ قالب جديد</button><button class="btn btn-sm btn-ghost" onclick="_wf.tpls=null;apiFetch('/api/wf/templates/list?fresh=1','GET').then(t=>{_wf.tpls=(t&&t.templates)||[];wfDraw();wfSide()})">🔄 حدّث الحالة</button></div>`;
   const t = _wfTpl(d);
   if(!t) return h + (d.name ? `<div style="color:#b45309;margin-top:8px">القالب «${escapeHtml(d.name)}» مش لاقيه — يمكن اتمسح أو لسه بيتعمل</div>` : '');
