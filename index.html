@@ -12767,7 +12767,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1152';
+const UI_BUILD = 'v1153';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -65234,6 +65234,15 @@ async function poEnd(id){
   const r = await apiFetch(`/api/price-offers/${id}/end`, 'POST', {}); if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل'), 'warn', 7000); return; }
   toast('✅ ' + (o.status === 'scheduled' ? 'اتلغى' : 'خلص والسعر رجع')); poLoad();
 }
+// v1153: أزرار سريعة للنهاية — بتخلص 11:59 بالليل في آخر يوم (اليوم الأول = يوم البداية)
+function poEndQuick(n){
+  const at = document.querySelector('input[name=pof-start]:checked')?.value === 'at' && $('pof-start-at').value;
+  const base = at ? new Date($('pof-start-at').value) : _po.edit?.started_at ? new Date(_po.edit.started_at) : new Date();
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n - 1, 23, 59);
+  const pad = x => String(x).padStart(2, '0');
+  $('pof-end-at').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T23:59`;
+  $('pof-c-end').checked = true; poPreview();
+}
 function poNew(){ _po.edit = null; _po.pick = null; _po.prev = null; poModal(); }
 function poEdit(id){ _po.edit = _po.list.find(x => x.id === id) || null; _po.pick = _po.edit ? { variant_id:_po.edit.variant_id, title:_po.edit.title, sku:_po.edit.sku } : null; poModal(); if(_po.pick) poPreview(); }
 function poModal(){
@@ -65262,7 +65271,8 @@ function poModal(){
       <label><input type="radio" name="pof-start" value="at" ${e.status === 'scheduled' ? 'checked' : ''} ${act ? 'disabled' : ''}> في ميعاد</label>
       <input id="pof-start-at" type="datetime-local" class="form-input" style="width:auto" value="${e.status === 'scheduled' ? local(e.starts_at) : ''}" ${act ? 'disabled' : ''} onfocus="document.querySelector('input[name=pof-start][value=at]').checked=true"></div>
     <label style="font-size:12px;font-weight:700;display:block;margin-top:12px">يخلص بأول شرط يتحقق</label>
-    ${cb('end', !!e.ends_at, '📅 في ميعاد', `<input id="pof-end-at" type="datetime-local" class="form-input" style="width:auto;padding:4px 6px" value="${local(e.ends_at)}" onfocus="$('pof-c-end').checked=true">`)}
+    ${cb('end', !!e.ends_at, '📅 في ميعاد', `<input id="pof-end-at" type="datetime-local" class="form-input" style="width:auto;padding:4px 6px" value="${local(e.ends_at)}" onfocus="$('pof-c-end').checked=true">
+      <span style="display:flex;gap:4px;flex-wrap:wrap">${[[1,'النهارده'],[7,'أسبوع'],[15,'15 يوم'],[30,'شهر']].map(([n, t]) => `<button type="button" class="btn btn-sm btn-ghost" style="padding:2px 8px" onclick="event.preventDefault();poEndQuick(${n})">${t}</button>`).join('')}</span>`)}
     ${cb('qty', !!e.qty_limit, '🧮 لما يتباع', `<input id="pof-qty" type="number" min="1" class="form-input" style="width:90px;padding:4px 6px" value="${e.qty_limit ?? ''}" oninput="$('pof-c-qty').checked=true;poPreview()"> قطعة (في قنوات العرض)`)}
     ${cb('floor', e.stock_floor != null, '📦 لما الرصيد يوصل', `<input id="pof-floor" type="number" min="0" class="form-input" style="width:90px;padding:4px 6px" value="${e.stock_floor ?? ''}" oninput="$('pof-c-floor').checked=true;poPreview()"> قطعة`)}
     ${cb('cover', !!e.cover_days, '📈 لما الرصيد يكفي', `<input id="pof-cover" type="number" min="1" class="form-input" style="width:80px;padding:4px 6px" value="${e.cover_days ?? ''}" oninput="$('pof-c-cover').checked=true;poPreview()"> يوم مبيعات بس`)}
