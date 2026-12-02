@@ -12767,7 +12767,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1153';
+const UI_BUILD = 'v1154';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -61650,6 +61650,7 @@ const CS_MODE_LABEL = {
   title_asc:    'الاسم أ-ي',
   newest:       'الأحدث',
   price_desc:   'الأغلى',
+  manual:       '✋ يدوي — بالترتيب اللي تحطه (اسحب أو اكتب الرقم)',
 };
 
 let _csCols = [], _csPickGid = '';
@@ -61658,8 +61659,8 @@ let _csCols = [], _csPickGid = '';
 _cboSrc['cs-pick'] = {
   opts: () => _csCols.map(c => ({
     id: c.gid,
-    name: (c.configured ? '⭐ ' : '') + c.title,
-    en: `${c.count}${c.pins ? ' · ' + c.pins + ' مثبّت' : ''}${c.configured && !c.auto ? ' · يدوي' : ''}`,
+    name: (c.configured ? '⭐ ' : '') + (c.until ? '⏳ ' : '') + c.title,
+    en: `${c.count}${c.pins ? ' · ' + c.pins + ' مثبّت' : ''}${c.mode === 'manual' ? ' · ✋ يدوي' : ''}${c.configured && !c.auto ? ' · مش تلقائي' : ''}${c.until ? ' · ⏳ مؤقت لحد ' + c.until.slice(8) + '/' + c.until.slice(5, 7) : ''}`,
   })),
   pick: (o) => { _csPickGid = o.id || ''; csOpen(); },
 };
@@ -61926,7 +61927,7 @@ async function csOpen(){
     _csQ = ''; _csQFocus = false;
     _cs = { gid, products:r.products||[], pinned:r.pinned||[],
             mode:r.mode||'my_best', auto:r.auto!==false, days:r.days||60,
-            oosBottom: r.oosBottom === true,
+            oosBottom: r.oosBottom === true, manual:r.manual || [], until:r.until || '', revertTo:r.revertTo || null,
             today:r.today||new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}),
             lastRunAt:r.lastRunAt, lastResult:r.lastResult };
     csRender();
@@ -61969,6 +61970,13 @@ function csRender(){
         <button class="btn btn-primary btn-sm" onclick="csApply(this)">✅ احفظ وطبّق</button>
       </div>
     </div>
+    <div style="margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;${_cs.until ? 'background:#fff7ed;border:1px solid #fb923c;border-radius:9px;padding:7px 10px' : ''}">
+      <b>⏳ مؤقت لحد</b>
+      <input type="date" class="form-input" style="width:150px;font-size:12px" value="${escapeHtml(_cs.until || '')}" min="${_cs.today}" onchange="_cs.until=this.value;csRender()">
+      ${[[1,'النهارده'],[7,'أسبوع'],[15,'15 يوم'],[30,'شهر']].map(([n, t]) => `<button class="btn btn-ghost btn-xs" onclick="csUntilQuick(${n})">${t}</button>`).join('')}
+      <button class="btn btn-ghost btn-xs" onclick="_cs.until='';csRender()">دايم</button>
+      <span style="color:var(--muted);font-size:11.5px">${_cs.until ? `بعد آخر يوم ${escapeHtml(_cs.until)} يرجع لـ ${_cs.revertTo ? (_cs.revertTo.none ? 'ترتيب شوبيفاي الأصلي' : '«' + escapeHtml(CS_MODE_LABEL[_cs.revertTo.mode] || _cs.revertTo.mode || '') + '» والمثبّتين اللي كانوا') : 'الإعداد الحالي المحفوظ'} لوحده` : 'سيبه «دايم» لو الترتيب ده ثابت'}</span>
+    </div>
     ${act.length ? `<div style="margin-top:9px;font-size:11.5px;color:var(--muted)">
       📌 ${act.length} مثبّت${exp.length?` · ${exp.length} اتفك تثبيته`:''}</div>` : ''}
     ${_cs.lastResult ? `<div style="margin-top:7px;font-size:11px;color:var(--muted)">
@@ -61988,7 +61996,11 @@ function csRender(){
     .concat(act.filter(p => p.pos).sort((a,b) => a.pos - b.pos).map(p => p.id).filter(id => byId.has(id)));
   const topN = act.filter(p => !p.pos && byId.has(p.id)).length;
   const seen = new Set(pinOrder);
-  const rest = _cs.products.filter(p => !seen.has(p.id));
+  let rest = _cs.products.filter(p => !seen.has(p.id));
+  // ✋ v1154: يدوي — بالترتيب المحفوظ، والجديد في الآخر
+  if(_cs.mode === 'manual'){ const ix = new Map((_cs.manual || []).map((id, k) => [id, k]));
+    rest = rest.filter(p => ix.has(p.id)).sort((a, b) => ix.get(a.id) - ix.get(b.id)).concat(rest.filter(p => !ix.has(p.id))); }
+  _cs._rest = rest.map(p => p.id); _cs._top = topN;
   // _arKey بتطبّع العربي والأرقام العربية — نفس اللي في بحث السلف
   const terms = _csQ ? _arKey(_csQ).split(' ').filter(Boolean) : [];
   const shown = !terms.length ? rest : rest.filter(p => {
@@ -62010,7 +62022,8 @@ function csRender(){
   const card = (p, i, pinned) => {
     const pin = _csPinOf(p.id);
     const gone = _csExpired(pin);
-    return `<div style="display:flex;gap:10px;align-items:center;padding:8px 11px;border-bottom:1px solid var(--border);${pinned?'background:#fffbeb':''}">
+    const drag = !pinned && _cs.mode === 'manual' && !_csQ;
+    return `<div ${drag ? `draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${escapeHtml(p.id)}')" ondragover="event.preventDefault();this.style.borderTop='3px solid #7c3aed'" ondragleave="this.style.borderTop=''" ondrop="event.preventDefault();this.style.borderTop='';csManDrop(event.dataTransfer.getData('text/plain'),'${escapeHtml(p.id)}')"` : ''} style="display:flex;gap:10px;align-items:center;padding:8px 11px;border-bottom:1px solid var(--border);${drag ? 'cursor:grab;' : ''}${pinned?'background:#fffbeb':''}">${drag ? '<span style="color:var(--muted);cursor:grab">⠿</span>' : ''}
       <div style="min-width:34px;text-align:center;font-weight:800;color:${pinned?(pin?.pos?'#7c3aed':'#b45309'):'var(--muted)'};font-family:Roboto,sans-serif"
            title="مكانه في الكوليكشن">${curPos.get(p.id)}</div>
       <img src="${escapeHtml(_shopThumb(p.image||'', 80))}" style="width:40px;height:40px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid var(--border)" onerror="this.style.visibility='hidden'">
@@ -62031,7 +62044,12 @@ function csRender(){
         <button class="btn btn-ghost btn-xs" onclick="csMove('${escapeHtml(p.id)}',-1)" ${pin?.pos||i===0?'disabled':''}>⬆️</button>
         <button class="btn btn-ghost btn-xs" onclick="csMove('${escapeHtml(p.id)}',1)" ${pin?.pos||i>=topN-1?'disabled':''}>⬇️</button>
         <button class="btn btn-ghost btn-xs" style="color:#dc2626" onclick="csUnpin('${escapeHtml(p.id)}')">✕</button>`
-      : `<button class="btn btn-ghost btn-xs" onclick="csPin('${escapeHtml(p.id)}')">📌 ثبّت</button>`}
+      : (_cs.mode === 'manual' ? `
+        <label style="font-size:11px;display:flex;align-items:center;gap:4px;white-space:nowrap">مكان
+          <input type="number" min="1" class="form-input" style="width:66px;font-size:11px" value="${curPos.get(p.id)}" onchange="csManTo('${escapeHtml(p.id)}', this.value)"></label>
+        <button class="btn btn-ghost btn-xs" onclick="csManStep('${escapeHtml(p.id)}',-1)">⬆️</button>
+        <button class="btn btn-ghost btn-xs" onclick="csManStep('${escapeHtml(p.id)}',1)">⬇️</button>` : '')
+        + `<button class="btn btn-ghost btn-xs" onclick="csPin('${escapeHtml(p.id)}')">📌 ثبّت</button>`}
     </div>`;
   };
 
@@ -62081,7 +62099,16 @@ function csPinBundles(){
   csOpen();
 }
 
-function csSetMode(m){ _cs.mode = m; csRender(); }
+function csSetMode(m){
+  // ✋ أول مرة يدوي: نبدأ من الترتيب الحالي على الموقع
+  if(m === 'manual' && !(_cs.manual || []).length) _cs.manual = _cs.products.map(p => p.id);
+  _cs.mode = m; csRender(); }
+function _csManSet(ids){ const inRest = new Set(ids); _cs.manual = ids.concat((_cs.manual || []).filter(id => !inRest.has(id))); csRender(); }
+function csManTo(id, v){ const r = (_cs._rest || []).filter(x => x !== id), n = Math.floor(Number(v)); if(!(n >= 1)) return csRender();
+  const k = Math.min(Math.max(n - 1 - (_cs._top || 0), 0), r.length); r.splice(k, 0, id); _csManSet(r); }
+function csManStep(id, d){ const r = (_cs._rest || []).slice(), i = r.indexOf(id), j = i + d; if(i < 0 || j < 0 || j >= r.length) return; [r[i], r[j]] = [r[j], r[i]]; _csManSet(r); }
+function csManDrop(id, before){ if(!id || id === before) return; const r = (_cs._rest || []).filter(x => x !== id), k = r.indexOf(before); r.splice(k < 0 ? r.length : k, 0, id); _csManSet(r); }
+function csUntilQuick(n){ const t = new Date(_cs.today + 'T12:00:00'); t.setDate(t.getDate() + n - 1); _cs.until = t.toISOString().slice(0, 10); csRender(); }
 function csPin(id){
   if(_csPinOf(id)) return;
   _cs.pinned = (_cs.pinned||[]).concat([{ id, until:null }]);
@@ -62125,7 +62152,8 @@ function csAllUntil(){
 async function _csSave(){
   const r = await apiFetch('/api/collection-sort/save','POST',{
     gid:_cs.gid, pinned:_cs.pinned, mode:_cs.mode, auto:_cs.auto, days:_cs.days,
-    oosBottom: !!_cs.oosBottom });
+    oosBottom: !!_cs.oosBottom, manual:_cs.mode === 'manual' ? (_cs._rest || _cs.manual || []) : (_cs.manual || []), until:_cs.until || null });
+  if(_cs.until && !_cs.revertTo) _cs.revertTo = { mode:null, none:false };
   if(!r?.ok) throw new Error(r?.error||'الحفظ فشل');
   return r;
 }
