@@ -8035,6 +8035,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <span style="margin-inline-start:auto"></span>
       <button class="btn btn-sm btn-ghost" onclick="wfZoom(-0.1)">－</button><span id="wf-zoom" style="font-size:11px;font-family:Roboto;min-width:34px;text-align:center">100%</span><button class="btn btn-sm btn-ghost" onclick="wfZoom(0.1)">＋</button>
       <span id="wf-tb-edit" style="display:contents">
+      <button class="btn btn-sm btn-ghost" onclick="wfPerfOpen()">📊 الأداء</button>
       <button class="btn btn-sm btn-ghost" onclick="wfLogOpen()">📜 السجل</button>
       <button class="btn btn-sm btn-ghost" onclick="wfTest()">🧪 جرّب على رقمي</button>
       <button class="btn btn-sm" id="wf-save" onclick="wfSave()">💾 احفظ</button>
@@ -12751,7 +12752,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1141';
+const UI_BUILD = 'v1142';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47037,7 +47038,7 @@ function wfListRender(legacy){
   $('wf-list').innerHTML = (L.length ? L.map(f => `<div class="wf-card ${f.id === _wf.id ? 'on' : ''}" onclick="wfOpen(${f.id})">
       <span>${f.live ? '🟢' : '⚪'}</span><b>${escapeHtml(f.name)}</b>
       ${f.live && f.dirty ? '<span title="فيه تعديلات لسه ما اتنشرتش" style="color:#b45309">● تعديلات</span>' : ''}
-      <span style="color:var(--muted);font-size:11px;font-family:Roboto">${f.starts7 || 0} / 7d</span></div>`).join('')
+      <span style="color:var(--muted);font-size:11px;font-family:Roboto">${f.starts7 || 0} / 7d</span>${_wfRateChip(f)}</div>`).join('')
     : `<span style="color:var(--muted);font-size:12.5px">لسه مفيش فلوهات — ابدأ بـ «استورد الترحيبي الحالي» أو «فلو جديد»</span>`) + wfSysListHtml()
     + (legacy && !L.some(f => f.live) ? `<span style="font-size:11.5px;color:#92400e;align-self:center">ℹ️ الترحيبي القديم (من الإعدادات) شغال — أول ما تنشر فلو ترحيب مرسوم، هو اللي هيشتغل بداله</span>` : '');
 }
@@ -47119,8 +47120,11 @@ function wfDraw(){
       const cid = (n.next || {})[o.key];
       const s2 = new Set(seen);
       const w = (function wd(i){ if(!i || !N[i] || s2.has(i)) return 1; s2.add(i); return Math.max(1, _wfOuts(N[i]).reduce((a, oo) => a + wd((N[i].next || {})[oo.key]), 0)); })(cid);
-      const clicks = o.key && n.type === 'msg' ? (_wf.stats[id + '|click|' + o.key] || 0) : 0;
-      place(cid, xx, y + h + VG, { x:cx, y:y + h, id }, { key:o.key, label:o.label + (clicks ? ` · ${clicks}×` : ''), cls:o.cls });
+      // 📊 v1142: عدد ونسبة كل فرع (أزرار / قالب / تقييم / شرط) من اللي وصلهم الخطوة دي
+      let clicks = n.type === 'cond' ? (_wf.stats[id + '|' + o.key] || 0) : (o.key ? (_wf.stats[id + '|click|' + o.key] || 0) : 0);
+      if(n.type === 'rate'){ const bm = Number(n.data?.bad_max ?? 3); clicks = [1, 2, 3, 4, 5].filter(k => o.key === 'good' ? k > bm : k <= bm).reduce((a, k) => a + (_wf.stats[id + '|click|s' + k] || 0), 0); }
+      const pct = clicks && sent ? ` (${Math.round(clicks * 100 / sent)}%)` : '';
+      place(cid, xx, y + h + VG, { x:cx, y:y + h, id }, { key:o.key, label:o.label + (clicks ? ` · ${clicks}×${pct}` : ''), cls:o.cls });
       xx += w * (W + GAP);
     }
   };
@@ -47438,6 +47442,72 @@ async function wfImportWelcome(){
   const r = await apiFetch('/api/wf', 'POST', { from:'welcome' });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
   _wf.dirty = false; await wfPageLoad(); wfOpen(r.id);
+}
+// 📊 v1142: نسبة الرد على كارت الفلو (آخر 7 أيام) — بس للفلو اللي فيه زراير
+function _wfRateChip(f){
+  if(!f.has_btn || (f.people7 || 0) < 5) return '';
+  const p = Math.round((f.clicked7 || 0) * 100 / f.people7), c = p >= 30 ? '#047857' : p >= 15 ? '#b45309' : '#b91c1c';
+  return `<span title="من ${f.people7} عميل في آخر 7 أيام، ${f.clicked7 || 0} داسوا زرار" style="font-size:10.5px;font-weight:800;color:${c};background:${c}14;border:1px solid ${c}40;border-radius:8px;padding:0 6px;font-family:Roboto">💬 ${p}%</span>`;
+}
+let _wfPerfDays = '30';
+async function wfPerfOpen(days){
+  if(!_wf.id){ toast('افتح فلو الأول'); return; }
+  if(days) _wfPerfDays = days;
+  let m = document.getElementById('m-wf-perf');
+  if(!m){ m = document.createElement('div'); m.id = 'm-wf-perf'; m.className = 'modal-overlay'; m.style.cssText = 'display:none;z-index:1150';
+    m.innerHTML = `<div class="modal" style="max-width:820px"><div class="modal-header"><h3 style="margin:0">📊 أداء الفلو</h3><button class="modal-close" onclick="closeM('m-wf-perf')">×</button></div><div class="modal-body" id="wf-perf-body"></div></div>`;
+    document.body.appendChild(m); }
+  openM('m-wf-perf'); $('wf-perf-body').innerHTML = '⏳ بيحسب…';
+  const r = await apiFetch(`/api/wf/${_wf.id}/perf?days=${_wfPerfDays}`, 'GET');
+  if(!r || r.error){ $('wf-perf-body').innerHTML = `<span style="color:var(--danger)">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+  const N = _wf.g.nodes, n0 = v => Number(v || 0), fmt = v => n0(v).toLocaleString('en-US'), pc = (a, b) => b ? Math.round(n0(a) * 100 / b) + '%' : '—';
+  const P = n0(r.people);
+  const bar = (lab, v, base, col, note) => `<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><div style="width:150px;font-size:12.5px">${lab}</div>
+    <div style="flex:1;background:#f1f5f9;border-radius:6px;height:18px;position:relative"><div style="height:18px;border-radius:6px;background:${col};width:${base ? Math.min(100, n0(v) * 100 / base) : 0}%"></div></div>
+    <div style="width:110px;font-family:Roboto;font-size:12.5px;text-align:left"><b>${v == null ? '—' : fmt(v)}</b> <span style="color:var(--muted)">${v == null ? '' : pc(v, base)}</span></div></div>${note ? `<div style="font-size:11px;color:var(--muted);margin:-3px 0 4px 158px">${note}</div>` : ''}`;
+  const rd = r.read || {}, tracked = n0(rd.tracked);
+  let h = `<div style="display:flex;gap:6px;margin-bottom:10px;align-items:center">${[['7','7 أيام'],['30','30 يوم'],['all','من أول ما اتنشر']].map(([k, l]) => `<button class="btn btn-sm ${String(r.days) === k || (k === 'all' && r.days === 'all') ? 'btn-primary' : ''}" onclick="wfPerfOpen('${k}')">${l}</button>`).join('')}
+    <span style="margin-inline-start:auto;font-size:11.5px;color:var(--muted)">${r.published_at ? 'منشور من ' + new Date(r.published_at).toLocaleDateString('en-GB') : 'مش منشور'}</span></div>`;
+  if(!P){ $('wf-perf-body').innerHTML = h + '<div style="color:var(--muted);padding:20px;text-align:center">مفيش حد دخل الفلو ده في الفترة دي</div>'; return; }
+  h += `<div style="font-weight:800;margin:6px 0">🔻 القمع</div>`
+    + bar('▶️ بدأ معاهم', P, P, '#6366f1', n0(r.starts) > P ? `${fmt(r.starts)} مرة (فيه عملاء دخلوا أكتر من مرة)` : '')
+    + bar('📤 وصلتهم رسالة', r.reached, P, '#0ea5e9')
+    + (tracked ? bar('👀 قروا الرسالة', rd.read, tracked, '#14b8a6', `من ${fmt(tracked)} رسالة متتبّعة (من أول تحديث النهارده ورايح)`) : bar('👀 قروا الرسالة', null, P, '#14b8a6', 'بيتحسب من النهارده ورايح'))
+    + bar('👆 داسوا زرار', r.clicked, P, '#22c55e')
+    + bar('✍️ كتبوا رسالة', r.typed, P, '#84cc16', 'خلال 48 ساعة من أول رسالة')
+    + bar('🔇 ماردّوش خالص', r.silent, P, '#94a3b8', 'لا داسوا ولا كتبوا خلال 48 ساعة');
+  // الأزرار
+  const byNode = {};
+  for(const c of r.clicks || []){ (byNode[c.node_id] = byNode[c.node_id] || []).push(c); }
+  const lbl = (nid, opt) => { const n = N[nid]; if(!n) return opt;
+    if(n.type === 'rate' && /^s\d$/.test(opt)) return '⭐'.repeat(Number(opt[1]));
+    const o = _wfOuts(n).find(x => x.key === opt) || (n.data?.buttons || []).map(b => ({ key:b.id, label:b.label })).find(x => x.key === opt);
+    return o ? o.label : (_wf.regions.find(g => g.id === opt)?.ar || opt); };
+  const nk = Object.keys(byNode);
+  if(nk.length){
+    h += `<div style="font-weight:800;margin:14px 0 6px">👆 الناس بتختار إيه</div>`;
+    for(const nid of nk){ const L = byNode[nid].sort((a, b) => b.people - a.people), tot = L.reduce((a, x) => a + x.people, 0);
+      h += `<div style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-bottom:8px"><div style="font-size:12.5px;font-weight:700;margin-bottom:4px">${escapeHtml(N[nid] ? _wfNodeTitle(N[nid]) : nid)} <span style="color:var(--muted);font-weight:400;font-family:Roboto">(${fmt(tot)})</span></div>`
+        + L.map((x, i) => bar((i === 0 ? '🏆 ' : '') + escapeHtml(lbl(nid, x.opt)), x.people, tot, i === 0 ? '#f59e0b' : '#cbd5e1')).join('') + '</div>'; }
+  }
+  // النتيجة
+  const o = r.orders || {};
+  h += `<div style="font-weight:800;margin:14px 0 6px">🎯 النتيجة</div><div style="display:flex;gap:8px;flex-wrap:wrap">`
+    + [[`🧑‍💼 اتحوّلوا لموظف`, fmt(r.human)], [`🛒 طلبوا خلال ${r.attr_days} يوم`, o.buyers == null ? '—' : `${fmt(o.buyers)} عميل · ${pc(o.buyers, P)}`], ['💰 مبيعاتهم', o.revenue == null ? '—' : fmt(Math.round(o.revenue)) + ' ج'],
+       ...(n0(r.sms) ? [['📱 SMS', fmt(r.sms)]] : []), ...(n0(r.waits) ? [['⏳ استنّوا (وقت/سكوت)', fmt(r.waits)]] : [])]
+      .map(([k, v]) => `<div style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:150px"><div style="font-size:11.5px;color:var(--muted)">${k}</div><div style="font-weight:800;font-family:Roboto">${v}</div></div>`).join('') + '</div>';
+  if((r.stars || []).length){ const S = Object.fromEntries(r.stars.map(x => [x.stars, x.n])), tn = r.stars.reduce((a, x) => a + x.n, 0), avg = r.stars.reduce((a, x) => a + x.stars * x.n, 0) / tn;
+    h += `<div style="font-weight:800;margin:14px 0 6px">⭐ التقييمات — متوسط <span style="font-family:Roboto">${avg.toFixed(1)}</span> من ${fmt(tn)}</div>` + [5, 4, 3, 2, 1].map(k => bar('⭐'.repeat(k), S[k] || 0, tn, k >= 4 ? '#22c55e' : k === 3 ? '#f59e0b' : '#ef4444')).join(''); }
+  // المشاكل
+  const E = r.errs || [];
+  if(E.length) h += `<div style="font-weight:800;margin:14px 0 6px">⚠️ اتعدّى / فشل</div>` + E.map(x => `<div style="display:flex;gap:8px;font-size:12.5px;padding:3px 0;border-bottom:1px dashed var(--border)"><span>${x.ev === 'error' ? '❌' : '⏭️'}</span><span style="flex:1">${escapeHtml(x.why)}</span><b style="font-family:Roboto">${fmt(x.n)}</b></div>`).join('');
+  // كل يوم
+  const D = r.daily || [];
+  if(D.length > 1){ const mx = Math.max(1, ...D.map(x => x.starts));
+    h += `<div style="font-weight:800;margin:14px 0 6px">📅 كل يوم <span style="font-weight:400;font-size:11px;color:var(--muted)">(البنفسجي = بدأ · الأخضر = داس زرار)</span></div><div style="display:flex;align-items:flex-end;gap:2px;height:90px;border-bottom:1px solid var(--border)">`
+      + D.map(x => `<div title="${x.d}: بدأ ${x.starts} · داس ${x.clicked}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%"><div style="background:#6366f1;height:${x.starts * 100 / mx}%;min-height:${x.starts ? 2 : 0}px;position:relative"><div style="position:absolute;bottom:0;left:0;right:0;background:#22c55e;height:${x.starts ? Math.min(100, x.clicked * 100 / x.starts) : 0}%"></div></div></div>`).join('')
+      + `</div><div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);font-family:Roboto"><span>${D[0].d}</span><span>${D[D.length - 1].d}</span></div>`; }
+  $('wf-perf-body').innerHTML = h;
 }
 async function wfLogOpen(){
   const r = await apiFetch(`/api/wf/${_wf.id}/log`, 'GET');
