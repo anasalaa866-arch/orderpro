@@ -12772,7 +12772,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1160';
+const UI_BUILD = 'v1161';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -61671,6 +61671,7 @@ const CS_MODE_LABEL = {
   newest:       'الأحدث',
   price_desc:   'الأغلى',
   manual:       '✋ يدوي — بالترتيب اللي تحطه (اسحب أو اكتب الرقم)',
+  vel:          '⚡ معدل البيع اليومي — على أيام التوفّر (كل القنوات)',
 };
 
 let _csCols = [], _csPickGid = '';
@@ -61947,7 +61948,7 @@ async function csOpen(){
     _csQ = ''; _csQFocus = false;
     _cs = { gid, products:r.products||[], pinned:r.pinned||[],
             mode:r.mode||'my_best', auto:r.auto!==false, days:r.days||60,
-            oosBottom: r.oosBottom === true, manual:r.manual || [], until:r.until || '', revertTo:r.revertTo || null,
+            oosBottom: r.oosBottom === true, manual:r.manual || [], velBasis:r.velBasis || 'egp', minPrice:r.minPrice ?? '', until:r.until || '', revertTo:r.revertTo || null,
             today:r.today||new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'}),
             lastRunAt:r.lastRunAt, lastResult:r.lastResult };
     csRender();
@@ -61971,6 +61972,13 @@ function csRender(){
         ${Object.entries(CS_MODE_LABEL).map(([k,v]) =>
           `<option value="${k}" ${_cs.mode===k?'selected':''}>${escapeHtml(v)}</option>`).join('')}
       </select>
+      ${_cs.mode==='vel' ? `<label style="font-size:12px">بـ
+        <select class="form-input" style="font-size:12px;width:auto;display:inline-block" onchange="_cs.velBasis=this.value">
+          ${[['egp','💰 قيمة البيع اليومية (جنيه)'],['units','📦 عدد القطع'],['mix','⚖️ الاتنين (نص ونص)']].map(([k,t]) => `<option value="${k}" ${_cs.velBasis===k?'selected':''}>${t}</option>`).join('')}
+        </select></label>` : ''}
+      <label style="font-size:12px" title="أي صنف سعره أقل من الرقم ده ينزل تحت (قبل الخلصانين) مهما باع — سيبه فاضي = مفيش حد">💸 أرخص من
+        <input class="form-input" type="number" min="0" value="${_cs.minPrice ?? ''}" placeholder="—" style="width:70px;font-size:12px;display:inline-block" onchange="_cs.minPrice=this.value">
+        ج ينزل تحت</label>
       ${_cs.mode==='my_best' ? `<label style="font-size:12px">آخر
         <input id="cs-days" class="form-input" type="number" min="7" max="365" value="${_cs.days}"
                style="width:72px;font-size:12px;display:inline-block" onchange="_cs.days=parseInt(this.value)||60">
@@ -62172,7 +62180,7 @@ function csAllUntil(){
 async function _csSave(){
   const r = await apiFetch('/api/collection-sort/save','POST',{
     gid:_cs.gid, pinned:_cs.pinned, mode:_cs.mode, auto:_cs.auto, days:_cs.days,
-    oosBottom: !!_cs.oosBottom, manual:_cs.mode === 'manual' ? (_cs._rest || _cs.manual || []) : (_cs.manual || []), until:_cs.until || null });
+    oosBottom: !!_cs.oosBottom, velBasis:_cs.velBasis || 'egp', minPrice:Number(_cs.minPrice) || null, manual:_cs.mode === 'manual' ? (_cs._rest || _cs.manual || []) : (_cs.manual || []), until:_cs.until || null });
   if(_cs.until && !_cs.revertTo) _cs.revertTo = { mode:null, none:false };
   if(!r?.ok) throw new Error(r?.error||'الحفظ فشل');
   return r;
@@ -62226,6 +62234,8 @@ async function csPreview(){
                   ? `<div style="font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;padding:2px 7px;white-space:nowrap" title="الباندل مابيسيبش أثر في الطلب — شوبيفاي بتفكّه لمكوّناته. الرقم ده مستنتج: المكوّنات ظهرت في نفس الطلب ومجموع أسعارها طابق سعر الباندل.">📦 باع ${n(x.soldQty)} <span style="font-size:9.5px;font-weight:700">تقديري</span></div>`
                   : `<div style="font-size:10.5px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;padding:2px 7px;white-space:nowrap" title="الباندل ده مكوّناته من غير SKU، فمش قادرين نستنتج مبيعاته. ثبّته يدوي.">📦 باندل · مش محسوب</div>`)
               : (x.soldQty != null ? `<div style="font-size:11px;color:var(--muted);white-space:nowrap">باع ${n(x.soldQty)}</div>` : '')}
+          ${x.rate != null && !x.isBundle ? `<div style="font-size:11px;color:var(--muted);white-space:nowrap;font-family:Roboto" title="معدل البيع اليومي على أيام التوفّر × السعر">${Number(x.rate).toFixed(1)}/يوم · ${n(x.value)} ج/يوم</div>` : ''}
+          ${x.cheap ? `<div style="font-size:10.5px;color:#b45309;white-space:nowrap" title="أرخص من الحد الأدنى">💸 ${n(x.price)} ج</div>` : ''}
         </div>`).join('')}`;
   }catch(e){ body.innerHTML = `<div style="padding:24px;text-align:center;color:#dc2626">❌ ${escapeHtml(e.message)}</div>`; }
 }
