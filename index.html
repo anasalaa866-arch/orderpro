@@ -7941,17 +7941,17 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
   <div class="card" style="padding:14px 16px;margin-bottom:12px">
     <div style="font-weight:900;font-size:15px;margin-bottom:4px">👥 عملاء حسب الكوليكشن</div>
     <div style="color:var(--muted);font-size:12px;margin-bottom:10px">كل اللي اشتروا من الكوليكشن من أول طلب على شوبيفاي (ديسمبر 2022) — أونلاين والمحل</div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <input id="seg-col" class="form-input" list="seg-col-list" placeholder="＋ كوليكشن… (Chocolates)" style="width:300px" onchange="segPickCol()">
-      <datalist id="seg-col-list"></datalist>
-      <input id="seg-prod" class="form-input" list="seg-prod-list" placeholder="＋ صنف أو SKU…" style="width:260px" oninput="segProdSearch()" onchange="segPickProd()">
-      <datalist id="seg-prod-list"></datalist>
+    <datalist id="seg-col-list"></datalist><datalist id="seg-prod-list"></datalist>
+    <!-- 🎯 v1145: بناء الجمهور بقواعد -->
+    <div id="seg-builder"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--border);padding-top:10px">
+      <input id="seg-name" class="form-input" placeholder="اسم اللستة (اختياري)" style="width:280px">
       <button class="btn btn-primary" onclick="segRun()">🔎 طلّع العملاء</button>
+      <button class="btn btn-sm btn-ghost" onclick="segRulesReset()">↺ ابدأ من الأول</button>
       <span id="seg-msg" style="font-size:12.5px;color:var(--muted)"></span>
     </div>
-    <div id="seg-picked" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
   </div>
-  <div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b>📂 اللستات</b><button id="seg-merge-btn" class="btn btn-sm" style="display:none" onclick="segMerge()">🔗 ادمج المختار</button></div><div id="seg-lists" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
+  <div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b>📂 اللستات</b><button id="seg-merge-btn" class="btn btn-sm" style="display:none" onclick="segMerge()">🔗 ادمج المختار</button><button id="seg-minus-btn" class="btn btn-sm" style="display:none" onclick="segMerge(true)">➖ الأولى ناقص الباقي</button><span id="seg-sel-hint" style="font-size:11.5px;color:var(--muted)"></span></div><div id="seg-lists" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
   <div class="card" id="seg-view" style="padding:12px 14px;display:none"></div>
 </div>
 <!-- 📣 v1139: حملات SMS -->
@@ -12754,7 +12754,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1144';
+const UI_BUILD = 'v1145';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46655,11 +46655,12 @@ async function segPageLoad(){
     if(r && !r.error){ _seg.cols = r.collections || []; $('seg-col-list').innerHTML = _seg.cols.map(c => `<option value="${escapeHtml(c.title)}">${c.count} منتج</option>`).join(''); }
     else $('seg-msg').textContent = '❌ ' + (r?.error || 'مقدرتش أجيب الكوليكشنز');
   }
+  if(!_seg.rules) segRulesReset();
   segListsLoad();
 }
 async function segListsLoad(){
   const r = await apiFetch('/api/seg/lists', 'GET'); if(!r || r.error) return;
-  const L = r.lists || [];
+  const L = r.lists || []; _seg.lists = L;
   $('seg-lists').innerHTML = L.length ? L.map(l => `<div class="wf-card ${_seg.cur === l.id ? 'on' : ''}" onclick="segOpen(${l.id})" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer;font-size:12.5px;${_seg.cur === l.id ? 'border-color:#6366f1;background:#eef2ff' : ''}">
       ${l.status === 'done' ? `<input type="checkbox" title="علّم عشان تدمج" ${(_seg.sel || []).includes(l.id) ? 'checked' : ''} onclick="event.stopPropagation();segSel(${l.id}, this.checked)">` : ''}
       <span>${l.status === 'done' ? '✅' : l.status === 'error' ? '❌' : '⏳'}</span><b>${escapeHtml(l.name)}</b>
@@ -46667,42 +46668,85 @@ async function segListsLoad(){
       <span style="font-family:Roboto;color:var(--muted);font-size:11px">${new Date(l.created_at).toLocaleDateString('en-GB')}</span></div>`).join('') : '<span style="color:var(--muted);font-size:12.5px">لسه مفيش</span>';
   if(L.some(l => l.status === 'running')){ clearTimeout(_seg.poll); _seg.poll = setTimeout(() => { segListsLoad(); if(_seg.cur) segOpen(_seg.cur, true); }, 3000); }
 }
-// 🧺 v1143: أكتر من كوليكشن/صنف في لستة واحدة
-function segPickedDraw(){
-  const P = _seg.picked || [];
-  $('seg-picked').innerHTML = P.map((x, i) => `<span class="chip" style="display:inline-flex;gap:6px;align-items:center;background:${x.t === 'c' ? '#eef2ff' : '#ecfeff'}">${x.t === 'c' ? '🗂️' : '📦'} ${escapeHtml(x.title)}<span style="cursor:pointer;color:#b91c1c;font-weight:900" onclick="_seg.picked.splice(${i},1);segPickedDraw()">✕</span></span>`).join('')
-    + (P.length ? `<span style="font-size:11.5px;color:var(--muted);align-self:center">العميل اللي اشترى من أي واحد فيهم — مرة واحدة</span>` : '');
+// 🎯 v1145: بناء الجمهور — «اشترى» (أي واحد) − «ما عدا» + فلاتر
+const _segProdAll = new Map();
+function _segRuleNew(){ return { items:[], any:false, when:'ever', days:'' }; }
+function segRulesReset(){ _seg.rules = { include:[_segRuleNew()], exclude:[], filt:{} }; $('seg-name').value = ''; segBuilderDraw(); }
+function segBuilderDraw(){
+  const R = _seg.rules = _seg.rules || { include:[_segRuleNew()], exclude:[], filt:{} }, F = R.filt;
+  const row = (kind, r, i) => `<div style="border:1px solid ${kind === 'include' ? '#bbf7d0' : '#fecaca'};background:${kind === 'include' ? '#f0fdf4' : '#fef2f2'};border-radius:10px;padding:8px 10px;margin-bottom:6px">
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      <label style="font-size:12.5px;display:flex;gap:4px;align-items:center"><input type="checkbox" ${r.any ? 'checked' : ''} onchange="_seg.rules.${kind}[${i}].any=this.checked;segBuilderDraw()"> أي حاجة من المتجر</label>
+      ${r.any ? '' : `<input class="form-input" list="seg-col-list" placeholder="＋ كوليكشن…" style="width:210px;padding:5px 8px" onchange="segRuleAdd('${kind}',${i},'c',this)">
+      <input class="form-input" list="seg-prod-list" placeholder="＋ صنف أو SKU…" style="width:190px;padding:5px 8px" oninput="segProdSearch(this)" onchange="segRuleAdd('${kind}',${i},'p',this)">`}
+      <select class="form-input" style="width:auto;padding:5px 8px" onchange="_seg.rules.${kind}[${i}].when=this.value;segBuilderDraw()">
+        <option value="ever" ${r.when === 'ever' ? 'selected' : ''}>في أي وقت</option><option value="within" ${r.when === 'within' ? 'selected' : ''}>في آخر</option><option value="before" ${r.when === 'before' ? 'selected' : ''}>من أكتر من</option></select>
+      ${r.when !== 'ever' ? `<input type="number" min="1" class="form-input" style="width:80px;padding:5px 8px" value="${escapeHtml(r.days)}" oninput="_seg.rules.${kind}[${i}].days=this.value"> <span style="font-size:12.5px">يوم</span>` : ''}
+      <span style="margin-inline-start:auto;cursor:pointer;color:#b91c1c;font-weight:900" title="شيل الشرط" onclick="_seg.rules.${kind}.splice(${i},1);segBuilderDraw()">✕</span>
+    </div>
+    ${r.items.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${r.items.map((x, j) => `<span class="chip" style="display:inline-flex;gap:5px;align-items:center;background:#fff">${x.t === 'c' ? '🗂️' : '📦'} ${escapeHtml(x.title)}<span style="cursor:pointer;color:#b91c1c" onclick="_seg.rules.${kind}[${i}].items.splice(${j},1);segBuilderDraw()">✕</span></span>`).join('')}</div>` : ''}</div>`;
+  const nin = (k, ph, w = 95) => `<input type="number" class="form-input" style="width:${w}px;padding:5px 8px" placeholder="${ph}" value="${escapeHtml(F[k] ?? '')}" oninput="_seg.rules.filt.${k}=this.value">`;
+  $('seg-builder').innerHTML = `
+    <div style="font-weight:800;font-size:13px;margin-bottom:6px">✅ اشترى <span style="font-weight:400;color:var(--muted);font-size:11.5px">— أي حد يحقق شرط واحد من دول يدخل (والمكرر مرة واحدة)</span></div>
+    ${R.include.map((r, i) => row('include', r, i)).join('')}<button class="btn btn-sm" onclick="_seg.rules.include.push(_segRuleNew());segBuilderDraw()">＋ شرط «اشترى»</button>
+    <div style="font-weight:800;font-size:13px;margin:12px 0 6px">🚫 ما عدا اللي اشترى <span style="font-weight:400;color:var(--muted);font-size:11.5px">— أي حد يحقق واحد من دول يتشال</span></div>
+    ${R.exclude.map((r, i) => row('exclude', r, i)).join('')}<button class="btn btn-sm" onclick="_seg.rules.exclude.push(_segRuleNew());segBuilderDraw()">＋ «ما عدا»</button>
+    <div style="font-weight:800;font-size:13px;margin:12px 0 6px">🔧 فلاتر على العميل <span style="font-weight:400;color:var(--muted);font-size:11.5px">— كلهم لازم يتحققوا · الفاضي مش بيتحسب</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 16px;font-size:12.5px">
+      <div>💰 إجمالي مشترياته: من ${nin('spent_min', 'ج')} لـ ${nin('spent_max', 'ج')}</div>
+      <div>🧾 عدد طلباته: من ${nin('orders_min', '', 70)} لـ ${nin('orders_max', '', 70)}</div>
+      <div>📊 متوسط الطلب: من ${nin('aov_min', 'ج')} لـ ${nin('aov_max', 'ج')}</div>
+      <div>🕐 آخر طلب (أي حاجة): في آخر ${nin('last_within', 'يوم', 70)} أو من أكتر من ${nin('last_before', 'يوم', 70)}</div>
+      <div>📍 المدينة فيها: <input class="form-input" style="width:150px;padding:5px 8px" placeholder="Cairo, Giza" value="${escapeHtml(F.city || '')}" oninput="_seg.rules.filt.city=this.value"></div>
+      <div>🛒 اشترى من: ${Object.entries(SEG_CH).map(([k, t]) => `<label><input type="checkbox" ${(F.channels || []).includes(k) ? 'checked' : ''} onchange="segFiltCh('${k}',this.checked)"> ${t}</label>`).join(' ')}
+        <label style="color:var(--muted)"><input type="checkbox" ${F.ch_only ? 'checked' : ''} onchange="_seg.rules.filt.ch_only=this.checked"> بس</label></div>
+    </div>`;
 }
-function segPickCol(){
-  const t = $('seg-col').value.trim(), c = (_seg.cols || []).find(x => x.title.toLowerCase() === t.toLowerCase()); if(!c) return;
-  _seg.picked = _seg.picked || []; if(!_seg.picked.some(x => x.t === 'c' && x.id === c.id)) _seg.picked.push({ t:'c', id:c.id, title:c.title });
-  $('seg-col').value = ''; segPickedDraw();
+function _segRulesTxt(l, meta){
+  const S = typeof l.src === 'string' ? JSON.parse(l.src || '{}') : (l.src || {}); if(!Array.isArray(S.include)) return '';
+  const F = S.filt || {}, f = [];
+  if(F.spent_min || F.spent_max) f.push(`إجمالي ${F.spent_min || 0}–${F.spent_max || '∞'} ج`); if(F.orders_min || F.orders_max) f.push(`طلبات ${F.orders_min || 0}–${F.orders_max || '∞'}`);
+  if(F.aov_min || F.aov_max) f.push(`متوسط ${F.aov_min || 0}–${F.aov_max || '∞'} ج`); if(F.last_within) f.push(`آخر طلب في آخر ${F.last_within} يوم`); if(F.last_before) f.push(`آخر طلب من أكتر من ${F.last_before} يوم`);
+  if(F.city) f.push('مدينة: ' + F.city); if((F.channels || []).length) f.push('قناة: ' + F.channels.map(c => SEG_CH[c] || c).join('/') + (F.ch_only ? ' بس' : ''));
+  return `<div style="font-size:12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:6px 10px;margin-bottom:8px;line-height:1.9">
+    ✅ ${S.include.map(x => escapeHtml(x.label || '')).join(' <b>أو</b> ')}${(S.exclude || []).length ? ` · 🚫 ما عدا ${S.exclude.map(x => escapeHtml(x.label || '')).join(' / ')}${meta.removed != null ? ` <span style="font-family:Roboto">(${meta.removed})</span>` : ''}` : ''}${f.length ? ' · 🔧 ' + escapeHtml(f.join(' · ')) : ''}</div>`;
 }
-function segPickProd(){
-  const t = $('seg-prod').value.trim(), p = (_segProds || []).find(x => x.label === t); if(!p) return;
-  _seg.picked = _seg.picked || []; if(!_seg.picked.some(x => x.t === 'p' && x.id === p.id)) _seg.picked.push({ t:'p', id:p.id, title:p.label });
-  $('seg-prod').value = ''; segPickedDraw();
+function segFiltCh(k, on){ const C = new Set(_seg.rules.filt.channels || []); on ? C.add(k) : C.delete(k); _seg.rules.filt.channels = [...C]; }
+function segRuleAdd(kind, i, t, inp){
+  const v = inp.value.trim(); if(!v) return;
+  let it = null;
+  if(t === 'c'){ const c = (_seg.cols || []).find(x => x.title.toLowerCase() === v.toLowerCase()); if(c) it = { t:'c', id:c.id, title:c.title }; }
+  else { const pid = _segProdAll.get(v); if(pid) it = { t:'p', id:pid, title:v }; }
+  if(!it) return;
+  const r = _seg.rules[kind][i]; if(!r.items.some(x => x.t === it.t && x.id === it.id)) r.items.push(it);
+  segBuilderDraw();
+}
+function _segRuleOut(r){
+  return { cols:r.items.filter(x => x.t === 'c').map(x => x.id), pids:r.items.filter(x => x.t === 'p').map(x => x.id), any:!!r.any, when:r.when, days:r.when === 'ever' ? null : Number(r.days) || null,
+    label:(r.any ? 'أي حاجة' : r.items.map(x => x.title).join(' / ')) + (r.when === 'within' ? ` (آخر ${r.days} يوم)` : r.when === 'before' ? ` (من أكتر من ${r.days} يوم)` : '') };
 }
 async function segRun(){
-  segPickCol(); segPickProd();
-  const P = _seg.picked || [];
-  if(!P.length){ toast('ضيف كوليكشن أو صنف من القايمة'); return; }
-  const name = P.map(x => x.title).join(' + ').slice(0, 120);
-  const r = await apiFetch('/api/seg/run', 'POST', { collection_ids:P.filter(x => x.t === 'c').map(x => x.id), product_ids:P.filter(x => x.t === 'p').map(x => x.id), name });
-  if(r && !r.error){ _seg.picked = []; segPickedDraw(); }
+  const R = _seg.rules; if(!R) return;
+  const inc = R.include.filter(r => r.any || r.items.length), exc = R.exclude.filter(r => r.any || r.items.length);
+  if(!inc.length){ toast('حط شرط «اشترى» واحد على الأقل (كوليكشن أو صنف أو «أي حاجة»)'); return; }
+  if([...inc, ...exc].some(r => r.when !== 'ever' && !(Number(r.days) > 0))){ toast('اكتب عدد الأيام في الشرط'); return; }
+  const I = inc.map(_segRuleOut), E = exc.map(_segRuleOut);
+  const name = ($('seg-name').value.trim() || (I.map(x => x.label).join(' + ') + E.map(x => ' − ' + x.label).join(''))).slice(0, 120);
+  const filt = {}; for(const [k, v] of Object.entries(R.filt || {})){ if(v === '' || v == null || (Array.isArray(v) && !v.length) || v === false) continue; filt[k] = v; }
+  const r = await apiFetch('/api/seg/run', 'POST', { include:I, exclude:E, filt, name });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
   _seg.cur = r.id; $('seg-msg').textContent = '⏳ بيجيب من شوبيفاي… ممكن ياخد دقيقة';
   segListsLoad(); segOpen(r.id, true);
 }
 // 📣 v1139: عملاء صنف معيّن
 let _segProdT = null, _segProds = [];
-function segProdSearch(){
+function segProdSearch(inp){
   clearTimeout(_segProdT);
   _segProdT = setTimeout(async () => {
-    const q = $('seg-prod').value.trim(); if(q.length < 2 || _segProds.some(x => x.label === q)) return;
+    const q = (inp || $('seg-prod') || {}).value?.trim() || ''; if(q.length < 2 || _segProdAll.has(q)) return;
     const r = await apiFetch('/api/inventory/search?limit=20&q=' + encodeURIComponent(q), 'GET');
     const seen = new Set(); _segProds = [];
-    for(const x of (r?.results || [])){ if(!x.product_id || seen.has(String(x.product_id))) continue; seen.add(String(x.product_id)); _segProds.push({ id:String(x.product_id), label:x.product_title || x.title || '' }); }
+    for(const x of (r?.results || [])){ if(!x.product_id || seen.has(String(x.product_id))) continue; seen.add(String(x.product_id)); _segProds.push({ id:String(x.product_id), label:x.product_title || x.title || '' }); _segProdAll.set(x.product_title || x.title || '', String(x.product_id)); }
     $('seg-prod-list').innerHTML = _segProds.map(x => `<option value="${escapeHtml(x.label)}"></option>`).join('');
   }, 300);
 }
@@ -46738,8 +46782,9 @@ async function segOpen(id, quiet, local){
       <span class="chip" style="font-family:Roboto">📱 ${withPh.toLocaleString('en-US')} برقم صحيح</span>
       <span class="chip" style="font-family:Roboto">💰 ${spent.toLocaleString('en-US')} ج إجمالي مشترياتهم (كل المتجر)</span>
       <span style="margin-inline-start:auto"></span>
+      ${l.src && !l.src.merged ? `<button class="btn btn-sm" title="نفس القواعد بأرقام النهارده" onclick="segRerun(${l.id})">🔁 طلّعها تاني</button><button class="btn btn-sm btn-ghost" title="حط القواعد دي فوق عشان تعدّلها" onclick="segEditRules(${l.id})">✏️ عدّل القواعد</button>` : ''}
       <button class="btn btn-sm" onclick="segExport()">📥 Excel</button>
-      <button class="btn btn-sm btn-ghost" style="color:var(--danger)" onclick="segDel(${l.id})">🗑️</button></div>${chBar}
+      <button class="btn btn-sm btn-ghost" style="color:var(--danger)" onclick="segDel(${l.id})">🗑️</button></div>${_segRulesTxt(l, meta)}${chBar}
     <div style="max-height:60vh;overflow:auto"><table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>#</th><th>الاسم</th><th>الموبايل</th><th>المدينة</th><th>عدد الطلبات</th><th>إجمالي المشتريات</th></tr></thead><tbody>
     ${rows.slice(0, 300).map((x, i) => `<tr><td style="font-family:Roboto">${i + 1}</td><td>${escapeHtml(x.name)}</td><td style="font-family:Roboto;direction:ltr;text-align:right">${x.phone || '<span style="color:#dc2626">—</span>'}</td><td>${escapeHtml(x.city || '')}</td><td style="font-family:Roboto">${x.orders}</td><td style="font-family:Roboto">${(x.spent || 0).toLocaleString('en-US')}</td></tr>`).join('')}
     </tbody></table>${rows.length > 300 ? `<div style="color:var(--muted);font-size:12px;margin-top:6px">ظاهر أول 300 — الباقي في الـ Excel</div>` : ''}</div>
@@ -46751,9 +46796,12 @@ function segExport(){
   XLSX.utils.book_append_sheet(wb, ws, 'عملاء');
   XLSX.writeFile(wb, `عملاء_${String(_seg.name || 'كوليكشن').replace(/[^\w؀-ۿ-]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
-function segSel(id, on){ _seg.sel = (_seg.sel || []).filter(x => x !== id); if(on) _seg.sel.push(id); $('seg-merge-btn').style.display = _seg.sel.length >= 2 ? '' : 'none'; $('seg-merge-btn').textContent = `🔗 ادمج المختار (${_seg.sel.length})`; }
-async function segMerge(){
-  const r = await apiFetch('/api/seg/merge', 'POST', { ids:_seg.sel || [] });
+function segSel(id, on){ _seg.sel = (_seg.sel || []).filter(x => x !== id); if(on) _seg.sel.push(id); const n = _seg.sel.length;
+  $('seg-merge-btn').style.display = n >= 2 ? '' : 'none'; $('seg-merge-btn').textContent = `🔗 ادمج المختار (${n})`; $('seg-minus-btn').style.display = n >= 2 ? '' : 'none';
+  const L = _seg.lists || []; $('seg-sel-hint').textContent = n >= 2 ? `الأولى: «${(L.find(l => l.id === _seg.sel[0]) || {}).name || ''}»` : ''; }
+async function segMerge(minus){
+  const S = _seg.sel || [];
+  const r = await apiFetch('/api/seg/merge', 'POST', minus ? { ids:[S[0]], minus:S.slice(1) } : { ids:S });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
   toast(`✅ لستة واحدة: ${r.n.toLocaleString('en-US')} عميل`); _seg.sel = []; segSel(0, false); _seg.cur = r.id; await segListsLoad(); segOpen(r.id);
 }
@@ -46765,6 +46813,20 @@ function _segChRows(){
   return rows.filter(r => Array.isArray(r.ch) && r.ch.length && (_seg.chOnly ? r.ch.every(c => C.includes(c)) : r.ch.some(c => C.includes(c))));
 }
 function segCh(k){ if(k === 'all') _seg.ch = []; else { const C = new Set(_seg.ch || []); C.has(k) ? C.delete(k) : C.add(k); _seg.ch = [...C]; } segOpen(_seg.cur, true, true); }
+async function segRerun(id){
+  const r = await apiFetch('/api/seg/run', 'POST', { list_id:id });
+  if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
+  _seg.cur = r.id; toast('⏳ بيطلّعها تاني بأرقام النهارده'); segListsLoad(); segOpen(r.id, true);
+}
+function segEditRules(id){
+  const l = _seg.l; if(!l || l.id !== id || !l.src) return;
+  const S = typeof l.src === 'string' ? JSON.parse(l.src) : l.src;
+  const back = x => ({ items:[...(x.cols || []).map(c => ({ t:'c', id:c, title:((_seg.cols || []).find(z => z.id === c) || {}).title || 'كوليكشن' })), ...(x.pids || []).map(p => ({ t:'p', id:p, title:[..._segProdAll].find(([k, v]) => v === String(p))?.[0] || ('صنف ' + p) }))],
+    any:!!x.any, when:x.when || 'ever', days:x.days || '' });
+  const inc = Array.isArray(S.include) ? S.include : [{ cols:[...(S.collection_ids || []), ...(S.collection_id ? [S.collection_id] : [])], pids:S.product_ids || [] }];
+  _seg.rules = { include:inc.map(back), exclude:(S.exclude || []).map(back), filt:{ ...(S.filt || {}) } };
+  $('seg-name').value = l.name; segBuilderDraw(); window.scrollTo({ top:0, behavior:'smooth' });
+}
 async function segDel(id){ if(!confirm('تمسح اللستة دي؟')) return; await apiFetch('/api/seg/lists/' + id, 'DELETE'); _seg.cur = null; $('seg-view').style.display = 'none'; segListsLoad(); }
 
 // ═══ 📣 v1139: حملات SMS ═══
