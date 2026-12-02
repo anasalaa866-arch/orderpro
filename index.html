@@ -11712,7 +11712,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
         <select id="exp-f-offer" onchange="renderBatchesPage()" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:12px">
           <option value="">🏷️ العروض: الكل</option><option value="yes">عليه عرض شغّال</option>
           <option value="no">مالوش عرض</option></select>
-        <select id="exp-f-vendor" onchange="renderBatchesPage()" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:12px"><option value="">🏭 كل الموردين</option></select>
+        <select id="exp-f-supplier" onchange="renderBatchesPage()" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:12px"><option value="">🏭 كل الموردين</option></select>
+        <select id="exp-f-vendor" onchange="renderBatchesPage()" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:12px"><option value="">🏷️ كل البراندات</option></select>
         <select id="exp-f-sort" onchange="renderBatchesPage()" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:12px">
           <option value="exp">⏳ الأقرب انتهاءً</option><option value="name">🔤 الاسم</option>
           <option value="qty">📦 الكمية</option></select>
@@ -12771,7 +12772,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1156';
+const UI_BUILD = 'v1157';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -65998,7 +65999,7 @@ function _expDays(p){
 }
 function _expFilter(list, search){
   const win = $('exp-f-win')?.value || '', st = $('exp-f-state')?.value || '';
-  const off = $('exp-f-offer')?.value || '', ven = $('exp-f-vendor')?.value || '';
+  const off = $('exp-f-offer')?.value || '', ven = $('exp-f-vendor')?.value || '', sup = $('exp-f-supplier')?.value || '';
   const sort = $('exp-f-sort')?.value || 'exp';
   let out = list.filter(p => {
     if(search && !matchTokens([p.product_title, p.sku, p.barcode].join(' '), search)) return false;
@@ -66014,6 +66015,7 @@ function _expFilter(list, search){
     if(off === 'yes' && !p.has_offer) return false;
     if(off === 'no' && p.has_offer) return false;
     if(ven && (p.vendor || '') !== ven) return false;
+    if(sup && (sup === '__none' ? !!p.supplier : (p.supplier || '') !== sup)) return false;
     return true;
   });
   if(sort === 'name') out = out.slice().sort((a,b) => String(a.product_title||'').localeCompare(String(b.product_title||''), 'en'));
@@ -66023,17 +66025,23 @@ function _expFilter(list, search){
   return out;
 }
 function _expFillVendors(list){
+  // 🏭 v1157: المورد الحقيقي (من آخر أمر شراء) — منفصل عن البراند
+  const ss = $('exp-f-supplier');
+  if(ss){ const su = [...new Set(list.map(p => p.supplier).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'ar')), sg = su.join('|');
+    if(ss.dataset.sig !== sg){ const c = ss.value;
+      ss.innerHTML = '<option value="">🏭 كل الموردين</option>' + su.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('') + '<option value="__none">❔ من غير أمر شراء</option>';
+      ss.value = su.includes(c) || c === '__none' ? c : ''; ss.dataset.sig = sg; } }
   const sel = $('exp-f-vendor'); if(!sel) return;
   const vs = [...new Set(list.map(p => p.vendor).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'en'));
   const sig = vs.join('|'); if(sel.dataset.sig === sig) return;
   const cur = sel.value;
-  sel.innerHTML = '<option value="">🏭 كل الموردين</option>' +
+  sel.innerHTML = '<option value="">🏷️ كل البراندات</option>' +
     vs.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
   sel.value = vs.includes(cur) ? cur : '';
   sel.dataset.sig = sig;
 }
 function expClearFilters(){
-  for(const id of ['exp-search','exp-f-win','exp-f-state','exp-f-offer','exp-f-vendor']){ const e = $(id); if(e) e.value = ''; }
+  for(const id of ['exp-search','exp-f-win','exp-f-state','exp-f-offer','exp-f-vendor','exp-f-supplier']){ const e = $(id); if(e) e.value = ''; }
   if($('exp-f-sort')) $('exp-f-sort').value = 'exp';
   renderBatchesPage();
 }
@@ -66049,7 +66057,7 @@ function renderBatchesPage(){
   if($('exp-count')) $('exp-count').textContent = products.length === all.length
     ? products.length + ' منتج' : `${products.length} من ${all.length} منتج`;
   // 📄 v928: صفحات — ١٣٠٠ كارت مرة واحدة كانوا بيتقّلوا الصفحة
-  const sig = ['exp-search','exp-f-win','exp-f-state','exp-f-offer','exp-f-vendor','exp-f-sort']
+  const sig = ['exp-search','exp-f-win','exp-f-state','exp-f-offer','exp-f-vendor','exp-f-supplier','exp-f-sort']
     .map(id => $(id)?.value || '').join('|');
   if(sig !== _expSig){ _expSig = sig; _expPageNo = 1; }
   const per = _expPer();
