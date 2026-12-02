@@ -12751,7 +12751,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1139';
+const UI_BUILD = 'v1140';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -45972,8 +45972,10 @@ function _poStockHtml(item){
   const rcv  = parseInt(item.received_qty) || 0;
   if(!sold && !whs.length && !bats.length && !ord && !item.shopify_status) return '';
 
-  // تكفي كام يوم على معدل آخر 30 يوم
-  const perDay = sold / 30;
+  // 📈 v1140: المعدل الجديد (أيام التوفّر، 7+30 بالوزن) — ولو مش متاح نرجع لـ «آخر 30 يوم ÷ 30» ونعلّم «تقريبي»
+  const vel = item.vel && (item.vel.days > 0 || item.vel.rate > 0) ? item.vel : null;
+  const perDay = vel ? Number(vel.rate) || 0 : sold / 30;
+  const approx = !vel && sold > 0;
   const days = perDay > 0 ? Math.round(tot / perDay) : null;
   let dc = '#6d7175', dtxt = 'مفيش بيع';
   if(days != null){
@@ -45990,13 +45992,16 @@ function _poStockHtml(item){
       <span title="مبيعات آخر 30 يوم — أونلاين وكاشير" style="background:#f5f3ff;color:#5b21b6;border:1px solid #ddd6fe;border-radius:7px;padding:3px 8px;font-weight:800">
         📈 باع <b style="font-family:Roboto,sans-serif">${sold}</b> / 30 يوم
       </span>
-      <span title="الرصيد الحالي ÷ معدل البيع اليومي" style="background:${dc}14;color:${dc};border:1px solid ${dc}44;border-radius:7px;padding:3px 8px;font-weight:800">
-        ⏳ ${dtxt}
+      ${vel ? `<span title="معدل البيع في اليوم على أيام التوفّر بس — آخر 7 أيام توفّر ${Number(vel.r7).toFixed(2)}/يوم · آخر 30 يوم توفّر ${Number(vel.r30).toFixed(2)}/يوم · وزن الـ 7 أيام ${Math.round((vel.w7 ?? .5) * 100)}%" style="background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;border-radius:7px;padding:3px 8px;font-weight:800">
+        📊 <b style="font-family:Roboto,sans-serif">${perDay >= 10 ? perDay.toFixed(0) : perDay.toFixed(1)}</b>/يوم · متوفّر <b style="font-family:Roboto,sans-serif">${vel.days}</b> من 30 يوم
+      </span>` : ''}
+      <span title="${vel ? 'الرصيد ÷ معدل البيع على أيام التوفّر' : 'تقريبي: الرصيد ÷ (مبيعات آخر 30 يوم ÷ 30) — الصنف لسه ملوش بيانات توفّر'}" style="background:${dc}14;color:${dc};border:1px solid ${dc}44;border-radius:7px;padding:3px 8px;font-weight:800">
+        ⏳ ${dtxt}${approx ? ' <span style="opacity:.7;font-weight:600">(تقريبي)</span>' : ''}
       </span>
       ${(ord && perDay > 0) ? (() => {
         // 📦 v607: بعد ما الكمية دي توصل، الرصيد يكفي كام يوم
         const after = Math.round((tot + ord) / perDay);
-        return `<span title="(الرصيد + كمية الطلب) ÷ معدل البيع اليومي" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;border-radius:7px;padding:3px 8px;font-weight:800">
+        return `<span title="(الرصيد + كمية الطلب) ÷ ${vel ? 'معدل البيع على أيام التوفّر' : 'معدل آخر 30 يوم (تقريبي)'}" style="background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;border-radius:7px;padding:3px 8px;font-weight:800">
           ↗️ بعد الاستلام: <b style="font-family:Roboto,sans-serif">${after > 999 ? '+999' : after}</b> يوم
         </span>`;
       })() : ''}
