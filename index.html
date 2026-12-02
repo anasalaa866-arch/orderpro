@@ -7967,10 +7967,14 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <div>
         <label style="font-size:12px;color:var(--muted)">اسم الحملة</label><input id="sc-name" class="form-input" placeholder="مثلاً: شوكولاتة — خصم الشتا">
         <label style="font-size:12px;color:var(--muted);display:block;margin-top:8px">الجمهور</label>
-        <select id="sc-src" class="form-input" onchange="$('sc-phones').style.display=this.value==='paste'?'':'none';$('sc-ch').style.display=this.value==='paste'?'none':''"></select>
+        <select id="sc-src" class="form-input" onchange="scSrcMode()"><option value="lists">👥 لستات عملاء (اختار واحدة أو أكتر)</option><option value="paste">📋 أرقام هلزقها</option></select>
+        <div id="sc-lbox" style="margin-top:6px;border:1px solid var(--border);border-radius:9px;padding:6px 8px">
+          <input id="sc-lq" class="form-input" style="font-size:12px;padding:4px 8px;margin-bottom:4px" placeholder="🔎 دوّر على لستة" oninput="scListsDraw()">
+          <div id="sc-lists" style="max-height:170px;overflow-y:auto;font-size:12.5px"></div>
+          <div id="sc-aud" style="font-size:12px;margin-top:5px;font-family:Roboto"></div></div>
         <div id="sc-ch" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;font-size:12.5px"><span style="color:var(--muted)">اشترى من:</span>
-          <label><input type="checkbox" class="sc-chk" value="online"> 🌐 أونلاين</label><label><input type="checkbox" class="sc-chk" value="store"> 🏪 المحل</label><label><input type="checkbox" class="sc-chk" value="talabat"> 🛵 طلبات</label>
-          <label style="color:var(--muted)"><input type="checkbox" id="sc-chonly"> بس</label><span style="color:var(--muted);font-size:11px">(من غير ما تعلّم = الكل)</span></div>
+          <label><input type="checkbox" class="sc-chk" value="online" onchange="scAud()"> 🌐 أونلاين</label><label><input type="checkbox" class="sc-chk" value="store" onchange="scAud()"> 🏪 المحل</label><label><input type="checkbox" class="sc-chk" value="talabat" onchange="scAud()"> 🛵 طلبات</label>
+          <label style="color:var(--muted)"><input type="checkbox" id="sc-chonly" onchange="scAud()"> بس</label><span style="color:var(--muted);font-size:11px">(من غير ما تعلّم = الكل)</span></div>
         <textarea id="sc-phones" class="form-input" rows="5" style="display:none;margin-top:6px;font-family:Roboto;direction:ltr" placeholder="01012345678, Ahmed&#10;01112345678"></textarea>
         <div style="font-size:11.5px;color:var(--muted);margin-top:4px">اللستات بتتعمل من «👥 عملاء حسب الكوليكشن» (بالكوليكشن أو بالصنف). المكرر والأرقام الغلط والموقوفين بيتشالوا لوحدهم.</div>
       </div>
@@ -12767,7 +12771,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1155';
+const UI_BUILD = 'v1156';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46871,9 +46875,7 @@ async function scPageLoad(){
   $('sc-status').innerHTML = (r.on ? chip('🟢 SMS شغّال', '#047857', '#ecfdf5') : chip('🔴 SMS مقفول (sms_on)', '#b91c1c', '#fef2f2'))
     + (r.live ? chip('Live', '#1d4ed8', '#eff6ff') : chip('وضع التجربة', '#b45309', '#fffbeb'))
     + chip(`🕙 بيتبعت من ${escapeHtml(r.hours)} ${r.in_hours ? '(دلوقتي ✓)' : '(دلوقتي برّه الساعات)'}`, '#475569', '#f1f5f9');
-  const sel = $('sc-src'), cur = sel.value;
-  sel.innerHTML = (r.lists || []).map(l => `<option value="${l.id}">👥 ${escapeHtml(l.name)} — ${scN(l.n)} عميل</option>`).join('') + '<option value="paste">📋 أرقام هلزقها</option>';
-  if(cur) sel.value = cur; $('sc-phones').style.display = sel.value === 'paste' ? '' : 'none'; $('sc-ch').style.display = sel.value === 'paste' ? 'none' : '';
+  _sc.lists = r.lists || []; _sc.sel = _sc.sel || new Set(); scListsDraw(); scSrcMode();
   scCount();
   const C = r.camps || [];
   $('sc-list').innerHTML = C.length ? C.map(c => { const s = SC_ST[c.status] || ['•', c.status, '#555', '#f3f4f6'], k = c.counts, done = k.sent + k.failed + (k.unknown || 0) + (k.skipped || 0), pct = k.total ? Math.round(done * 100 / k.total) : 0;
@@ -46889,11 +46891,31 @@ async function scPageLoad(){
   if(C.some(c => c.status === 'sending') && document.getElementById('page-sms-camps')?.classList.contains('active'))
     _sc.poll = setTimeout(() => { scPageLoad(); if(_sc.cur) scOpen(_sc.cur, true); }, 4000);
 }
+// 🧺 v1156: أكتر من لستة في نفس الحملة — المكرر بيتشال
+function scSrcMode(){ const p = $('sc-src').value === 'paste'; $('sc-phones').style.display = p ? '' : 'none'; $('sc-ch').style.display = p ? 'none' : ''; $('sc-lbox').style.display = p ? 'none' : ''; }
+function scListsDraw(){
+  const q = ($('sc-lq')?.value || '').trim().toLowerCase(), L = (_sc.lists || []).filter(l => !q || String(l.name).toLowerCase().includes(q) || _sc.sel.has(l.id));
+  $('sc-lists').innerHTML = L.length ? L.map(l => `<label style="display:flex;gap:6px;align-items:center;padding:3px 2px;cursor:pointer;${_sc.sel.has(l.id) ? 'font-weight:700' : ''}">
+    <input type="checkbox" ${_sc.sel.has(l.id) ? 'checked' : ''} onchange="scListPick(${l.id}, this.checked)"> 👥 ${escapeHtml(l.name)} <span style="color:var(--muted);font-family:Roboto;margin-inline-start:auto">${scN(l.n)}</span></label>`).join('')
+    : '<span style="color:var(--muted)">مفيش لستات — اعملها من «👥 عملاء حسب الكوليكشن»</span>';
+}
+function scListPick(id, on){ on ? _sc.sel.add(id) : _sc.sel.delete(id); scListsDraw(); scAud(); }
+async function scAud(){
+  const el = $('sc-aud'); if(!el) return;
+  if(!_sc.sel?.size){ el.innerHTML = '<span style="color:var(--muted)">علّم لستة أو أكتر</span>'; return; }
+  const sum = (_sc.lists || []).filter(l => _sc.sel.has(l.id)).reduce((a, l) => a + (Number(l.n) || 0), 0), tk = (_sc.audT = (_sc.audT || 0) + 1);
+  el.innerHTML = `⏳ ${_sc.sel.size} لستة · ${scN(sum)} قبل شيل المكرر...`;
+  const r = await apiFetch('/api/sms/camps/audience', 'POST', { list_ids:[..._sc.sel], channels:[...document.querySelectorAll('.sc-chk:checked')].map(x => x.value), ch_only:!!$('sc-chonly')?.checked });
+  if(tk !== _sc.audT) return;
+  if(!r || r.error){ el.innerHTML = `<span style="color:#b91c1c">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+  const s = r.stats || {};
+  el.innerHTML = `✅ <b>${scN(r.n)}</b> رقم هيوصلهم · ${_sc.sel.size} لستة (${scN(s.input)} قبل التنضيف)` + (s.dup || s.bad || s.optout || s.recent ? ` · اتشال: ${[s.dup ? s.dup + ' مكرر' : '', s.bad ? s.bad + ' غلط' : '', s.optout ? s.optout + ' موقوف' : '', s.recent ? s.recent + ' وصلتهم قريب' : ''].filter(Boolean).join('، ')}` : '');
+}
 async function scCreate(){
   const body = $('sc-body').value.trim(); if(!body){ toast('اكتب الرسالة'); return; }
   const v = $('sc-src').value, payload = { name:$('sc-name').value.trim() || 'حملة', body };
   if(v === 'paste'){ payload.phones = $('sc-phones').value; if(!payload.phones.trim()){ toast('الزق الأرقام'); return; } }
-  else { payload.list_id = Number(v); payload.channels = [...document.querySelectorAll('.sc-chk:checked')].map(x => x.value); payload.ch_only = !!$('sc-chonly')?.checked; }
+  else { if(!_sc.sel?.size){ toast('علّم لستة أو أكتر'); return; } payload.list_ids = [..._sc.sel]; payload.channels = [...document.querySelectorAll('.sc-chk:checked')].map(x => x.value); payload.ch_only = !!$('sc-chonly')?.checked; }
   const r = await apiFetch('/api/sms/camps', 'POST', payload);
   if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل')), 'warn', 6000); return; }
   const s = r.stats || {};
