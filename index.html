@@ -12772,7 +12772,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1157';
+const UI_BUILD = 'v1158';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47609,6 +47609,30 @@ function _wfRateChip(f){
   return `<span title="من ${f.people7} عميل في آخر 7 أيام، ${f.clicked7 || 0} داسوا زرار" style="font-size:10.5px;font-weight:800;color:${c};background:${c}14;border:1px solid ${c}40;border-radius:8px;padding:0 6px;font-family:Roboto">💬 ${p}%</span>`;
 }
 let _wfPerfDays = '30';
+// 🛒 v1158: مين اللي طلب بعد الفلو
+async function wfPerfBuyers(){
+  let m = document.getElementById('m-wf-buyers');
+  if(!m){ m = document.createElement('div'); m.id = 'm-wf-buyers'; m.className = 'modal-overlay'; m.style.cssText = 'display:none;z-index:1160';
+    m.innerHTML = `<div class="modal" style="max-width:760px"><div class="modal-header"><h3 style="margin:0">🛒 اللي طلبوا بعد الفلو</h3><button class="modal-close" onclick="closeM('m-wf-buyers')">×</button></div><div class="modal-body" id="wf-buyers-body"></div></div>`;
+    document.body.appendChild(m); }
+  openM('m-wf-buyers'); $('wf-buyers-body').innerHTML = '⏳';
+  const r = await apiFetch(`/api/wf/${_wf.id}/perf/buyers?days=${_wfPerfDays}`, 'GET');
+  if(!r || r.error){ $('wf-buyers-body').innerHTML = `<div style="color:var(--danger)">❌ ${escapeHtml(r?.error || 'فشل')}</div>`; return; }
+  const B = r.buyers || [], N = x => Number(x || 0).toLocaleString('en-US', { maximumFractionDigits:0 }), D = d => new Date(d).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+  const ph = w => { const d = String(w || '').replace(/\D/g, ''); return d.startsWith('20') ? '0' + d.slice(2) : d; };
+  $('wf-buyers-body').innerHTML = `<div style="font-size:12px;color:var(--muted);margin-bottom:8px">${B.length} عميل طلب خلال ${r.attr_days} يوم من أول ما الفلو بدأ معاه · <button class="btn btn-xs btn-ghost" onclick="wfBuyersCopy()">📋 انسخ الأرقام</button></div>`
+    + (B.length ? B.map(b => { const nm = b.wa_name || b.orders?.[0]?.name || '';
+      return `<div style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-bottom:6px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${escapeHtml(nm || '—')}</b>
+          <span style="font-family:Roboto;direction:ltr">${escapeHtml(ph(b.wa_id))}</span>
+          <span style="font-size:11.5px;color:var(--muted)">بدأ الفلو ${D(b.started)}</span>
+          <span style="margin-inline-start:auto;font-family:Roboto;font-weight:800">${N(b.revenue)} ج</span>
+          <button class="btn btn-xs btn-ghost" onclick="closeM('m-wf-buyers');closeM('m-wf-perf');goPage(document.querySelector('.ni[data-p=wa-inbox]'),'wa-inbox');setTimeout(()=>waiOpen('${escapeHtml(b.wa_id)}'),400)">💬 المحادثة</button></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px">${(b.orders || []).map(o => `<span class="chip" style="font-family:Roboto;font-size:11.5px" title="${escapeHtml(o.name || '')}">${o.src === 'store' ? '🏪' : '🌐'} ${escapeHtml(String(o.id).replace(/^SH-/, '#'))} · ${N(o.total)} ج · ${D(o.at)}</span>`).join('')}</div></div>`; }).join('')
+      : '<div style="color:var(--muted);padding:16px;text-align:center">مفيش</div>');
+  window._wfBuyersList = B.map(b => ph(b.wa_id));
+}
+function wfBuyersCopy(){ const t = (window._wfBuyersList || []).join('\n'); navigator.clipboard?.writeText(t).then(() => toast('📋 اتنسخ ' + (window._wfBuyersList || []).length + ' رقم')).catch(() => prompt('انسخ:', t)); }
 async function wfPerfOpen(days){
   if(!_wf.id){ toast('افتح فلو الأول'); return; }
   if(days) _wfPerfDays = days;
@@ -47654,7 +47678,8 @@ async function wfPerfOpen(days){
   h += `<div style="font-weight:800;margin:14px 0 6px">🎯 النتيجة</div><div style="display:flex;gap:8px;flex-wrap:wrap">`
     + [[`🧑‍💼 اتحوّلوا لموظف`, fmt(r.human)], [`🛒 طلبوا خلال ${r.attr_days} يوم`, o.buyers == null ? '—' : `${fmt(o.buyers)} عميل · ${pc(o.buyers, P)}`], ['💰 مبيعاتهم', o.revenue == null ? '—' : fmt(Math.round(o.revenue)) + ' ج'],
        ...(n0(r.sms) ? [['📱 SMS', fmt(r.sms)]] : []), ...(n0(r.waits) ? [['⏳ استنّوا (وقت/سكوت)', fmt(r.waits)]] : [])]
-      .map(([k, v]) => `<div style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:150px"><div style="font-size:11.5px;color:var(--muted)">${k}</div><div style="font-weight:800;font-family:Roboto">${v}</div></div>`).join('') + '</div>';
+      .map(([k, v]) => { const buy = /^🛒/.test(k) && o.buyers > 0;
+        return `<div ${buy ? 'onclick="wfPerfBuyers()" title="دوس تشوف العملاء وطلباتهم"' : ''} style="border:1px solid ${buy ? '#22c55e' : 'var(--border)'};border-radius:10px;padding:8px 12px;min-width:150px;${buy ? 'cursor:pointer;background:#f0fdf4' : ''}"><div style="font-size:11.5px;color:var(--muted)">${k}${buy ? ' 👈' : ''}</div><div style="font-weight:800;font-family:Roboto">${v}</div></div>`; }).join('') + '</div>';
   if((r.stars || []).length){ const S = Object.fromEntries(r.stars.map(x => [x.stars, x.n])), tn = r.stars.reduce((a, x) => a + x.n, 0), avg = r.stars.reduce((a, x) => a + x.stars * x.n, 0) / tn;
     h += `<div style="font-weight:800;margin:14px 0 6px">⭐ التقييمات — متوسط <span style="font-family:Roboto">${avg.toFixed(1)}</span> من ${fmt(tn)}</div>` + [5, 4, 3, 2, 1].map(k => bar('⭐'.repeat(k), S[k] || 0, tn, k >= 4 ? '#22c55e' : k === 3 ? '#f59e0b' : '#ef4444')).join(''); }
   // المشاكل
