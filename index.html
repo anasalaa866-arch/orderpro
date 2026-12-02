@@ -12754,7 +12754,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1145';
+const UI_BUILD = 'v1146';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -65129,6 +65129,11 @@ function openNeoNew(){
           <input id="neo-price" type="number" min="0" step="0.01" class="form-input" oninput="neoPreview()" style="width:100%">
         </div>
         <div style="grid-column:1/-1">
+          <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">السعر قبل <span style="font-weight:400;color:var(--muted)">(اختياري — المشطوب على الموقع)</span></label>
+          <input id="neo-orig" type="number" min="0" step="0.01" class="form-input" oninput="neoPreview()" placeholder="فاضي = السعر الحالي" style="width:100%">
+          <div style="font-size:11px;color:var(--muted);margin-top:3px">بيظهر مشطوب جنب سعر العرض، والمنتج بيرجعله لما العرض يخلص.</div>
+        </div>
+        <div style="grid-column:1/-1">
           <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">صلاحية البضاعة <span style="color:#dc2626">*</span></label>
           <input id="neo-exp" type="date" class="form-input" oninput="neoKindChange()" style="width:100%">
         </div>
@@ -65224,17 +65229,19 @@ function neoKindChange(){
 function neoPreview(){
   const el = document.getElementById('neo-preview');
   if(!el) return;
-  const orig = parseFloat(_neoPicked?.price) || 0;
+  const cur = parseFloat(_neoPicked?.price) || 0, bf = parseFloat(document.getElementById('neo-orig')?.value) || 0;   // 🏷️ v1146
+  const orig = bf || cur;
   const np = parseFloat(document.getElementById('neo-price')?.value) || 0;
   if(!orig || !np){ el.innerHTML = ''; return; }
   if(np >= orig){
-    el.innerHTML = `<div style="color:#dc2626;font-weight:700">⚠️ السعر المخفض لازم يكون أقل من ${orig.toFixed(2)}</div>`;
+    el.innerHTML = `<div style="color:#dc2626;font-weight:700">⚠️ السعر المخفض لازم يكون أقل من ${bf ? 'السعر قبل' : 'السعر الحالي'} ${orig.toFixed(2)}${bf ? '' : ' — أو اكتب «السعر قبل»'}</div>`;
     return;
   }
   const off = Math.round((1 - np / orig) * 100);
   el.innerHTML = `<div style="background:#fff7ed;border:1px solid #fb923c;border-radius:8px;padding:10px;color:#9a3412;line-height:1.9">
     🌐 <b>أونلاين:</b> <span style="font-family:monospace">${np.toFixed(2)}</span> ج <span style="background:#fee2e2;color:#991b1b;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:800">−${off}%</span><br>
-    🏪 <b>الكاشير:</b> <span style="font-family:monospace">${orig.toFixed(2)}</span> ج (زي ما هو)<br>
+    🏷️ <b>مشطوب:</b> <span style="font-family:monospace;text-decoration:line-through">${orig.toFixed(2)}</span> ج${bf ? ` · ↩️ بعد العرض السعر يبقى ${orig.toFixed(2)}` : ''}<br>
+    🏪 <b>الكاشير:</b> <span style="font-family:monospace">${cur.toFixed(2)}</span> ج (زي ما هو)<br>
     📦 <b>الرصيد:</b> مش هيتحرّك خالص
   </div>`;
 }
@@ -65248,8 +65255,9 @@ async function saveNeo(){
   if(!expDate){ toast('❌ ادخل صلاحية البضاعة — بتتكتب في اسم المنتج والـ metafield'); return; }
   if(!qty || qty <= 0){ toast('❌ ادخل الكمية'); return; }
   if(!price || price <= 0){ toast('❌ ادخل السعر المخفض'); return; }
-  const orig = parseFloat(_neoPicked.price) || 0;
-  if(price >= orig){ toast(`❌ السعر لازم أقل من ${orig.toFixed(2)}`); return; }
+  const bf = parseFloat(document.getElementById('neo-orig')?.value) || 0;
+  const orig = bf || parseFloat(_neoPicked.price) || 0;
+  if(price >= orig){ toast(`❌ السعر لازم أقل من ${orig.toFixed(2)}${bf ? '' : ' — أو اكتب «السعر قبل»'}`); return; }
 
   if(!confirm(`🏷️ تبدأ العرض؟\n\n${_neoPicked.product_title || ''}\nأونلاين: ${price.toFixed(2)} بدل ${orig.toFixed(2)}\nالحصّة: ${qty} قطعة\nالنوع: ${kind === 'best_before' ? 'Best Before' : 'قرب انتهاء'}\n\nهيتعمل على Shopify: الاسم + تاج clearance + التمبلت + الـ metafield.\nوكله هيترجع زي ما كان أول ما الحصّة تخلص.`)) return;
 
@@ -65257,7 +65265,8 @@ async function saveNeo(){
   try{
     const r = await apiFetch('/api/near-expiry-offers', 'POST', {
       variantId: _neoPicked.variant_id || _neoPicked.shopify_variant_id,
-      qtyLimit: qty, offerPrice: price, expDate, kind     // ⏱️ v596: مفيش endsAt
+      qtyLimit: qty, offerPrice: price, expDate, kind,     // ⏱️ v596: مفيش endsAt
+      ...(bf ? { originalPrice: bf } : {})
     });
     if(r?.error){ toast('❌ ' + r.error); return; }
     toast('✅ العرض بدأ' + (r.marks ? ' · المنتج اتعلّم على Shopify' : ''), 'success');
