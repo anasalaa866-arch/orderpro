@@ -12751,7 +12751,7 @@ const PAGE_T={'promo':'🏷️ كودات الخصم','bank':'🏦 كشف الب
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1140';
+const UI_BUILD = 'v1141';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46863,6 +46863,8 @@ const WF_TYPES = {
   tpl:{ ic:'📋', t:'قالب Meta' },
   wait:{ ic:'⏳', t:'استنى' },
   sms:{ ic:'📱', t:'SMS' },
+  rate:{ ic:'⭐', t:'تقييم 1-5' },
+  optin:{ ic:'📣', t:'سؤال العروض' },
 };
 const WF_VARS_ORDER = ['{order_no}','{due}','{total}','{cod}','{eta}','{courier_name}','{courier_phone}','{area}'];   // 🚚 v1093: {cod} المطلوب بالرقم · {eta} الوصول المتوقع (من المندوب)
 const WF_STATUSES = ['جاري التوصيل','مكتمل','مرتجع','ملغي'];
@@ -46873,9 +46875,11 @@ const WF_CONDS = { in_hours:'🕐 جوه مواعيد العمل؟', has_orders:
 const WF_TRIG = { wa_first:'👋 أول رسالة من العميل (أو بعد غياب)', wa_keyword:'🔤 العميل كتب كلمة معيّنة',
   order_courier:'🛵 الطلب اتوزّع على مندوب', order_printed:'🖨️ ورقة التوصيل اتطبعت', order_status:'🔄 حالة الطلب اتغيّرت', order_ofd:'🚚 المندوب بعت «خرج للتوصيل» من Stars',
   order_new:'🆕 طلب جديد اتعمل', order_delivered:'✅ الطلب اتسلّم', cart_abandoned:'🛒 سلة متسابة', payment_failed:'💳 الدفع أونلاين فشل',
-  customer_inactive:'😴 عميل ماطلبش بقاله فترة', wa_waiting:'⏰ العميل مستني رد من بدري', wa_button:'🔘 العميل داس زرار معيّن', manual:'▶️ تشغيل يدوي على لستة' };   // ⚡ v1094
+  customer_inactive:'😴 عميل ماطلبش بقاله فترة', wa_waiting:'⏰ العميل مستني رد من بدري', wa_button:'🔘 العميل داس زرار معيّن', manual:'▶️ تشغيل يدوي على لستة',
+  pos_sale:'🛍️ بيعة في المحل (Stars)', talabat_order:'🛵 طلب Talabat', wa_start:'✉️ العميل رد على قالب «بدء محادثة»' };   // 🧾 v1141   // ⚡ v1094
 const WF_VARS_EXTRA = ['{cart_link}','{items}','{cart_total}','{amount}','{orders_count}','{last_days}'];
-const _wfIsOrder = () => /^order_/.test(_wf.g?.nodes?.[_wf.g.start]?.data?.trigger?.type || '');
+const _wfIsOrder = () => /^(order_|pos_sale|talabat_order)/.test(_wf.g?.nodes?.[_wf.g.start]?.data?.trigger?.type || '');
+const _wfIsRcpt = () => /^(pos_sale|talabat_order)$/.test(_wf.g?.nodes?.[_wf.g.start]?.data?.trigger?.type || '');
 const _wfTpl = d => (_wf.tpls || []).find(t => t.name === d?.name && t.lang === (d?.lang || 'ar'));
 const _wfLen = s => [...String(s || '')].length;
 const _wfNid = p => (p || 'n') + Math.random().toString(36).slice(2, 8);
@@ -47066,6 +47070,9 @@ function _wfOuts(n){
   if(d.outs) return d.outs.map(o => ({ ...o, label:_sFill(o.label) }));   // 🔒 v1098
   if(n.type === 'msg' && (d.mode === 'buttons' || d.mode === 'list')) return (d.buttons || []).map(b => ({ key:b.id, label:b.label || '…' }));
   if(n.type === 'cond') return [{ key:'yes', label:'✅ آه', cls:'yes' }, { key:'no', label:'❌ لأ', cls:'no' }];
+  if(n.type === 'rate') return [{ key:'good', label:`⭐ أكتر من ${d.bad_max ?? 3}`, cls:'yes' }, { key:'bad', label:`⭐ ${d.bad_max ?? 3} أو أقل`, cls:'no' }];
+  if(n.type === 'optin') return [{ key:'yes', label:'👍 ' + (d.btn_yes || 'Yes'), cls:'yes' }, { key:'no', label:'✋ ' + (d.btn_no || 'No thanks'), cls:'no' }];
+  if(n.type === 'start' && d.trigger?.type === 'wa_start') return [{ key:'q0', label:'الزرار الأول' }, { key:'q1', label:'الزرار التاني' }];
   if(n.type === 'act' && d.kind === 'to_ship') return [{ key:'ok', label:'✅ اتحوّل', cls:'yes' }, { key:'no', label:'⚠️ كان اتوزّع', cls:'no' }];
   if(n.type === 'ship') return [{ key:'out', label:'بعد ما يختار المنطقة' }];
   if(n.type === 'wait') return [{ key:'out', label:`بعد ${_wfDur(d.minutes)}` }];
@@ -47138,6 +47145,8 @@ function _wfNodeTitle(n){
   if(n.type === 'tpl') return 'قالب: ' + (d.name ? d.name.replace(/^cafelax_/, '') : '— اختار —');
   if(n.type === 'wait') return 'استنى ' + _wfDur(d.minutes);
   if(n.type === 'sms') return 'SMS';
+  if(n.type === 'rate') return 'سؤال التقييم (1-5 نجوم)';
+  if(n.type === 'optin') return 'سؤال الموافقة على العروض';
   return (WF_TYPES[n.type] || {}).t || n.type;
 }
 function _wfNodeBody(n){
@@ -47153,12 +47162,15 @@ function _wfNodeBody(n){
     if(t.type === 'wa_waiting') return `العميل مستني رد بقاله ${_wfDur(t.delay_min ?? 15)}`;
     if(t.type === 'wa_button') return 'الزرار: ' + (t.buttons || t.words || '—');
     if(t.type === 'manual') return 'بيتشغّل يدوي على لستة';
+    if(t.type === 'pos_sale' || t.type === 'talabat_order') return (Number(t.delay_min) ? `بعد ${_wfDur(t.delay_min)}` : 'على طول') + (t.new_only !== false ? ' · عميل جديد بس' : '') + (t.type === 'pos_sale' && t.skip_names ? '\nماعدا: ' + t.skip_names : '');
+    if(t.type === 'wa_start') return 'الموظف بعت قالب من «محادثة جديدة» والعميل داس زرار';
     if(t.type === 'wa_first') return 'عميل جديد أو ما كلّمناش من ' + (t.days ?? 30) + ' يوم';
     return ''; }
   if(n.type === 'tpl'){ const t = _wfTpl(d); if(!t) return d.name ? '⏳ بيحمّل…' : ''; const st = t.status === 'APPROVED' ? '' : `[${t.status}] `;
     return st + t.body.replace(/\{\{(\d+)\}\}/g, (m, k) => (d.vars || [])[k - 1] || m); }
   if(n.type === 'wait') return '';
   if(n.type === 'sms') return d.text || '';
+  if(n.type === 'rate' || n.type === 'optin') return d.text || '';
   if(n.type === 'msg') return (d.text || '') + (d.mode === 'link' ? `\n🔗 ${d.link_label || ''}` : '');
   if(n.type === 'ship') return (d.text || '') + `\n(${_wf.regions.length} منطقة — السعر من إعدادات التوصيل)`;
   if(n.type === 'cond') return d.kind === 'in_hours' ? `${d.hours || '10-17'} · إجازة: ${d.off_days || '—'}` : d.kind === 'total_gt' ? `> ${d.value || 0} ج`
@@ -47173,7 +47185,7 @@ function wfAddMenu(el, pid, key, ins){
   wfMenuClose();
   _wf._ins = ins || null;   // ➕ v1134: لو في النص — الخطوة الجديدة بتتحط قبل دي
   const m = document.createElement('div'); m.className = 'wf-menu';
-  const add = [['tpl','','📋 قالب Meta (يتبعت أي وقت)'],['wait','','⏳ استنى وقت'],['sms','','📱 SMS'],['msg','text','💬 رسالة نص'],['msg','buttons','🔘 رسالة بزراير (لحد 3)'],['msg','list','📋 رسالة بقايمة (لحد 10)'],['msg','link','🔗 رسالة بزرار لينك'],['ship','','🚚 مناطق الشحن والأسعار'],['cond','in_hours','🕐 شرط: مواعيد العمل'],['cond','has_orders','🛍️ شرط: طلب قبل كده؟'],['cond','paid','💳 شرط: مدفوع؟'],['cond','total_gt','💰 شرط: الإجمالي أكبر من'],['cond','cart_ordered','🛒 شرط: طلب بعد ما ساب السلة؟'],['act','open_human','🧑‍💼 حوّل لخدمة العملاء'],['act','assign','👤 وزّع على موظف'],['act','done','✅ خلّص'],['act','close','🔒 اقفل الشات']];
+  const add = [['tpl','','📋 قالب Meta (يتبعت أي وقت)'],['wait','','⏳ استنى وقت'],['sms','','📱 SMS'],['rate','','⭐ تقييم 1-5 نجوم'],['optin','','📣 سؤال الموافقة على العروض'],['msg','text','💬 رسالة نص'],['msg','buttons','🔘 رسالة بزراير (لحد 3)'],['msg','list','📋 رسالة بقايمة (لحد 10)'],['msg','link','🔗 رسالة بزرار لينك'],['ship','','🚚 مناطق الشحن والأسعار'],['cond','in_hours','🕐 شرط: مواعيد العمل'],['cond','has_orders','🛍️ شرط: طلب قبل كده؟'],['cond','paid','💳 شرط: مدفوع؟'],['cond','total_gt','💰 شرط: الإجمالي أكبر من'],['cond','cart_ordered','🛒 شرط: طلب بعد ما ساب السلة؟'],['act','open_human','🧑‍💼 حوّل لخدمة العملاء'],['act','assign','👤 وزّع على موظف'],['act','done','✅ خلّص'],['act','close','🔒 اقفل الشات']];
   m.innerHTML = add.map((a, i) => `<div onclick="wfAdd('${pid}','${key}',${i})">${a[2]}</div>`).join('');
   m.style.left = (parseFloat(el.style.left) - 95) + 'px'; m.style.top = (parseFloat(el.style.top) + 34) + 'px';
   $('wf-canvas').appendChild(m);
@@ -47188,6 +47200,8 @@ function wfAdd(pid, key, i){
   else if(a[0] === 'tpl') n = { type:'tpl', data:{ name:'', lang:'ar', vars:[], url:{} }, next:{} };
   else if(a[0] === 'wait') n = { type:'wait', data:{ minutes:60 }, next:{} };
   else if(a[0] === 'sms') n = { type:'sms', data:{ text:'' }, next:{} };
+  else if(a[0] === 'rate') n = { type:'rate', data:{ text:'How was your visit today?', bad_max:3 }, next:{} };
+  else if(a[0] === 'optin') n = { type:'optin', data:{ text:'Want us to let you know about new arrivals & offers?', btn_yes:'Yes 👍', btn_no:'No thanks' }, next:{} };
   else n = { type:'act', data:{ kind:a[1] }, next:{} };
   _wf.g.nodes[id] = n;
   const p = _wf.g.nodes[pid]; p.next = p.next || {}; p.next[key] = id;
@@ -47236,12 +47250,12 @@ function wfSide(){
   const ta = (fld, lab, ph, rows = 4, max = 1024) => `<label>${lab}</label><textarea id="wfx-${fld}" class="form-input" rows="${rows}" maxlength="${max}" placeholder="${ph || ''}" style="line-height:1.8"
       oninput="_wfSet('data.${fld}', this.value)">${escapeHtml(d[fld] || '')}</textarea>`;
   const inp = (fld, lab, ph, max = 60, ltr) => `<label>${lab}</label><input type="text" class="form-input" maxlength="${max}" placeholder="${ph || ''}" ${ltr ? 'style="direction:ltr"' : ''} value="${escapeHtml(d[fld] ?? '')}" oninput="_wfSet('data.${fld}', this.value)">`;
-  const vars = fld => `<div style="margin-top:3px">${['{name}','{site}','{app_link}', ...(_wfIsOrder() ? WF_VARS_ORDER : [])].map(v => `<span class="wf-var" onclick="wfVarIns('${fld}','${v}')">${v}</span>`).join('')}<span style="font-size:10.5px;color:var(--muted)"> ← دوس تضيف</span></div>`;
+  const vars = fld => `<div style="margin-top:3px">${['{name}','{site}','{app_link}','{google}', ...(_wfIsRcpt() ? ['{order_no}','{total}','{date}','{branch}','{invoice_link}'] : _wfIsOrder() ? WF_VARS_ORDER : [])].map(v => `<span class="wf-var" onclick="wfVarIns('${fld}','${v}')">${v}</span>`).join('')}<span style="font-size:10.5px;color:var(--muted)"> ← دوس تضيف</span></div>`;
   const en = (inner) => `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:#4338ca">🇬🇧 نسخة إنجليزي (للعميل اللي بيكتب إنجليزي)</summary>${inner}</details>`;
   let h = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><span style="font-size:18px">${T.ic || ''}</span><b style="font-size:14px">${escapeHtml(_wfNodeTitle(n))}</b></div>`;
   if(n.type === 'start'){
     const t = d.trigger || {};
-    if(t.replaces) h += `<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px">🔁 الفلو ده بديل لأوتوماتيك السيستم (<b>${t.replaces === 'wa_pickup_on' ? 'الاستلام من المحل' : t.replaces === 'wa_instapay_on' ? 'InstaPay' : escapeHtml(t.replaces)}</b>).<br>لما تنشره ← القديم بيتقفل لوحده. لو وقّفته ← القديم بيرجع زي ما كان.</div>`;
+    if(t.replaces) h += `<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px">🔁 الفلو ده بديل لأوتوماتيك السيستم (<b>${({ wa_pickup_on:'الاستلام من المحل', wa_instapay_on:'InstaPay', wa_store_on:'فاتورة المحل', wa_tal_on:'فاتورة طلبات Talabat' })[t.replaces] || escapeHtml(t.replaces)}</b>).<br>لما تنشره ← القديم بيتقفل لوحده. لو وقّفته ← القديم بيرجع زي ما كان.</div>`;
     h += `<label>الفلو يبدأ لما…</label><select class="form-input" onchange="_wfSet('data.trigger.type', this.value);wfSide()">${Object.entries(WF_TRIG).map(([k, v]) => `<option value="${k}" ${t.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     if(t.type === 'wa_first') h += `<label>يعتبر «راجع» لو ما كلّمناش بقاله كام يوم</label><input type="number" class="form-input" min="1" value="${t.days ?? 30}" style="width:110px" oninput="_wfSet('data.trigger.days', Number(this.value)||30)">
       <div style="font-size:11px;color:var(--muted);margin-top:6px">العميل الجديد خالص بيدخل على طول. لو فيه أكتر من فلو ترحيب منشور، أقدم واحد بس اللي بيشتغل.</div>`;
@@ -47254,6 +47268,16 @@ function wfSide(){
     else if(t.type === 'wa_waiting') h += `<label>العميل مستني رد بقاله كام دقيقة</label><input type="number" class="form-input" min="0" value="${t.delay_min ?? 15}" style="width:130px" oninput="_wfSet('data.trigger.delay_min', Number(this.value)||0)"><div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.7">مثلاً «معلش اتأخرنا عليك، حد هيرد حالاً 🙏». مرة واحدة لكل انتظار. الشات مفتوح فينفع رسالة عادية.</div>`;
     else if(t.type === 'wa_button') h += `<label>اسم الزرار بالظبط (لو أكتر من واحد افصل بفاصلة)</label><textarea class="form-input" rows="2" oninput="_wfSet('data.trigger.words', this.value)">${escapeHtml(t.words || '')}</textarea><div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.7">بيشتغل لما العميل يدوس زرار بالاسم ده من أي قالب أو رسالة (مش زراير الفلوهات نفسها).</div>`;
     else if(t.type === 'manual') h += `<div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.7">الفلو ده مش بيبدأ لوحده — انشره وبعدين شغّله على لستة. أول خطوة لازم تكون <b>قالب Meta</b> — العميل ممكن مايكونش كلّمنا في آخر 24 ساعة.</div><button class="btn btn-sm btn-primary" style="margin-top:8px" onclick="wfRunListOpen()">▶️ شغّل على لستة</button>`;
+    else if(t.type === 'pos_sale' || t.type === 'talabat_order'){   // 🧾 v1141
+      const num = (k, lab, def, w = 130) => `<label>${lab}</label><input type="number" class="form-input" min="0" value="${t[k] ?? def}" style="width:${w}px" oninput="_wfSet('data.trigger.${k}', Number(this.value)||0, false)">`;
+      h += num('delay_min', t.type === 'pos_sale' ? 'بعد البيعة بكام دقيقة (0 = على طول)' : 'بعد الطلب بكام دقيقة', t.type === 'pos_sale' ? 0 : 120)
+        + num('max_age_min', 'ماتبعتش لطلب أقدم من (دقيقة)', t.type === 'pos_sale' ? 120 : 360)
+        + `<label style="display:flex;gap:6px;align-items:center;font-weight:600;margin-top:8px"><input type="checkbox" ${t.new_only !== false ? 'checked' : ''} onchange="_wfSet('data.trigger.new_only', this.checked)"> عميل جديد بس (عمره ما طلب أونلاين)</label>`
+        + (t.type === 'pos_sale' ? `<label>أسماء عملاء عامّين ماتتبعتلهمش (افصل بفاصلة)</label><input type="text" class="form-input" value="${escapeHtml(t.skip_names ?? 'trivium store')}" oninput="_wfSet('data.trigger.skip_names', this.value, false)">` : '')
+        + `<label>أرقام ماتتبعتلهاش (افصل بفاصلة)</label><input type="text" class="form-input" style="direction:ltr" value="${escapeHtml(t.skip_phones || '')}" oninput="_wfSet('data.trigger.skip_phones', this.value, false)">`
+        + `<div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.8">مرة واحدة لكل طلب. الأرقام الوهمية (01000000000 وأرقام الإعدادات) بتتشال لوحدها، وطلبات الموظفين والملغية كمان.<br>المتغيرات: {name} {order_no} {total} {date} {branch} {invoice_link} {google}<br>🧪 التجربة بتستخدم آخر ${t.type === 'pos_sale' ? 'بيعة محل' : 'طلب Talabat'} حقيقي (لرقمك لو موجود) — ومفيش تقييم بيتسجّل.</div>`;
+    }
+    else if(t.type === 'wa_start') h += `<div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.8">الموظف بيبعت القالب من «✉️ محادثة جديدة» في الإنبوكس. الفلو بيكمّل من الزرار اللي العميل داسه: <b>الزرار الأول</b> (عادةً «كمّل المحادثة») أو <b>التاني</b> («مش محتاج»).<br>طول ما الفلو ده منشور، هو اللي بيرد بدل الردود الثابتة.</div>`;
     else if(/^order_/.test(t.type)){
       if(t.type === 'order_status') h += `<label>لما الحالة تبقى</label><select class="form-input" onchange="_wfSet('data.trigger.status', this.value)">${['', ...WF_STATUSES].map(s => `<option value="${s}" ${t.status === s ? 'selected' : ''}>${s || '— اختار —'}</option>`).join('')}</select>`;
       h += `<label>${t.type === 'order_printed' ? 'بعد الطباعة بكام دقيقة' : 'بعدها بكام دقيقة'} (0 = على طول)</label><input type="number" class="form-input" min="0" value="${t.delay_min ?? 0}" style="width:110px" oninput="_wfSet('data.trigger.delay_min', Number(this.value)||0)">
@@ -47323,6 +47347,18 @@ function wfSide(){
   }
   if(n.type === 'tpl'){ h += _wfTplPanel(d);
     h += `<details style="margin-top:10px" ${d.sms_fb ? 'open' : ''}><summary style="cursor:pointer;font-size:12px;color:#4338ca">📱 SMS بديل لو الواتساب فشل (الرقم مش عليه واتساب)</summary>${ta('sms_fb', 'نص الـ SMS (فاضي = مفيش بديل)', 'طلبك رقم {order_no} خرج مع المندوب…', 3, 600)}${vars('sms_fb')}${_wfSmsCount(d.sms_fb)}</details>`; }
+  if(n.type === 'rate'){   // ⭐ v1141
+    h += ta('text', 'سؤال التقييم', '', 3, 1024) + vars('text')
+      + `<label>التقييم السلبي = لحد كام نجمة</label><input type="number" class="form-input" min="1" max="4" value="${d.bad_max ?? 3}" style="width:90px" oninput="_wfSet('data.bad_max', Math.min(4, Math.max(1, Number(this.value)||3)))">`
+      + inp('list_btn', 'نص زرار القايمة', 'Rate', 20)
+      + en(ta('text_en', 'السؤال بالإنجليزي', '', 3, 1024))
+      + `<div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.8">بيتبعت قايمة 5 اختيارات (⭐ لـ ⭐⭐⭐⭐⭐). التقييم بيتسجّل على الطلب وفي سجل التقييمات، والفلو بيتفرّع: «حلو» أو «سلبي».</div>`;
+  }
+  if(n.type === 'optin'){   // 📣 v1141
+    h += ta('text', 'السؤال', '', 3, 1024) + inp('btn_yes', 'زرار الموافقة', 'Yes 👍', 20) + inp('btn_no', 'زرار الرفض', 'No thanks', 20)
+      + en(ta('text_en', 'السؤال بالإنجليزي', '', 3, 1024))
+      + `<div style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.8">بيتسأل مرة واحدة بس لكل عميل — لو جاوب قبل كده بيتعدّى. الإجابة بتتحفظ (العملاء اللي قالوا لأ مابيوصلهمش رسايل عروض وتذكير).</div>`;
+  }
   if(n.type === 'sms') h += ta('text', 'نص الـ SMS', '', 4, 600) + vars('text') + _wfSmsCount(d.text)
     + `<div style="font-size:11px;color:var(--muted);margin-top:6px">بيتبعت من SMS Misr — لازم يكون شغّال من الإعدادات (SMS). مفيش زراير في الـ SMS، فالفلو بيكمّل على طول.</div>`;
   if(id !== _wf.g.start){ const _kids = Object.values((_wf.g.nodes[id] || {}).next || {}).filter(c => c && _wf.g.nodes[c]).length;
