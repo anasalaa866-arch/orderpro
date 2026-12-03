@@ -12874,7 +12874,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1174';
+const UI_BUILD = 'v1175';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -60937,7 +60937,7 @@ function prRowHtml(it, isDraft){
        ${currentUser?.username === 'admin' ? `<button class="btn btn-ghost btn-xs" style="color:var(--danger);font-size:10px" onclick="prUnpay(${it.id})">↩️ إلغاء</button>` : ''}`
     : (isDraft ? `<button class="btn btn-xs" ${neg ? `disabled title="الصافي بالسالب — ظبطه الأول"` : ''}
         style="background:${neg?'#e5e7eb':'#16a34a'};color:${neg?'#9ca3af':'#fff'};white-space:nowrap" onclick="prPay(${it.id})">💵 صرف</button>` : '');
-  return `<tr style="border-bottom:1px solid var(--border);${it.paid?'background:#ecfdf5':it.locked?'background:#f0fdf4':''}"
+  return `<tr style="border-bottom:1px solid var(--border);${it.paid?'background:#ecfdf5':it.locked?'background:#f0fdf4':it.later?'background:#fffbeb':''}"
       data-prid="${it.id}" data-locked="${it.locked?1:0}">
     <td style="text-align:center;padding:6px 4px">
       ${isDraft?`<input type="checkbox" class="pr-lock" ${it.locked?'checked':''}
@@ -60945,7 +60945,8 @@ function prRowHtml(it, isDraft){
         onchange="prLock(${it.id}, this.checked, this)" ${it.paid?'disabled title="اتصرف — مايتفتحش"':''}
         style="width:17px;height:17px;cursor:pointer;accent-color:#16a34a">`
        :(it.locked?'<span style="color:#16a34a">✅</span>':'')}
-    </td>
+    ${isDraft && !it.locked ? `<button class="btn btn-ghost btn-xs" onclick="prLater(${it.id})" title="${it.later?'شيل من «بعدين»':'ارجعله بعدين'}"
+        style="padding:1px 4px;margin-top:3px;font-size:13px;${it.later?'background:#fde68a':''}">⏰</button>` : ''}</td>
     <td style="padding:6px 10px;white-space:nowrap"><strong>${escapeHtml(it.employee_name)}</strong>${
       it.locked?'<span style="font-size:10px;color:#16a34a;margin-inline-start:5px">🔒</span>':''
       }<div style="font-size:10.5px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(it.employee_code||'')}</div></td>
@@ -60979,6 +60980,7 @@ function prBar(items){
   const done = items.filter(x => x.locked).length;
   const neg  = items.filter(x => _prNum(x.net_salary) < 0).length;
   const paid = items.filter(x => x.paid).length;
+  const later = items.filter(x => x.later && !x.locked).length;
   const pct  = items.length ? Math.round(done / items.length * 100) : 0;
   const chip = (v, lbl, n) => `<button class="chip${_prFilter===v?' on':''}"
     style="font-size:11.5px;padding:3px 10px" onclick="prSetFilter('${v}')">${lbl}${
@@ -60988,7 +60990,8 @@ function prBar(items){
     <input id="pr-q" class="form-input" style="font-size:12px;width:200px"
       placeholder="🔎 اسم الموظف أو الكود" value="${escapeAttr(_prQ)}" oninput="prSearch(this.value)">
     ${chip('all','الكل', items.length)}
-    ${chip('todo','⏳ لسه', items.length - done)}
+    ${chip('todo','⏳ لسه', items.length - done - later)}
+    ${chip('later','⏰ بعدين', later)}
     ${chip('done','✅ خلصت', done)}
     ${neg?chip('neg','⚠️ صافي بالسالب', neg):''}
     ${chip('paid','💵 اتصرف', paid)}
@@ -61018,7 +61021,8 @@ function prFilterRows(){
     const it = _lastPayroll?.items.find(x => String(x.id) === tr.getAttribute('data-prid'));
     if(!it) continue;
     let okF = _prFilter === 'done' ? !!it.locked
-            : _prFilter === 'todo' ? !it.locked
+            : _prFilter === 'todo' ? !it.locked && !it.later
+            : _prFilter === 'later' ? !it.locked && !!it.later
             : _prFilter === 'neg'  ? _prNum(it.net_salary) < 0
             : _prFilter === 'paid' ? !!it.paid
             : _prFilter === 'unpaid' ? !it.paid
@@ -61045,6 +61049,17 @@ function prFilterRows(){
   }
 }
 
+// ⏰ v1175: «بعدين» — موظف هترجعله كمان شوية
+async function prLater(itemId){
+  const it = _lastPayroll?.items.find(x => x.id === itemId); if(!it) return;
+  try{
+    const r = await apiFetch(`/api/hr/payroll-items/${itemId}/later`, 'POST', { later: !it.later });
+    if(!r?.success) throw new Error(r?.error || 'فشل');
+    it.later = !!r.item.later;
+    toast(it.later ? '⏰ اتحط في «بعدين»' : 'رجع «لسه»');
+    prRedrawRow(itemId); prRefreshBar(); prFilterRows();
+  }catch(e){ toast('❌ ' + e.message); }
+}
 async function prLock(itemId, on, el){
   if(!on && !confirm('تفتح الموظف ده للتعديل تاني؟')){ if(el) el.checked = true; return; }
   if(el) el.disabled = true;
