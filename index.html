@@ -12880,7 +12880,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1177';
+const UI_BUILD = 'v1178';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -33501,14 +33501,22 @@ async function trSalLoad(){
   box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <b style="font-size:13px">💵 مرتبات جاهزة للصرف <span style="font-family:Roboto,sans-serif">(${_trSal.length})</span></b>
       <span style="font-size:12px;color:var(--muted)">إجمالي <b style="font-family:Roboto,sans-serif;color:var(--text)">${fmtMoney(sum)}</b></span></div>
-    ${_trSal.map(x => `<div style="display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px">
-        <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(x.employee_name || '')}</div>
-          <div style="font-size:10.5px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(x.employee_code || '')} · ${x.month}/${x.year}</div>
+    ${_trSal.map(x => { const neg = (parseFloat(x.net_salary) || 0) < 0;
+      return `<div style="padding:8px 10px;border:1px solid ${neg?'#fecaca':'var(--border)'};border-radius:9px;margin-bottom:7px;${neg?'background:#fef2f2':''}">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+          <div style="font-weight:700;font-size:13px;line-height:1.4">${escapeHtml(x.employee_name || '—')}</div>
+          <b style="font-family:Roboto,sans-serif;font-size:14px;white-space:nowrap;color:${neg?'var(--danger)':'var(--text)'}">${fmtMoney(x.net_salary)}</b>
         </div>
-        <b style="font-family:Roboto,sans-serif;font-size:13px">${fmtMoney(x.net_salary)}</b>
-        <button class="btn btn-xs" style="background:#16a34a;color:#fff" onclick="trSalPay(${x.id})">💵 صرف</button>
-      </div>`).join('')}
+        <div style="font-size:10.5px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(x.employee_code || '')} · ${x.month}/${x.year}</div>
+        ${x.notes ? `<div style="font-size:10.5px;color:#92400e;white-space:pre-line;margin-top:3px">${escapeHtml(x.notes)}</div>` : ''}
+        <div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap">
+          ${neg ? '<span style="font-size:11px;color:var(--danger);align-self:center">صافي بالسالب — عدّل الأول</span>'
+                : `<button class="btn btn-xs" style="background:#16a34a;color:#fff" onclick="trSalPay(${x.id})">💵 صرف</button>`}
+          <button class="btn btn-ghost btn-xs" onclick="trSalAdj(${x.id})" title="زود أو اخصم من الصافي بسبب">✏️ تعديل</button>
+          <button class="btn btn-ghost btn-xs" onclick="trSalPrint(${x.id})" title="اطبع القسيمة">🧾 طباعة</button>
+          <button class="btn btn-ghost btn-xs" style="color:var(--danger)" onclick="trSalReturn(${x.id})" title="رجّعه لكشف الرواتب">↩️ إلغاء</button>
+        </div>
+      </div>`; }).join('')}
     <div style="font-size:10.5px;color:var(--muted)">بيتصرف من الخزنة المختارة — وبيظهر هنا أي موظف اتعلّم عليه ✅ في كشف الرواتب.</div>`;
 }
 async function trSalPay(itemId){
@@ -33521,6 +33529,40 @@ async function trSalPay(itemId){
     if(!r?.success) throw new Error(r?.error || 'فشل');
     toast(`✅ اتصرف مرتب ${x.employee_name}`);
     await loadTreasury(); selectTreasury(t.id); trSalLoad();
+  }catch(e){ toast('❌ ' + e.message); }
+}
+
+async function trSalAdj(itemId){
+  const x = _trSal.find(i => i.id === itemId); if(!x) return;
+  const a = prompt(`✏️ تعديل صافي ${x.employee_name} (الحالي ${fmtMoney(x.net_salary)})\n\nاكتب المبلغ: بالموجب = زيادة · بالسالب = خصم\nمثال: 500 أو -250`);
+  if(a === null) return;
+  const amt = Number(String(a).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^\d.\-]/g, ''));
+  if(!Number.isFinite(amt) || !amt){ toast('❌ مبلغ مش مظبوط'); return; }
+  const reason = prompt('السبب؟ (بيتكتب في القسيمة)');
+  if(!reason || !reason.trim()){ toast('❌ لازم سبب'); return; }
+  try{
+    const r = await apiFetch(`/api/treasury/salary-adjust/${itemId}`, 'POST', { amount: amt, reason: reason.trim() });
+    if(!r?.success) throw new Error(r?.error || 'فشل');
+    toast(`✅ الصافي بقى ${fmtMoney(r.item.net_salary)}`); trSalLoad();
+  }catch(e){ toast('❌ ' + e.message); }
+}
+async function trSalReturn(itemId){
+  const x = _trSal.find(i => i.id === itemId); if(!x) return;
+  const reason = prompt(`↩️ إلغاء صرف ${x.employee_name} ورجوعه لكشف الرواتب (هيبقى في «بعدين»)\n\nالسبب؟`);
+  if(!reason || !reason.trim()) return;
+  try{
+    const r = await apiFetch(`/api/treasury/salary-return/${itemId}`, 'POST', { reason: reason.trim() });
+    if(!r?.success) throw new Error(r?.error || 'فشل');
+    toast('↩️ رجع لكشف الرواتب'); trSalLoad();
+  }catch(e){ toast('❌ ' + e.message); }
+}
+async function trSalPrint(itemId){
+  try{
+    const r = await apiFetch(`/api/treasury/salary-slip/${itemId}`);
+    if(!r?.run) throw new Error(r?.error || 'فشل');
+    const keep = _lastPayroll;
+    _lastPayroll = { run: r.run, items: r.items, attendance: r.attendance || {}, attPeriod: r.attPeriod };
+    try{ await printPayslips(r.items[0].employee_id); } finally { _lastPayroll = keep; }
   }catch(e){ toast('❌ ' + e.message); }
 }
 
@@ -61529,7 +61571,7 @@ async function printPayslips(onlyId, withDays){
   .c .v{ font-size:16px; font-weight:800; font-family:Arial,sans-serif; }
   .c .l{ font-size:10.5px; color:#6b7280; margin-top:1px; }
   .c.ok .v{ color:#15803d; } .c.warn .v{ color:#b45309; } .c.bad .v{ color:#b91c1c; }
-  .note{ margin-top:10px; font-size:11.5px; color:#6b7280; }
+  .note{ margin-top:10px; font-size:11.5px; color:#6b7280; white-space:pre-line; }
   .sigs{ display:flex; gap:56px; margin-top:30px; font-size:11px; color:#6b7280; }
   .sigs>div{ text-align:center; }
   .sigs .l{ width:155px; border-bottom:1px solid #15171c; height:30px; margin-bottom:4px; }
