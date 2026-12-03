@@ -11382,6 +11382,18 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
           <label>📧 إيميل المشتريات (Shopify) — لربط طلبات الموظف على Shopify بمديونيته الشهرية</label>
           <input id="hr-emp-shopify-email" type="email" class="form-input" placeholder="ahmed@cafelax.com">
         </div>
+        <!-- 🕘 v1172: مواعيد الشغل + ينزل في كشف المرتبات -->
+        <div class="form-group" style="grid-column:span 2;background:#f0fdf4;padding:10px;border-radius:8px;border:1px dashed #86efac">
+          <label>🕘 مواعيد الشغل — سيبها فاضية تاخد الافتراضي (<span id="hr-emp-def-sched">9:00 ص → 5:30 م</span>)</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <span style="font-size:12px">الحضور</span><input id="hr-emp-win" type="time" class="form-input" style="width:auto">
+            <span style="font-size:12px">الانصراف</span><input id="hr-emp-wout" type="time" class="form-input" style="width:auto">
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:5px">التأخير والخروج بدري والإضافي بيتحسبوا من المواعيد دي — لكل الشهور اللي كشف مرتباتها لسه ما اتعتمدش.</div>
+          <label style="display:flex;align-items:center;gap:7px;margin-top:9px;font-weight:700;cursor:pointer">
+            <input type="checkbox" id="hr-emp-inpay" checked> ينزل في كشف المرتبات الشهري
+            <span style="font-weight:400;font-size:11px;color:var(--muted)">(شيلها للفريلانسر)</span></label>
+        </div>
       </div>
       
       <!-- 🆕 v247: قسم الصور -->
@@ -12862,7 +12874,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1171';
+const UI_BUILD = 'v1172';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -60034,6 +60046,19 @@ function renderHrEmployeesTable(){
   </table>`;
 }
 
+// 🕐 v1172: الوقت بنظام 12 ساعة — 17:30 → 5:30 م
+function _t12(t){
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '').trim()); if(!m) return String(t || '');
+  let h = +m[1]; const ap = h >= 12 ? 'م' : 'ص'; h = h % 12 || 12;
+  return `${h}:${m[2]} ${ap}`;
+}
+function _hrSchedDef(){
+  apiFetch('/api/config', 'GET').then(r => {
+    const g = k => ((r?.rows || []).find(x => x.key === k) || {}).value;
+    const el = document.getElementById('hr-emp-def-sched');
+    if(el) el.textContent = `${_t12(g('hr_work_in') || '09:00')} → ${_t12(g('hr_work_out') || '17:30')}`;
+  }).catch(() => {});
+}
 async function openNewEmployee(){
   // reset
   document.getElementById('hr-emp-id').value = '';
@@ -60041,6 +60066,8 @@ async function openNewEmployee(){
   ['hr-emp-name-ar','hr-emp-name-en','hr-emp-nid','hr-emp-phone','hr-emp-email','hr-emp-birth','hr-emp-position','hr-emp-address','hr-emp-bank','hr-emp-shopify-email','hr-emp-notes','hr-emp-base','hr-emp-transport','hr-emp-housing','hr-emp-meal','hr-emp-other-alw','hr-emp-insurance','hr-emp-tax']
     .forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
   document.getElementById('hr-emp-hire').value = _todayCairo();
+  document.getElementById('hr-emp-win').value = ''; document.getElementById('hr-emp-wout').value = '';
+  document.getElementById('hr-emp-inpay').checked = true; _hrSchedDef();
   
   // 🆕 v247: reset photos
   setEmpPhoto('photo', '');
@@ -60078,7 +60105,10 @@ async function editEmployee(id){
     document.getElementById('hr-emp-position').value = e.position || '';
     document.getElementById('hr-emp-address').value = e.address || '';
     document.getElementById('hr-emp-bank').value = e.bank_account || '';
-    document.getElementById('hr-emp-shopify-email').value = e.shopify_email || '';
+ document.getElementById('hr-emp-shopify-email').value = e.shopify_email || '';
+    document.getElementById('hr-emp-win').value = e.work_in || '';
+    document.getElementById('hr-emp-wout').value = e.work_out || '';
+    document.getElementById('hr-emp-inpay').checked = e.in_payroll !== false; _hrSchedDef();
     
     // 🆕 v247: تحميل الصور
     setEmpPhoto('photo', e.photo_url || '');
@@ -60129,6 +60159,9 @@ async function saveEmployee(){
     address: document.getElementById('hr-emp-address').value.trim(),
     bank_account: document.getElementById('hr-emp-bank').value.trim(),
     shopify_email: document.getElementById('hr-emp-shopify-email').value.trim().toLowerCase(),
+    work_in: document.getElementById('hr-emp-win').value || null,
+    work_out: document.getElementById('hr-emp-wout').value || null,
+    in_payroll: document.getElementById('hr-emp-inpay').checked,
     // 🆕 v247: الصور
     photo_url: document.getElementById('hr-emp-photo-data').value || '',
     id_card_front: document.getElementById('hr-emp-id-front-data').value || '',
@@ -61329,7 +61362,7 @@ async function printPayslips(onlyId, withDays){
     const abs = parseFloat(it.absence_deduction)||0;
     return `<section class="pg">
       <header>
-        <div class="brand">CAFELAX</div>
+        <div class="brand"><img src="${LOGO_B64}" alt="CAFELAX" style="height:38px;width:auto;display:block"></div>
         <div class="ttl">قسيمة مرتب — ${esc(title)}</div>
       </header>
 
@@ -61767,9 +61800,9 @@ async function attDays(fingerId){
         return `<tr style="border-bottom:1px solid var(--border);${st[2]?'background:'+st[2]:''}">
           <td style="padding:7px"><span style="font-family:Roboto,sans-serif">${escapeHtml(x.d)}</span>
             <span style="color:var(--muted);font-size:11px"> ${AR[(d.getDay()+6)%7]}</span></td>
-          <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif;color:var(--muted);font-size:11px">${escapeHtml(x.req_in||'')} → ${escapeHtml(x.req_out||'')}</td>
-          <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif">${escapeHtml(x.act_in||'—')}</td>
-          <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif">${escapeHtml(x.act_out||'—')}</td>
+          <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif;color:var(--muted);font-size:11px">${escapeHtml(_t12(x.req_in))} → ${escapeHtml(_t12(x.req_out))}</td>
+          <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif">${x.act_in ? escapeHtml(_t12(x.act_in)) : '—'}</td>
+          <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif">${x.act_out ? escapeHtml(_t12(x.act_out)) : '—'}</td>
           <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif;color:${x.late_min?'#b45309':'var(--muted)'}">${x.late_min?_attHM(x.late_min):'—'}</td>
           <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif;color:${x.early_min?'#b45309':'var(--muted)'}">${x.early_min?_attHM(x.early_min):'—'}</td>
           <td style="padding:7px;text-align:center;font-family:Roboto,sans-serif;color:${x.overtime_min?'var(--success)':'var(--muted)'}">${x.overtime_min?_attHM(x.overtime_min):'—'}</td>
@@ -61826,7 +61859,7 @@ function _attDaysPage(o){
   const c = (l, v, k) => `<div class="${k||''}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
   const hm = v => v ? _psHM(v) : '<span class="mu">—</span>';
   return `<section class="dl">
-    <div class="hd"><div class="b">CAFELAX</div><div class="t">كشف الحضور والانصراف — ${e(o.title)}</div></div>
+    <div class="hd"><div class="b"><img src="${LOGO_B64}" alt="CAFELAX" style="height:30px;width:auto;display:block"></div><div class="t">كشف الحضور والانصراف — ${e(o.title)}</div></div>
     <div class="who"><div><span>الموظف</span><b>${e(o.name || '—')}</b></div>
       <div><span>الكود</span><b>${e(o.code || '—')}</b></div><div><span>رقم البصمة</span><b>${e(o.finger || '—')}</b></div></div>
     <div class="sm">
@@ -61841,8 +61874,8 @@ function _attDaysPage(o){
         const st = x.absent ? ['غياب','ab'] : x.no_out ? ['مابصمش انصراف','wn'] : x.no_in ? ['مابصمش حضور','wn'] : ['حضور',''];
         const pm = x.perm_min ? ` · إذن ${_psHM(x.perm_min)}` : '';
         return `<tr class="${st[1]}"><td class="dy">${e(x.d)}<small>${_ATTD_AR[(d.getDay()+6)%7]}</small></td>
-          <td class="mu">${e(x.req_in||'')}–${e(x.req_out||'')}</td>
-          <td>${x.act_in ? e(x.act_in) : '<span class="mu">—</span>'}</td><td>${x.act_out ? e(x.act_out) : '<span class="mu">—</span>'}</td>
+          <td class="mu">${e(_t12(x.req_in))} – ${e(_t12(x.req_out))}</td>
+          <td>${x.act_in ? e(_t12(x.act_in)) : '<span class="mu">—</span>'}</td><td>${x.act_out ? e(_t12(x.act_out)) : '<span class="mu">—</span>'}</td>
           <td class="${x.late_min?'lt':''}">${hm(x.late_min)}</td><td class="${x.early_min?'lt':''}">${hm(x.early_min)}</td>
           <td class="${x.overtime_min?'ot':''}">${hm(x.overtime_min)}</td><td class="st">${st[0]}${pm}</td></tr>`;
       }).join('')}</tbody></table>` : '<div style="text-align:center;color:#6b7280;padding:20px;font-size:12px">مفيش أيام بصمة للفترة دي</div>'}
