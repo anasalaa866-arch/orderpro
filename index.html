@@ -12874,7 +12874,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1173';
+const UI_BUILD = 'v1174';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -61351,7 +61351,8 @@ async function printPayslips(onlyId, withDays){
     const a = att[it.employee_id];
     if(!a) return `<div class="att none">مفيش بيانات بصمة لشهر ${esc(title)} لهذا الموظف</div>`;
     const req = a.req_days || 0;
-    const pct = req ? Math.round((a.full_days / req) * 100) : 0;
+    const work = Math.max(0, req - (a.leave_days || 0));   // 🌴 v1174: الإجازة مش بتنزّل النسبة
+    const pct = work ? Math.min(100, Math.round((a.full_days / work) * 100)) : 0;
     const cell = (lbl, val, cls) =>
       `<div class="c ${cls||''}"><div class="v">${val}</div><div class="l">${lbl}</div></div>`;
     return `<div class="att">
@@ -61361,6 +61362,7 @@ async function printPayslips(onlyId, withDays){
         ${cell('أيام مطلوبة', req)}
         ${cell('حضر', a.full_days, 'ok')}
         ${cell('غياب', a.absent_days, a.absent_days ? 'bad' : '')}
+        ${cell('إجازات' + (a.leave_days ? `<div style="font-size:9.5px">${_lvTxt(a)}</div>` : ''), a.leave_days || 0, a.leave_days ? 'lv' : '')}
         ${cell('بدون بصمة انصراف', a.no_out_days, a.no_out_days ? 'warn' : '')}
         ${cell('أيام تأخير', a.late_days, a.late_days ? 'warn' : '')}
         ${cell('إجمالي التأخير', _psHM(a.late_min), a.late_min ? 'warn' : '')}
@@ -61462,7 +61464,8 @@ async function printPayslips(onlyId, withDays){
   .fill{ height:100%; background:#16a34a; }
   .pctx{ position:absolute; inset:0; display:flex; align-items:center;
          justify-content:center; font-size:11.5px; font-weight:800; color:#15171c; }
-  .grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
+  .grid{ display:grid; grid-template-columns:repeat(5,1fr); gap:7px; }
+  .c.lv .v{ color:#0e7490; }
   .c{ background:#f7f8fa; border-radius:8px; padding:7px 4px; text-align:center; }
   .c .v{ font-size:16px; font-weight:800; font-family:Arial,sans-serif; }
   .c .l{ font-size:10.5px; color:#6b7280; margin-top:1px; }
@@ -61744,7 +61747,7 @@ function attRender(){
           <b style="font-family:Roboto,sans-serif">${_attN(r.full_days)}</b>
           <div style="font-size:10px;color:${pct>=90?'var(--success)':pct>=70?'#b45309':'#991b1b'}">${_attN(pct)}٪</div>
         </td>
-        <td style="padding:8px;text-align:center;font-family:Roboto,sans-serif;font-weight:${r.absent_days?'800':'400'};color:${r.absent_days?'#991b1b':'var(--muted)'}">${r.absent_days?_attN(r.absent_days):'—'}</td>
+        <td style="padding:8px;text-align:center;font-family:Roboto,sans-serif;font-weight:${r.absent_days?'800':'400'};color:${r.absent_days?'#991b1b':'var(--muted)'}">${r.absent_days?_attN(r.absent_days):'—'}${r.leave_days?`<div style="font-size:10px;color:#0e7490;font-weight:600">🌴 ${_attN(r.leave_days)} إجازة</div>`:''}</td>
         <td style="padding:8px;text-align:center;font-family:Roboto,sans-serif;color:${r.no_out_days?'#b45309':'var(--muted)'};font-weight:${r.no_out_days?'700':'400'}">${
           r.no_out_days?_attN(r.no_out_days):'—'}${r.no_in_days?`<div style="font-size:10px">+${_attN(r.no_in_days)} بدون دخول</div>`:''}</td>
         <td style="padding:8px;text-align:center">${r.late_min
@@ -61806,7 +61809,8 @@ async function attDays(fingerId){
       ${rows.map(x => {
         const d = new Date(x.d + 'T00:00:00');
         const _pm = x.perm_min ? ` · ⏱️ إذن ${_attHM(x.perm_min)}` : '';
-        const st = x.absent ? ['🔴 غياب','#991b1b','#fef2f2']
+        const st = x.leave_type ? ['🌴 إجازة ' + (_LV_AR[x.leave_type] || ''),'#0e7490','#ecfeff']
+                 : x.absent ? ['🔴 غياب','#991b1b','#fef2f2']
                  : x.no_out ? ['⚠️ مابصمش انصراف','#b45309','#fff7ed']
                  : x.no_in  ? ['⚠️ مابصمش حضور','#b45309','#fff7ed']
                  : ['✅ حضور','#166534',''];
@@ -61831,6 +61835,8 @@ async function attDays(fingerId){
 // 🖨️ v1171: كشف أيام البصمة — صفحة A4 واحدة لكل موظف
 //   لوحده من الشاشة، أو للكل، أو مع قسيمة المرتب.
 // ══════════════════════════════════════════════════════════════
+const _LV_AR = { annual:'سنوية', sick:'مرضية', casual:'عارضة', unpaid:'بدون مرتب' };
+const _lvTxt = a => ['annual','sick','casual','unpaid'].filter(k => +a['leave_' + k]).map(k => `${a['leave_' + k]} ${_LV_AR[k]}`).join(' · ');
 const _ATTD_AR = ['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
 const _ATTD_CSS = `
   .dl{ page-break-after:always; }
@@ -61841,7 +61847,8 @@ const _ATTD_CSS = `
   .dl .who{ display:flex; gap:8px; margin-bottom:7px; }
   .dl .who>div{ flex:1; background:#f5f6f8; border-radius:6px; padding:4px 9px; }
   .dl .who span{ display:block; font-size:9px; color:#6b7280; } .dl .who b{ font-size:12px; }
-  .dl .sm{ display:grid; grid-template-columns:repeat(8,1fr); gap:5px; margin-bottom:7px; }
+  .dl .sm{ display:grid; grid-template-columns:repeat(9,1fr); gap:5px; margin-bottom:7px; }
+  .dl .sm .lv .v{ color:#0e7490; } .dl tr.lvr td{ background:#ecfeff; }
   .dl .sm>div{ background:#f7f8fa; border-radius:6px; padding:3px 2px; text-align:center; }
   .dl .sm .v{ font-size:13px; font-weight:800; font-family:Arial,sans-serif; } .dl .sm .l{ font-size:8.5px; color:#6b7280; }
   .dl .sm .bad .v{ color:#b91c1c; } .dl .sm .warn .v{ color:#b45309; } .dl .sm .ok .v{ color:#15803d; }
@@ -61862,9 +61869,9 @@ function _attPeriodLbl(p){
 function _attDaysPage(o){
   const e = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const rows = o.rows || [];
-  const S = { req:rows.length, full:0, abs:0, noout:0, late:0, lateM:0, earlyM:0, ot:0, work:0 };
+  const S = { req:rows.length, full:0, abs:0, lv:0, noout:0, late:0, lateM:0, earlyM:0, ot:0, work:0 };
   for(const x of rows){
-    if(x.absent) S.abs++; else if(x.act_in && x.act_out) S.full++;
+    if(x.leave_type) S.lv++; else if(x.absent) S.abs++; else if(x.act_in && x.act_out) S.full++;
     if(x.no_out) S.noout++;
     if(x.late_min > 0){ S.late++; S.lateM += +x.late_min; }
     S.earlyM += +x.early_min || 0; S.ot += +x.overtime_min || 0; S.work += +x.work_min || 0;
@@ -61876,7 +61883,7 @@ function _attDaysPage(o){
     <div class="who"><div><span>الموظف</span><b>${e(o.name || '—')}</b></div>
       <div><span>الكود</span><b>${e(o.code || '—')}</b></div><div><span>رقم البصمة</span><b>${e(o.finger || '—')}</b></div></div>
     <div class="sm">
-      ${c('أيام مطلوبة', S.req)}${c('حضر', S.full, 'ok')}${c('غياب', S.abs, S.abs?'bad':'')}
+      ${c('أيام مطلوبة', S.req)}${c('حضر', S.full, 'ok')}${c('غياب', S.abs, S.abs?'bad':'')}${c('إجازات', S.lv, S.lv?'lv':'')}
       ${c('بدون انصراف', S.noout, S.noout?'warn':'')}${c('أيام تأخير', S.late, S.late?'warn':'')}
       ${c('إجمالي التأخير', _psHM(S.lateM), S.lateM?'warn':'')}${c('إضافي', _psHM(S.ot), S.ot?'ok':'')}${c('ساعات فعلية', _psHM(S.work))}
     </div>
@@ -61884,7 +61891,7 @@ function _attDaysPage(o){
       <th>تأخير</th><th>بدري</th><th>إضافي</th><th>الحالة</th></tr></thead><tbody>
       ${rows.map(x => {
         const d = new Date(x.d + 'T00:00:00');
-        const st = x.absent ? ['غياب','ab'] : x.no_out ? ['مابصمش انصراف','wn'] : x.no_in ? ['مابصمش حضور','wn'] : ['حضور',''];
+        const st = x.leave_type ? ['إجازة ' + (_LV_AR[x.leave_type] || ''),'lvr'] : x.absent ? ['غياب','ab'] : x.no_out ? ['مابصمش انصراف','wn'] : x.no_in ? ['مابصمش حضور','wn'] : ['حضور',''];
         const pm = x.perm_min ? ` · إذن ${_psHM(x.perm_min)}` : '';
         return `<tr class="${st[1]}"><td class="dy">${e(x.d)}<small>${_ATTD_AR[(d.getDay()+6)%7]}</small></td>
           <td class="mu">${e(_t12(x.req_in))} – ${e(_t12(x.req_out))}</td>
