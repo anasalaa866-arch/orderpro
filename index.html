@@ -10956,6 +10956,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <button class="chip" id="att-f-unmap" onclick="attFilter('unmapped',this)">🔗 مش مربوط</button>
       <span style="margin-inline-start:auto;display:flex;gap:6px">
         <button class="btn btn-ghost btn-sm" onclick="attExport()">📊 Excel</button>
+        <button class="btn btn-ghost btn-sm" onclick="attPrintDays()" title="كشف الأيام لكل موظف — صفحة A4 لكل واحد">🖨️ طباعة الكل</button>
         <button class="btn btn-ghost btn-sm" style="color:#dc2626" onclick="attDelPeriod()">🗑️ امسح الشهر</button>
       </span>
     </div>
@@ -10968,7 +10969,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
 <!-- تفاصيل أيام الموظف -->
 <div class="overlay" id="m-att-days" style="z-index:10011">
   <div class="modal" style="max-width:980px">
-    <div class="mhd"><h3 style="margin:0" id="att-days-ttl">📋 أيام الموظف</h3>
+    <div class="mhd"><h3 style="margin:0;flex:1" id="att-days-ttl">📋 أيام الموظف</h3>
+      <button class="btn btn-ghost btn-sm" onclick="attPrintDays(_attDaysFid)" style="margin-left:8px">🖨️ طباعة</button>
       <button class="xbtn" onclick="closeM('m-att-days')">✕</button></div>
     <div class="mbd" id="att-days-body" style="max-height:70vh;overflow:auto"></div>
   </div>
@@ -12860,7 +12862,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1170';
+const UI_BUILD = 'v1171';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -61258,8 +61260,9 @@ const _PS_MON = ['يناير','فبراير','مارس','أبريل','مايو',
 const _psHM = v => { const n = Math.max(0, Math.round(Number(v)||0));
   return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`; };
 
-async function printPayslips(onlyId){
+async function printPayslips(onlyId, withDays){
   if(!_lastPayroll){ toast('افتح الكشف الأول'); return; }
+  if(withDays === undefined) withDays = localStorage.getItem('ps_with_days') === '1';
   // 🖨️ v721: لو لسه واقف في خانة اتعدّلت، نخرج منها عشان الحفظ يبدأ،
   //   وبعدين نستنى أي حفظ جاري — عشان القسيمة تطلع بالأرقام الجديدة.
   //   النافذة بتتفتح قبل الـ await عشان المتصفح مايحسبهاش popup.
@@ -61288,6 +61291,15 @@ async function printPayslips(onlyId){
 
   const line = (lbl, val, cls) =>
     `<div class="ln ${cls||''}"><span>${lbl}</span><b>${val}</b></div>`;
+
+  // 🖨️ v1171: كشف الأيام بعد كل قسيمة (صفحة A4 لوحدها) — لو الاختيار متعلّم
+  let daysMap = {};
+  if(withDays && _lastPayroll.attPeriod){
+    const fids = list.map(it => att[it.employee_id]?.finger_id).filter(Boolean);
+    try{ w.document.body.textContent = '⏳ بيحمّل أيام البصمة…'; }catch(e){}
+    const got = await _attFetchDays(_lastPayroll.attPeriod, fids);
+    fids.forEach((f, k) => { daysMap[f] = got[k]; });
+  }
 
   const attBlock = it => {
     const a = att[it.employee_id];
@@ -61357,7 +61369,11 @@ async function printPayslips(onlyId){
         <div><div class="l"></div>المحاسب</div>
       </div>
       <div class="ft">${esc(run.title || '')} · طُبعت ${esc(printedAt)}</div>
-    </section>`;
+    </section>${(() => {
+      const f = att[it.employee_id]?.finger_id;
+      return withDays && f && daysMap[f] ? _attDaysPage({ name: it.employee_name, code: it.employee_code, finger: f,
+        title: _attPeriodLbl(_lastPayroll.attPeriod), rows: daysMap[f] }) : '';
+    })()}`;
   }).join('');
 
   const html = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8">
@@ -61411,6 +61427,8 @@ async function printPayslips(onlyId){
   .sigs .l{ width:155px; border-bottom:1px solid #15171c; height:30px; margin-bottom:4px; }
   .ft{ margin-top:14px; font-size:9.5px; color:#9ca3af; text-align:center; }
   @media print { .pg{ padding:0; } }
+  ${withDays ? _ATTD_CSS : ''}
+  .pg:has(+ .dl){ page-break-after:always; }
 </style></head><body>${pages}</body></html>`;
 
   w.document.open(); w.document.write(html); w.document.close();
@@ -61715,7 +61733,9 @@ async function attMap(fingerId, employeeId){
   }catch(e){ toast('❌ ' + e.message); }
 }
 
+let _attDaysFid = null;
 async function attDays(fingerId){
+  _attDaysFid = fingerId;
   const row = _attRows.find(x => x.finger_id === fingerId);
   $('att-days-ttl').textContent = '📋 ' + (row?.emp_name || row?.name_raw || fingerId);
   $('att-days-body').innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted)">⏳ بيحمّل...</div>';
@@ -61759,6 +61779,119 @@ async function attDays(fingerId){
   }catch(e){
     $('att-days-body').innerHTML = `<div style="padding:18px;text-align:center;color:#dc2626">❌ ${escapeHtml(e.message)}</div>`;
   }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 🖨️ v1171: كشف أيام البصمة — صفحة A4 واحدة لكل موظف
+//   لوحده من الشاشة، أو للكل، أو مع قسيمة المرتب.
+// ══════════════════════════════════════════════════════════════
+const _ATTD_AR = ['الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت','الأحد'];
+const _ATTD_CSS = `
+  .dl{ page-break-after:always; }
+  .dl:last-child{ page-break-after:auto; }
+  .dl .hd{ display:flex; justify-content:space-between; align-items:baseline; border-bottom:2px solid #15171c; padding-bottom:5px; margin-bottom:7px; }
+  .dl .hd .b{ font-size:19px; font-weight:900; letter-spacing:1px; }
+  .dl .hd .t{ font-size:13px; font-weight:700; }
+  .dl .who{ display:flex; gap:8px; margin-bottom:7px; }
+  .dl .who>div{ flex:1; background:#f5f6f8; border-radius:6px; padding:4px 9px; }
+  .dl .who span{ display:block; font-size:9px; color:#6b7280; } .dl .who b{ font-size:12px; }
+  .dl .sm{ display:grid; grid-template-columns:repeat(8,1fr); gap:5px; margin-bottom:7px; }
+  .dl .sm>div{ background:#f7f8fa; border-radius:6px; padding:3px 2px; text-align:center; }
+  .dl .sm .v{ font-size:13px; font-weight:800; font-family:Arial,sans-serif; } .dl .sm .l{ font-size:8.5px; color:#6b7280; }
+  .dl .sm .bad .v{ color:#b91c1c; } .dl .sm .warn .v{ color:#b45309; } .dl .sm .ok .v{ color:#15803d; }
+  .dl table{ width:100%; border-collapse:collapse; font-size:10px; }
+  .dl th{ background:#15171c; color:#fff; font-weight:700; padding:3px 4px; font-size:9.5px; }
+  .dl td{ padding:2.2px 4px; border-bottom:1px solid #eceef1; text-align:center; font-family:Arial,sans-serif; white-space:nowrap; }
+  .dl td.dy{ text-align:right; } .dl td.dy small{ color:#6b7280; font-family:Cairo,Arial; margin-right:4px; }
+  .dl tr.ab td{ background:#fdf0f0; } .dl tr.wn td{ background:#fff6ea; }
+  .dl td.st{ font-family:Cairo,Arial; font-weight:700; font-size:9.5px; }
+  .dl .mu{ color:#9ca3af; } .dl .lt{ color:#b45309; font-weight:700; } .dl .ot{ color:#15803d; font-weight:700; }
+  .dl .sg{ display:flex; gap:50px; margin-top:12px; font-size:10px; color:#6b7280; }
+  .dl .sg .l{ width:140px; border-bottom:1px solid #15171c; height:20px; margin-bottom:3px; }
+`;
+function _attPeriodLbl(p){
+  const m = /^(\d{4})-(\d{2})$/.exec(String(p || ''));
+  return m ? `${_PS_MON[parseInt(m[2],10)-1]} ${m[1]}` : String(p || '');
+}
+function _attDaysPage(o){
+  const e = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const rows = o.rows || [];
+  const S = { req:rows.length, full:0, abs:0, noout:0, late:0, lateM:0, earlyM:0, ot:0, work:0 };
+  for(const x of rows){
+    if(x.absent) S.abs++; else if(x.act_in && x.act_out) S.full++;
+    if(x.no_out) S.noout++;
+    if(x.late_min > 0){ S.late++; S.lateM += +x.late_min; }
+    S.earlyM += +x.early_min || 0; S.ot += +x.overtime_min || 0; S.work += +x.work_min || 0;
+  }
+  const c = (l, v, k) => `<div class="${k||''}"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const hm = v => v ? _psHM(v) : '<span class="mu">—</span>';
+  return `<section class="dl">
+    <div class="hd"><div class="b">CAFELAX</div><div class="t">كشف الحضور والانصراف — ${e(o.title)}</div></div>
+    <div class="who"><div><span>الموظف</span><b>${e(o.name || '—')}</b></div>
+      <div><span>الكود</span><b>${e(o.code || '—')}</b></div><div><span>رقم البصمة</span><b>${e(o.finger || '—')}</b></div></div>
+    <div class="sm">
+      ${c('أيام مطلوبة', S.req)}${c('حضر', S.full, 'ok')}${c('غياب', S.abs, S.abs?'bad':'')}
+      ${c('بدون انصراف', S.noout, S.noout?'warn':'')}${c('أيام تأخير', S.late, S.late?'warn':'')}
+      ${c('إجمالي التأخير', _psHM(S.lateM), S.lateM?'warn':'')}${c('إضافي', _psHM(S.ot), S.ot?'ok':'')}${c('ساعات فعلية', _psHM(S.work))}
+    </div>
+    ${rows.length ? `<table><thead><tr><th style="text-align:right">اليوم</th><th>المطلوب</th><th>دخول</th><th>خروج</th>
+      <th>تأخير</th><th>بدري</th><th>إضافي</th><th>الحالة</th></tr></thead><tbody>
+      ${rows.map(x => {
+        const d = new Date(x.d + 'T00:00:00');
+        const st = x.absent ? ['غياب','ab'] : x.no_out ? ['مابصمش انصراف','wn'] : x.no_in ? ['مابصمش حضور','wn'] : ['حضور',''];
+        const pm = x.perm_min ? ` · إذن ${_psHM(x.perm_min)}` : '';
+        return `<tr class="${st[1]}"><td class="dy">${e(x.d)}<small>${_ATTD_AR[(d.getDay()+6)%7]}</small></td>
+          <td class="mu">${e(x.req_in||'')}–${e(x.req_out||'')}</td>
+          <td>${x.act_in ? e(x.act_in) : '<span class="mu">—</span>'}</td><td>${x.act_out ? e(x.act_out) : '<span class="mu">—</span>'}</td>
+          <td class="${x.late_min?'lt':''}">${hm(x.late_min)}</td><td class="${x.early_min?'lt':''}">${hm(x.early_min)}</td>
+          <td class="${x.overtime_min?'ot':''}">${hm(x.overtime_min)}</td><td class="st">${st[0]}${pm}</td></tr>`;
+      }).join('')}</tbody></table>` : '<div style="text-align:center;color:#6b7280;padding:20px;font-size:12px">مفيش أيام بصمة للفترة دي</div>'}
+    <div class="sg"><div><div class="l"></div>توقيع الموظف</div><div><div class="l"></div>المسؤول</div></div>
+  </section>`;
+}
+async function _attFetchDays(period, list, onProg){
+  const out = new Array(list.length); let i = 0, done = 0;
+  async function worker(){
+    while(i < list.length){
+      const k = i++;
+      try{ const r = await apiFetch(`/api/hr/attendance/days?period=${encodeURIComponent(period)}&fingerId=${encodeURIComponent(list[k])}`, 'GET'); out[k] = r?.rows || []; }
+      catch(e){ out[k] = []; }
+      done++; onProg && onProg(done, list.length);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+  return out;
+}
+function _attPrintWin(title){
+  const w = window.open('', '_blank');
+  if(!w){ toast('❌ المتصفح منع النافذة — اسمح بالـ popups'); return null; }
+  w.document.open();
+  w.document.write(`<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>${title}</title></head>`
+    + '<body style="font-family:system-ui;text-align:center;padding:60px;color:#6b7280"><div id="pg">⏳ بيحضّر…</div></body></html>');
+  return w;
+}
+function _attPrintWrite(w, title, body){
+  w.document.open();
+  w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${title}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<style>@page{ size:A4 portrait; margin:10mm; } *{ box-sizing:border-box; font-family:'Cairo',Arial,sans-serif; }
+body{ margin:0; color:#15171c; } ${_ATTD_CSS}</style></head><body>${body}</body></html>`);
+  w.document.close();
+  setTimeout(() => { w.focus(); w.print(); }, 700);
+}
+async function attPrintDays(fingerId){
+  const period = $('att-period')?.value || '';
+  if(!period) return toast('❌ اختار الفترة');
+  const list = fingerId ? _attRows.filter(r => r.finger_id === fingerId) : _attRows.filter(r => !r.never_punched || r.employee_id);
+  if(!list.length) return toast('❌ مفيش موظفين');
+  const title = `كشف الحضور — ${_attPeriodLbl(period)}`;
+  const w = _attPrintWin(title); if(!w) return;
+  const days = await _attFetchDays(period, list.map(r => r.finger_id), (d, n) => {
+    try{ w.document.getElementById('pg').textContent = `⏳ بيحمّل ${d} من ${n}…`; }catch(e){}
+  });
+  const body = list.map((r, k) => _attDaysPage({ name: r.emp_name || r.name_raw, code: r.emp_code, finger: r.finger_id,
+    title: _attPeriodLbl(period), rows: days[k] })).join('');
+  _attPrintWrite(w, title, body);
 }
 
 function attExport(){
@@ -64307,6 +64440,7 @@ async function viewPayroll(id){
         <button class="btn btn-success" onclick="approvePayroll(${run.id})">✅ اعتماد ودفع (خصم من الخزنة)</button>
         <button class="btn btn-ghost" onclick="printPayroll()">🖨️ طباعة الكشف</button>
         <button class="btn btn-ghost" onclick="printPayslips()">🧾 قسايم المرتبات</button>
+        <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer"><input type="checkbox" ${localStorage.getItem('ps_with_days')==='1'?'checked':''} onchange="localStorage.setItem('ps_with_days',this.checked?'1':'0')"> مع كشف أيام البصمة</label>
         <button class="btn btn-ghost" onclick="prRecalc(${run.id})" title="يعيد حساب الإجمالي والخصومات والصافي من البنود">🔄 إعادة حساب</button>
       </div>
       <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px">
@@ -64315,7 +64449,8 @@ async function viewPayroll(id){
       </div>
       ${prBar(items)}` : `<div style="margin-bottom:14px;display:flex;gap:8px">
         <button class="btn btn-ghost" onclick="printPayroll()">🖨️ طباعة الكشف</button>
-        <button class="btn btn-ghost" onclick="printPayslips()">🧾 قسايم المرتبات</button></div>`}
+        <button class="btn btn-ghost" onclick="printPayslips()">🧾 قسايم المرتبات</button>
+        <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer"><input type="checkbox" ${localStorage.getItem('ps_with_days')==='1'?'checked':''} onchange="localStorage.setItem('ps_with_days',this.checked?'1':'0')"> مع كشف أيام البصمة</label></div>`}
       
       <div style="overflow-x:auto">
       <table style="width:100%;border-collapse:collapse;font-size:12px;min-width:980px">
