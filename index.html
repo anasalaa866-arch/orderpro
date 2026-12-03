@@ -12819,7 +12819,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1167';
+const UI_BUILD = 'v1168';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -32047,221 +32047,433 @@ window.addEventListener('message', e => {
   }
 });
 setTimeout(teamPoll, 5000); setInterval(teamPoll, 20000);
-// 🏷️ Code128-B → SVG (من غير مكتبات)
-const _C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
-function code128Svg(text, h, mod){
-  h = h || 60; mod = mod || 2;
-  const codes = [104]; for(const ch of String(text)){ const v = ch.charCodeAt(0) - 32; codes.push(v >= 0 && v < 95 ? v : 0); }
-  let sum = 104; for(let i = 1; i < codes.length; i++) sum += codes[i] * i; codes.push(sum % 103); codes.push(106);
-  let x = 10 * mod, bars = '';
-  for(const c of codes){ const p = _C128[c]; for(let i = 0; i < p.length; i++){ const w = Number(p[i]) * mod; if(i % 2 === 0) bars += `<rect x="${x}" y="0" width="${w}" height="${h}"/>`; x += w; } }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x + 10 * mod} ${h}" width="${x + 10 * mod}" height="${h}" preserveAspectRatio="none"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${bars}</g></svg>`;
-}
-
-// ═══ 🔧 v1121: صيانة المكن ═══
-let _mt = { cfg:null, list:[], cur:null };
-async function mtCfg(){ if(!_mt.cfg){ const r = await apiFetch('/api/mt/config'); if(!r || r.error) throw new Error(r?.error || 'مانفعش'); _mt.cfg = r; } return _mt.cfg; }
-const _mtMoney = v => v == null ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits:2 }) + ' ج';
-const _mtDate = t => t ? new Date(t).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }) : '';
-const _mtHolder = h => !h ? '' : h === 'obour' ? 'العبور' : h === 'branch' ? 'الفرع' : h === 'center' ? 'الصيانة' : h === 'customer' ? 'العميل' : /^c:/.test(h) ? 'مع مندوب' : h;
-function _mtChip(t){ const s = _mt.cfg?.statuses?.[t.status] || { l:t.status, c:'#64748b' };
-  return `<span style="background:${s.c}1f;color:${s.c};border:1px solid ${s.c}55;border-radius:99px;padding:2px 9px;font-size:11.5px;font-weight:800;white-space:nowrap">${escapeHtml(s.l)}</span>`; }
-async function loadMaintenancePage(){
-  const box = document.getElementById('mt-list'); if(!box) return;
-  try{ await mtCfg(); }catch(e){ box.innerHTML = `<div style="padding:30px;text-align:center;color:var(--danger)">❌ ${escapeHtml(e.message)}</div>`; return; }
-  const q = document.getElementById('mt-q').value.trim(), st = document.getElementById('mt-st').value;
-  box.innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">⏳</div>';
-  try{
-    const r = await apiFetch('/api/mt/tickets?status=' + encodeURIComponent(st) + '&q=' + encodeURIComponent(q));
-    _mt.list = r.tickets || [];
-    const stats = {}; for(const t of _mt.list) stats[t.status] = (stats[t.status] || 0) + 1;
-    document.getElementById('mt-stats').innerHTML = Object.entries(_mt.cfg.statuses).filter(([k]) => stats[k]).map(([k, s]) =>
-      `<span onclick="document.getElementById('mt-st').value='${k}';loadMaintenancePage()" style="cursor:pointer;background:${s.c}1f;color:${s.c};border-radius:99px;padding:3px 10px;font-size:12px;font-weight:800">${s.l} <b style="font-family:Roboto">${stats[k]}</b></span>`).join(' ');
-    if(!_mt.list.length){ box.innerHTML = '<div style="padding:40px;text-align:center;color:var(--muted)"><div style="font-size:40px;opacity:.4">🔧</div>مفيش مكن</div>'; return; }
-    box.innerHTML = `<table class="tbl" style="width:100%"><thead><tr><th>التذكرة</th><th>العميل</th><th>المكنة</th><th>الحالة</th><th>المكنة فين</th><th>سعر العميل</th><th>المدفوع</th><th>الباقي</th>${_mt.cfg.me.cost ? '<th>التكلفة</th><th>المكسب</th>' : ''}</tr></thead><tbody>
-      ${_mt.list.map(t => `<tr style="cursor:pointer${t.stale ? ';background:#fff7ed' : ''}" onclick="mtOpen(${t.id})">
-        <td style="font-family:Roboto;font-weight:800">${escapeHtml(t.no)}${t.stale ? ' <span title="واقفة في نفس الحالة من زمان">⏰</span>' : ''}<div style="font-size:10.5px;color:var(--muted);font-weight:400">${_mtDate(t.created_at).slice(0, 10)} · ${escapeHtml(t.place_l)}</div></td>
-        <td>${escapeHtml(t.cust_name)}<div style="font-size:11px;color:var(--muted);font-family:Roboto">${escapeHtml(t.phone)}</div></td>
-        <td>${escapeHtml(t.model)}<div style="font-size:11px;color:var(--muted);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(t.problem)}</div></td>
-        <td>${_mtChip(t)}</td><td style="font-size:12px">${escapeHtml(_mtHolder(t.holder))}${t.center && t.holder === 'center' ? ' · ' + escapeHtml(t.center) : ''}</td>
-        <td style="font-family:Roboto">${_mtMoney(t.price)}</td><td style="font-family:Roboto">${_mtMoney(t.paid)}</td>
-        <td style="font-family:Roboto;font-weight:800;color:${t.due ? '#dc2626' : '#16a34a'}">${t.refund ? '<span style="color:#7c3aed">يرجعله ' + _mtMoney(t.refund) + '</span>' : _mtMoney(t.due)}</td>
-        ${_mt.cfg.me.cost ? `<td style="font-family:Roboto">${_mtMoney(t.cost)}</td><td style="font-family:Roboto;color:${(t.profit || 0) >= 0 ? '#16a34a' : '#dc2626'}">${_mtMoney(t.profit)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
-    if(q && _mt.list.length === 1 && /^[a-z]-?\d+$/i.test(q)) mtOpen(_mt.list[0].id);
-  }catch(e){ box.innerHTML = `<div style="padding:30px;text-align:center;color:var(--danger)">❌ ${escapeHtml(e.message)}</div>`; }
-}
-function _mtModal(id, html, w){
-  document.getElementById(id)?.remove();
-  const ov = document.createElement('div'); ov.id = id;
-  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10010;display:flex;align-items:center;justify-content:center;padding:14px';
-  ov.onclick = e => { if(e.target === ov) ov.remove(); };
-  ov.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;width:min(${w || 640}px,100%);max-height:92vh;overflow:auto;padding:18px">${html}</div>`;
-  document.body.appendChild(ov); return ov;
-}
-const _mtB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
-function _mtShrink(f){ return new Promise((ok, no) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1400 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
-  c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => b ? ok(b) : no(new Error('صورة')), 'image/jpeg', .8); }; img.onerror = no; img.src = URL.createObjectURL(f); }); }
-async function mtNew(){
-  const c = await mtCfg();
-  _mtModal('mt-new', `<h3 style="margin:0 0 10px">🔧 استلام مكنة صيانة</h3>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-      <input id="mn-name" class="form-input" placeholder="اسم العميل *"><input id="mn-phone" class="form-input" placeholder="التليفون *" inputmode="tel" style="direction:ltr;text-align:right">
-      <input id="mn-model" class="form-input" placeholder="نوع/موديل المكنة *"><input id="mn-serial" class="form-input" placeholder="السيريال (اختياري)" style="direction:ltr;text-align:right">
-    </div>
-    <textarea id="mn-problem" class="form-input" rows="2" style="width:100%;margin-top:8px" placeholder="المشكلة *"></textarea>
-    <textarea id="mn-cond" class="form-input" rows="2" style="width:100%;margin-top:8px" placeholder="حالة المكنة من برّه وقت الاستلام (خدوش/كسر…)"></textarea>
-    <div style="font-weight:800;font-size:13px;margin:10px 0 4px">جاي معاها</div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${c.accessories.map(a => `<label style="display:flex;gap:5px;align-items:center;font-size:13px"><input type="checkbox" class="mn-acc" value="${escapeHtml(a)}"> ${escapeHtml(a)}</label>`).join('')}</div>
-    <input id="mn-other" class="form-input" style="width:100%;margin-top:6px" placeholder="حاجات تانية جاية معاها">
-    <div style="font-weight:800;font-size:13px;margin:10px 0 4px">📷 صور المكنة ${c.photos_required ? '(إجباري)' : ''}</div>
-    <input id="mn-photos" type="file" accept="image/*" capture="environment" multiple>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-      <input id="mn-dep" class="form-input" type="number" min="0" placeholder="العربون (ج) — فاضي = مفيش">
-      <select id="mn-depm" class="form-input">${Object.entries(c.methods).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
-    </div>
-    <div id="mn-err" style="display:none;margin-top:8px;background:#fee2e2;color:#991b1b;border-radius:8px;padding:7px 10px;font-size:12.5px"></div>
-    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-primary" style="flex:1" id="mn-go" onclick="mtCreate()">💾 سجّل الاستلام</button><button class="btn" onclick="document.getElementById('mt-new').remove()">إلغاء</button></div>`, 620);
-}
-async function mtCreate(){
-  const v = id => document.getElementById(id).value.trim(), err = m => { const e = document.getElementById('mn-err'); e.textContent = '❌ ' + m; e.style.display = ''; };
-  const files = [...document.getElementById('mn-photos').files];
-  if(_mt.cfg.photos_required && !files.length) return err('صوّر المكنة الأول');
-  const go = document.getElementById('mn-go'); go.disabled = true; go.textContent = '⏳';
-  try{
-    const photos = []; for(const f of files.slice(0, 6)){ const b = f.size > 500000 ? await _mtShrink(f) : f; photos.push({ mime:'image/jpeg', data:await _mtB64(b) }); }
-    const dep = Number(v('mn-dep')) || 0;
-    const r = await apiFetch('/api/mt/tickets', 'POST', { cust_name:v('mn-name'), phone:v('mn-phone'), model:v('mn-model'), serial:v('mn-serial'), problem:v('mn-problem'),
-      condition:v('mn-cond'), acc:[...document.querySelectorAll('.mn-acc:checked')].map(x => x.value), other_acc:v('mn-other'), photos,
-      deposit:dep ? { amount:dep, method:v('mn-depm') } : null });
-    if(!r || r.error) throw new Error(r?.error || 'مانفعش');
-    document.getElementById('mt-new').remove(); toast('✅ اتسجّلت ' + r.ticket.no); loadMaintenancePage(); mtOpen(r.ticket.id, true);
-  }catch(e){ err(e.message); go.disabled = false; go.textContent = '💾 سجّل الاستلام'; }
-}
-const _MT_NEXT = { received:['at_obour', 'at_center'], at_obour:['at_center'], at_center:['quoted'], quoted:['approved', 'rejected'], approved:['done'], rejected:['ready'], done:['ready'], ready:['delivered'], delivered:[] };
-async function mtOpen(id, printNow){
-  const c = await mtCfg();
-  const r = await apiFetch('/api/mt/tickets/' + id); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش'));
-  const t = r.ticket; _mt.cur = r;
-  const nx = (_MT_NEXT[t.status] || []).map(k => `<button class="btn btn-sm" style="background:${c.statuses[k].c};border-color:${c.statuses[k].c};color:#fff;font-weight:800" onclick="mtStatus(${t.id},'${k}')">→ ${c.statuses[k].l}</button>`).join(' ');
-  const all = Object.entries(c.statuses).map(([k, s]) => `<option value="${k}" ${k === t.status ? 'selected' : ''}>${s.l}</option>`).join('');
-  _mtModal('mt-tk', `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h3 style="margin:0;font-family:Roboto">${escapeHtml(t.no)}</h3>${_mtChip(t)}${t.stale ? '<span style="color:#ea580c;font-size:12px;font-weight:800">⏰ واقفة من ' + _mtDate(t.status_at).slice(0, 10) + '</span>' : ''}
-      <span style="margin-inline-start:auto;display:flex;gap:6px"><button class="btn btn-sm" onclick="mtLabel(${t.id})">🏷️ ملصق</button><button class="btn btn-sm" onclick="mtReceipt(${t.id})">🧾 إيصال</button><button class="btn btn-sm" onclick="document.getElementById('mt-tk').remove()">✕</button></span></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${nx}<select class="form-input" style="width:auto;padding:3px 8px;font-size:12px" onchange="mtStatus(${t.id},this.value)" title="غيّر لأي حالة">${all}</select></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-      <label class="mt-l">اسم العميل<input id="mt-name" class="form-input" value="${escapeHtml(t.cust_name)}"></label>
-      <label class="mt-l">التليفون<input id="mt-phone" class="form-input" value="${escapeHtml(t.phone)}" style="direction:ltr;text-align:right"></label>
-      <label class="mt-l">المكنة<input id="mt-model" class="form-input" value="${escapeHtml(t.model)}"></label>
-      <label class="mt-l">السيريال<input id="mt-serial" class="form-input" value="${escapeHtml(t.serial || '')}" style="direction:ltr;text-align:right"></label>
-    </div>
-    <label class="mt-l">المشكلة<textarea id="mt-problem" class="form-input" rows="2" style="width:100%">${escapeHtml(t.problem)}</textarea></label>
-    <label class="mt-l">الحالة الخارجية وقت الاستلام<textarea id="mt-cond" class="form-input" rows="1" style="width:100%">${escapeHtml(t.condition || '')}</textarea></label>
-    <div style="font-weight:800;font-size:12.5px;margin:6px 0 3px">جاي معاها</div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${[...new Set([...c.accessories, ...t.acc])].map(a => `<label style="display:flex;gap:5px;align-items:center;font-size:13px"><input type="checkbox" class="mt-acc" value="${escapeHtml(a)}" ${t.acc.includes(a) ? 'checked' : ''}> ${escapeHtml(a)}</label>`).join('')}</div>
-    <input id="mt-other" class="form-input" style="width:100%;margin-top:6px" placeholder="حاجات تانية" value="${escapeHtml(t.other_acc || '')}">
-    <div style="display:grid;grid-template-columns:repeat(${c.me.cost ? 4 : 2},1fr);gap:8px;margin-top:10px;background:#f8fafc;border-radius:10px;padding:10px">
-      ${c.me.cost ? `<label class="mt-l">مركز الصيانة<input id="mt-center" class="form-input" list="mt-centers" value="${escapeHtml(t.center || '')}"><datalist id="mt-centers">${c.centers.map(x => `<option value="${escapeHtml(x)}">`).join('')}</datalist></label>
-      <label class="mt-l" style="color:#b91c1c">🔒 التكلفة علينا<input id="mt-cost" class="form-input" type="number" value="${t.cost ?? ''}"></label>` : ''}
-      <label class="mt-l">💰 سعر العميل<input id="mt-price" class="form-input" type="number" value="${t.price ?? ''}"></label>
-      ${c.me.cost ? `<label class="mt-l">رسوم الكشف لو رفض<input id="mt-fee" class="form-input" type="number" placeholder="${c.inspect_fee}" value="${t.inspect_fee ?? ''}"></label>` : ''}
-    </div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;margin-top:8px;font-weight:700">
-      <span>العربون: <b style="font-family:Roboto">${_mtMoney(t.deposit)}</b></span><span>اتدفع: <b style="font-family:Roboto">${_mtMoney(t.paid)}</b></span>
-      <span style="color:${t.due ? '#dc2626' : '#16a34a'}">الباقي: <b style="font-family:Roboto">${_mtMoney(t.due)}</b></span>
-      ${t.refund ? `<span style="color:#7c3aed">يرجعله: <b style="font-family:Roboto">${_mtMoney(t.refund)}</b></span>` : ''}
-      ${c.me.cost && t.profit != null ? `<span style="color:${t.profit >= 0 ? '#16a34a' : '#dc2626'}">المكسب: <b style="font-family:Roboto">${_mtMoney(t.profit)}</b></span>` : ''}</div>
-    <label class="mt-l">ملاحظات داخلية<textarea id="mt-notes" class="form-input" rows="1" style="width:100%">${escapeHtml(t.notes || '')}</textarea></label>
-    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-primary" style="flex:1" onclick="mtSave(${t.id})">💾 احفظ التعديلات</button>
-      <button class="btn" onclick="mtPay(${t.id})">💵 دفع / عربون</button>${t.refund ? `<button class="btn" onclick="mtPay(${t.id},'refund',${t.refund})">↩️ رجّع فلوس</button>` : ''}</div>
-    ${r.photos.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${r.photos.map(p => `<img src="${API_URL}/api/mt/media/${p}?token=${encodeURIComponent(localStorage.admin_token || '')}" style="width:90px;height:90px;object-fit:cover;border-radius:8px;cursor:pointer" onclick="window.open(this.src)">`).join('')}</div>` : ''}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
-      <div><div style="font-weight:800;font-size:13px;margin-bottom:4px">💵 الدفعات</div>${r.payments.map(p => `<div style="font-size:12px;border-bottom:1px solid #f1f5f9;padding:3px 0"><b style="font-family:Roboto;color:${p.amount < 0 ? '#7c3aed' : '#16a34a'}">${_mtMoney(p.amount)}</b> ${escapeHtml(p.method_l)} · ${escapeHtml(p.place_l || '')} · ${escapeHtml(p.by_name || '')}${p.shopify_order ? ` · 🛍️ <b style="font-family:Roboto">${escapeHtml(p.shopify_order)}</b>` : p.sale_number ? ` · <span style="font-family:Roboto">${escapeHtml(p.sale_number)}</span>` : ''}<div style="color:var(--muted);font-family:Roboto">${_mtDate(p.at)}</div></div>`).join('') || '<div style="font-size:12px;color:var(--muted)">مفيش</div>'}</div>
-      <div><div style="font-weight:800;font-size:13px;margin-bottom:4px">📜 السجل</div>${r.events.map(e => `<div style="font-size:12px;border-bottom:1px solid #f1f5f9;padding:3px 0">${e.status_l ? '<b>' + escapeHtml(e.status_l) + '</b> ' : ''}${escapeHtml(e.note || '')} · ${escapeHtml(e.by_name || '')}<div style="color:var(--muted);font-family:Roboto">${_mtDate(e.at)}</div></div>`).join('')}</div>
-    </div>`, 760);
-  if(printNow) mtLabel(t.id);
-}
-async function _mtPatch(id, body){ const r = await apiFetch('/api/mt/tickets/' + id, 'PATCH', body); if(!r || r.error) throw new Error(r?.error || 'مانفعش'); return r; }
-async function mtSave(id){
-  const v = x => document.getElementById(x)?.value;
-  const b = { cust_name:v('mt-name'), phone:v('mt-phone'), model:v('mt-model'), serial:v('mt-serial'), problem:v('mt-problem'), condition:v('mt-cond'), other_acc:v('mt-other'), notes:v('mt-notes'),
-    acc:[...document.querySelectorAll('.mt-acc:checked')].map(x => x.value), price:v('mt-price') };
-  if(_mt.cfg.me.cost){ b.cost = v('mt-cost'); b.center = v('mt-center'); b.inspect_fee = v('mt-fee'); }
-  try{ await _mtPatch(id, b); toast('✅ اتحفظ'); mtOpen(id); loadMaintenancePage(); }catch(e){ toast('❌ ' + e.message); }
-}
-async function mtStatus(id, st){
-  const t = _mt.cur?.ticket; if(!t || st === t.status) return;
-  const b = { status:st };
-  if(st === 'quoted'){ const p = document.getElementById('mt-price')?.value; if(!p) return toast('اكتب سعر العميل الأول'); b.price = p; if(_mt.cfg.me.cost){ b.cost = document.getElementById('mt-cost')?.value; b.center = document.getElementById('mt-center')?.value; } }
-  if(st === 'at_center' && _mt.cfg.me.cost){ const cn = document.getElementById('mt-center')?.value || prompt('مركز الصيانة؟', (_mt.cfg.centers || [])[0] || ''); if(cn) b.center = cn; }
-  if(st === 'ready') b.holder = prompt('المكنة هتتسلّم منين؟ اكتب: obour أو branch', 'obour') || 'obour';
-  if(st === 'delivered'){
-    if(t.due > 0){ const m = prompt(`على العميل ${t.due} ج — اتدفعوا إزاي؟ (cash / instapay / visa)`, 'cash'); if(!m) return; b.pay = { amount:t.due, method:m }; }
-    if(t.refund > 0 && confirm(`هيرجعله ${t.refund} ج من العربون — رجّعتهم كاش؟`)) b.refund = { amount:t.refund, method:'cash' };
-  }
-  const note = prompt('ملاحظة (اختياري)', ''); if(note === null) return mtOpen(id); if(note) b.note = note;
-  try{ await _mtPatch(id, b); toast('✅ ' + _mt.cfg.statuses[st].l); mtOpen(id); loadMaintenancePage(); }catch(e){ toast('❌ ' + e.message); mtOpen(id); }
-}
-async function mtPay(id, kind, amt){
-  const a = Number(prompt(kind === 'refund' ? 'المبلغ اللي هيرجع للعميل' : 'المبلغ', amt || '')); if(!(a > 0)) return;
-  const m = prompt('الطريقة: cash / instapay / visa', 'cash'); if(!m) return;
-  const k = kind || (confirm('ده عربون؟ (OK = عربون · Cancel = دفعة عادية)') ? 'deposit' : 'payment');
-  try{ const r = await apiFetch('/api/mt/tickets/' + id + '/pay', 'POST', { kind:k, amount:a, method:m }); if(!r || r.error) throw new Error(r?.error || 'مانفعش'); toast('✅ اتسجّل'); mtOpen(id); loadMaintenancePage(); }
-  catch(e){ toast('❌ ' + e.message); }
-}
-function _mtPrint(html, css){
-  const w = window.open('', '_blank', 'width=600,height=800'); if(!w) return toast('اسمح بالـ popups');
-  w.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&family=Roboto+Mono&display=swap" rel="stylesheet"><style>${css}</style></head><body>${html}<script>document.fonts.ready.then(()=>setTimeout(()=>{print()},300))<\/script></body></html>`); w.document.close();
-}
-// 🏷️ ملصق المكنة — مقاس بوليصة بوسطة 10×15 سم
-function mtLabel(id){
-  const r = _mt.cur; if(!r || r.ticket.id !== id) return mtOpen(id).then(() => mtLabel(id));
-  const t = r.ticket, c = _mt.cfg, acc = [...new Set([...c.accessories, ...t.acc])];
-  _mtPrint(`<div class="lb">
-    <div class="hd"><div><div class="br">CAFELAX</div><div class="sm">صيانة مكن</div></div><div class="no"><div>${escapeHtml(t.no)}</div><div class="sm en">${_mtDate(t.created_at)}</div></div></div>
-    <div class="bc">${code128Svg(t.no, 70, 2)}</div>
-    <div class="sec"><div class="sm">العميل</div><div class="big">${escapeHtml(t.cust_name)}</div><div class="en ph">${escapeHtml(t.phone)}</div></div>
-    <div class="sec"><div class="sm">المكنة</div><b>${escapeHtml(t.model)}</b>${t.serial ? `<div class="sm en">S/N: ${escapeHtml(t.serial)}</div>` : ''}
-      <div class="sm" style="margin-top:4px">المشكلة</div><div>${escapeHtml(t.problem)}</div>${t.condition ? `<div class="sm" style="margin-top:4px">الحالة الخارجية</div><div>${escapeHtml(t.condition)}</div>` : ''}</div>
-    <div class="sec"><div class="sm">جاي معاها</div><div class="acc">${acc.map(a => `<span>${t.acc.includes(a) ? '☑' : '☐'} ${escapeHtml(a)}</span>`).join('')}</div>${t.other_acc ? `<div class="sm">تانية: ${escapeHtml(t.other_acc)}</div>` : ''}</div>
-    <div class="sec g2"><span>استلام: ${escapeHtml(t.place_l)}</span><span>بواسطة: ${escapeHtml(t.created_by || '')}</span><span>العربون: <b class="en">${t.deposit ? t.deposit + ' ج' : '—'}</b></span><span>سعر العميل: <b class="en">${t.price != null ? t.price + ' ج' : '—'}</b></span></div>
-    <div class="ft"><span>الحالة: ________</span><span>الفني: ________</span></div></div>`,
-    `@page{size:100mm 150mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Cairo,sans-serif;color:#000}.lb{width:100mm;height:150mm;border:2px solid #000;padding:0;font-size:12px;display:flex;flex-direction:column;overflow:hidden}
-     .hd{display:flex;justify-content:space-between;align-items:center;padding:6px 9px;border-bottom:2px solid #000}.br{font-weight:800;font-size:17px;letter-spacing:1px}.no{text-align:left;font-weight:800;font-size:22px;font-family:'Roboto Mono',monospace}
-     .sm{font-size:10.5px}.en{direction:ltr;text-align:right;font-family:'Roboto Mono',monospace}.bc{text-align:center;padding:4px 0;border-bottom:1px dashed #000}.bc svg{width:80%;height:16mm}
-     .sec{padding:5px 9px;border-bottom:1px dashed #000}.big{font-weight:800;font-size:15px}.ph{font-size:14px;text-align:right}.acc{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px}
-     .g2{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px}.ft{margin-top:auto;padding:6px 9px;display:flex;justify-content:space-between;font-size:11px}`);
-}
-// 🧾 إيصال استلام للعميل (80 مم) — فيه الشروط
-function mtReceipt(id){
-  const r = _mt.cur; if(!r || r.ticket.id !== id) return mtOpen(id).then(() => mtReceipt(id));
-  const t = r.ticket, c = _mt.cfg;
+// 🏷️ Code128-B → SVG (من غير مكتبات)
+
+const _C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
+
+function code128Svg(text, h, mod){
+
+  h = h || 60; mod = mod || 2;
+
+  const codes = [104]; for(const ch of String(text)){ const v = ch.charCodeAt(0) - 32; codes.push(v >= 0 && v < 95 ? v : 0); }
+
+  let sum = 104; for(let i = 1; i < codes.length; i++) sum += codes[i] * i; codes.push(sum % 103); codes.push(106);
+
+  let x = 10 * mod, bars = '';
+
+  for(const c of codes){ const p = _C128[c]; for(let i = 0; i < p.length; i++){ const w = Number(p[i]) * mod; if(i % 2 === 0) bars += `<rect x="${x}" y="0" width="${w}" height="${h}"/>`; x += w; } }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${x + 10 * mod} ${h}" width="${x + 10 * mod}" height="${h}" preserveAspectRatio="none"><rect width="100%" height="100%" fill="#fff"/><g fill="#000">${bars}</g></svg>`;
+
+}
+
+
+
+// ═══ 🔧 v1121: صيانة المكن ═══
+
+let _mt = { cfg:null, list:[], cur:null };
+
+async function mtCfg(){ if(!_mt.cfg){ const r = await apiFetch('/api/mt/config'); if(!r || r.error) throw new Error(r?.error || 'مانفعش'); _mt.cfg = r; } return _mt.cfg; }
+
+const _mtMoney = v => v == null ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits:2 }) + ' ج';
+
+const _mtDate = t => t ? new Date(t).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit', hour12:false }) : '';
+
+const _mtHolder = h => !h ? '' : h === 'obour' ? 'العبور' : h === 'branch' ? 'الفرع' : h === 'center' ? 'الصيانة' : h === 'customer' ? 'العميل' : /^c:/.test(h) ? 'مع مندوب' : h;
+
+function _mtChip(t){ const s = _mt.cfg?.statuses?.[t.status] || { l:t.status, c:'#64748b' };
+
+  return `<span style="background:${s.c}1f;color:${s.c};border:1px solid ${s.c}55;border-radius:99px;padding:2px 9px;font-size:11.5px;font-weight:800;white-space:nowrap">${escapeHtml(s.l)}</span>`; }
+
+async function loadMaintenancePage(){
+
+  const box = document.getElementById('mt-list'); if(!box) return;
+
+  try{ await mtCfg(); }catch(e){ box.innerHTML = `<div style="padding:30px;text-align:center;color:var(--danger)">❌ ${escapeHtml(e.message)}</div>`; return; }
+
+  const q = document.getElementById('mt-q').value.trim(), st = document.getElementById('mt-st').value;
+
+  box.innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">⏳</div>';
+
+  try{
+
+    const r = await apiFetch('/api/mt/tickets?status=' + encodeURIComponent(st) + '&q=' + encodeURIComponent(q));
+
+    _mt.list = r.tickets || [];
+
+    const stats = {}; for(const t of _mt.list) stats[t.status] = (stats[t.status] || 0) + 1;
+
+    document.getElementById('mt-stats').innerHTML = Object.entries(_mt.cfg.statuses).filter(([k]) => stats[k]).map(([k, s]) =>
+
+      `<span onclick="document.getElementById('mt-st').value='${k}';loadMaintenancePage()" style="cursor:pointer;background:${s.c}1f;color:${s.c};border-radius:99px;padding:3px 10px;font-size:12px;font-weight:800">${s.l} <b style="font-family:Roboto">${stats[k]}</b></span>`).join(' ');
+
+    if(!_mt.list.length){ box.innerHTML = '<div style="padding:40px;text-align:center;color:var(--muted)"><div style="font-size:40px;opacity:.4">🔧</div>مفيش مكن</div>'; return; }
+
+    box.innerHTML = `<table class="tbl" style="width:100%"><thead><tr><th>التذكرة</th><th>العميل</th><th>المكنة</th><th>الحالة</th><th>المكنة فين</th><th>سعر العميل</th><th>المدفوع</th><th>الباقي</th>${_mt.cfg.me.cost ? '<th>التكلفة</th><th>المكسب</th>' : ''}</tr></thead><tbody>
+
+      ${_mt.list.map(t => `<tr style="cursor:pointer${t.stale ? ';background:#fff7ed' : ''}" onclick="mtOpen(${t.id})">
+
+        <td style="font-family:Roboto;font-weight:800">${escapeHtml(t.no)}${t.stale ? ' <span title="واقفة في نفس الحالة من زمان">⏰</span>' : ''}<div style="font-size:10.5px;color:var(--muted);font-weight:400">${_mtDate(t.created_at).slice(0, 10)} · ${escapeHtml(t.place_l)}</div></td>
+
+        <td>${escapeHtml(t.cust_name)}<div style="font-size:11px;color:var(--muted);font-family:Roboto">${escapeHtml(t.phone)}</div></td>
+
+        <td>${escapeHtml(t.model)}<div style="font-size:11px;color:var(--muted);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(t.problem)}</div></td>
+
+        <td>${_mtChip(t)}</td><td style="font-size:12px">${escapeHtml(_mtHolder(t.holder))}${t.center && t.holder === 'center' ? ' · ' + escapeHtml(t.center) : ''}</td>
+
+        <td style="font-family:Roboto">${_mtMoney(t.price)}</td><td style="font-family:Roboto">${_mtMoney(t.paid)}</td>
+
+        <td style="font-family:Roboto;font-weight:800;color:${t.due ? '#dc2626' : '#16a34a'}">${t.refund ? '<span style="color:#7c3aed">يرجعله ' + _mtMoney(t.refund) + '</span>' : _mtMoney(t.due)}</td>
+
+        ${_mt.cfg.me.cost ? `<td style="font-family:Roboto">${_mtMoney(t.cost)}</td><td style="font-family:Roboto;color:${(t.profit || 0) >= 0 ? '#16a34a' : '#dc2626'}">${_mtMoney(t.profit)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+
+    if(q && _mt.list.length === 1 && /^[a-z]-?\d+$/i.test(q)) mtOpen(_mt.list[0].id);
+
+  }catch(e){ box.innerHTML = `<div style="padding:30px;text-align:center;color:var(--danger)">❌ ${escapeHtml(e.message)}</div>`; }
+
+}
+
+function _mtModal(id, html, w){
+
+  document.getElementById(id)?.remove();
+
+  const ov = document.createElement('div'); ov.id = id;
+
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10010;display:flex;align-items:center;justify-content:center;padding:14px';
+
+  ov.onclick = e => { if(e.target === ov) ov.remove(); };
+
+  ov.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;width:min(${w || 640}px,100%);max-height:92vh;overflow:auto;padding:18px">${html}</div>`;
+
+  document.body.appendChild(ov); return ov;
+
+}
+
+const _mtB64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+
+function _mtShrink(f){ return new Promise((ok, no) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1400 / Math.max(img.width, img.height)); const c = document.createElement('canvas');
+
+  c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => b ? ok(b) : no(new Error('صورة')), 'image/jpeg', .8); }; img.onerror = no; img.src = URL.createObjectURL(f); }); }
+
+async function mtNew(){
+
+  const c = await mtCfg();
+
+  _mtModal('mt-new', `<h3 style="margin:0 0 10px">🔧 استلام مكنة صيانة</h3>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+
+      <input id="mn-name" class="form-input" placeholder="اسم العميل *"><input id="mn-phone" class="form-input" placeholder="التليفون *" inputmode="tel" style="direction:ltr;text-align:right">
+
+      <input id="mn-model" class="form-input" placeholder="نوع/موديل المكنة *"><input id="mn-serial" class="form-input" placeholder="السيريال (اختياري)" style="direction:ltr;text-align:right">
+
+    </div>
+
+    <textarea id="mn-problem" class="form-input" rows="2" style="width:100%;margin-top:8px" placeholder="المشكلة *"></textarea>
+
+    <textarea id="mn-cond" class="form-input" rows="2" style="width:100%;margin-top:8px" placeholder="حالة المكنة من برّه وقت الاستلام (خدوش/كسر…)"></textarea>
+
+    <div style="font-weight:800;font-size:13px;margin:10px 0 4px">جاي معاها</div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${c.accessories.map(a => `<label style="display:flex;gap:5px;align-items:center;font-size:13px"><input type="checkbox" class="mn-acc" value="${escapeHtml(a)}"> ${escapeHtml(a)}</label>`).join('')}</div>
+
+    <input id="mn-other" class="form-input" style="width:100%;margin-top:6px" placeholder="حاجات تانية جاية معاها">
+
+    <div style="font-weight:800;font-size:13px;margin:10px 0 4px">📷 صور المكنة ${c.photos_required ? '(إجباري)' : ''}</div>
+
+    <input id="mn-photos" type="file" accept="image/*" capture="environment" multiple>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+
+      <input id="mn-dep" class="form-input" type="number" min="0" placeholder="العربون (ج) — فاضي = مفيش">
+
+      <select id="mn-depm" class="form-input">${Object.entries(c.methods).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>
+
+    </div>
+
+    <div id="mn-err" style="display:none;margin-top:8px;background:#fee2e2;color:#991b1b;border-radius:8px;padding:7px 10px;font-size:12.5px"></div>
+
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-primary" style="flex:1" id="mn-go" onclick="mtCreate()">💾 سجّل الاستلام</button><button class="btn" onclick="document.getElementById('mt-new').remove()">إلغاء</button></div>`, 620);
+
+}
+
+async function mtCreate(){
+
+  const v = id => document.getElementById(id).value.trim(), err = m => { const e = document.getElementById('mn-err'); e.textContent = '❌ ' + m; e.style.display = ''; };
+
+  const files = [...document.getElementById('mn-photos').files];
+
+  if(_mt.cfg.photos_required && !files.length) return err('صوّر المكنة الأول');
+
+  const go = document.getElementById('mn-go'); go.disabled = true; go.textContent = '⏳';
+
+  try{
+
+    const photos = []; for(const f of files.slice(0, 6)){ const b = f.size > 500000 ? await _mtShrink(f) : f; photos.push({ mime:'image/jpeg', data:await _mtB64(b) }); }
+
+    const dep = Number(v('mn-dep')) || 0;
+
+    const r = await apiFetch('/api/mt/tickets', 'POST', { cust_name:v('mn-name'), phone:v('mn-phone'), model:v('mn-model'), serial:v('mn-serial'), problem:v('mn-problem'),
+
+      condition:v('mn-cond'), acc:[...document.querySelectorAll('.mn-acc:checked')].map(x => x.value), other_acc:v('mn-other'), photos,
+
+      deposit:dep ? { amount:dep, method:v('mn-depm') } : null });
+
+    if(!r || r.error) throw new Error(r?.error || 'مانفعش');
+
+    document.getElementById('mt-new').remove(); toast('✅ اتسجّلت ' + r.ticket.no); loadMaintenancePage(); mtOpen(r.ticket.id, true);
+
+  }catch(e){ err(e.message); go.disabled = false; go.textContent = '💾 سجّل الاستلام'; }
+
+}
+
+const _MT_NEXT = { received:['at_obour', 'at_center'], at_obour:['at_center'], at_center:['quoted'], quoted:['approved', 'rejected'], approved:['done'], rejected:['ready'], done:['ready'], ready:['delivered'], delivered:[] };
+
+async function mtOpen(id, printNow){
+
+  const c = await mtCfg();
+
+  const r = await apiFetch('/api/mt/tickets/' + id); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش'));
+
+  const t = r.ticket; _mt.cur = r;
+
+  const nx = (_MT_NEXT[t.status] || []).map(k => `<button class="btn btn-sm" style="background:${c.statuses[k].c};border-color:${c.statuses[k].c};color:#fff;font-weight:800" onclick="mtStatus(${t.id},'${k}')">→ ${c.statuses[k].l}</button>`).join(' ');
+
+  const all = Object.entries(c.statuses).map(([k, s]) => `<option value="${k}" ${k === t.status ? 'selected' : ''}>${s.l}</option>`).join('');
+
+  _mtModal('mt-tk', `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><h3 style="margin:0;font-family:Roboto">${escapeHtml(t.no)}</h3>${_mtChip(t)}${t.stale ? '<span style="color:#ea580c;font-size:12px;font-weight:800">⏰ واقفة من ' + _mtDate(t.status_at).slice(0, 10) + '</span>' : ''}
+
+      <span style="margin-inline-start:auto;display:flex;gap:6px"><button class="btn btn-sm" onclick="mtLabel(${t.id})">🏷️ ملصق</button><button class="btn btn-sm" onclick="mtReceipt(${t.id})">🧾 إيصال</button><button class="btn btn-sm" onclick="document.getElementById('mt-tk').remove()">✕</button></span></div>
+
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${nx}<select class="form-input" style="width:auto;padding:3px 8px;font-size:12px" onchange="mtStatus(${t.id},this.value)" title="غيّر لأي حالة">${all}</select></div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+
+      <label class="mt-l">اسم العميل<input id="mt-name" class="form-input" value="${escapeHtml(t.cust_name)}"></label>
+
+      <label class="mt-l">التليفون<input id="mt-phone" class="form-input" value="${escapeHtml(t.phone)}" style="direction:ltr;text-align:right"></label>
+
+      <label class="mt-l">المكنة<input id="mt-model" class="form-input" value="${escapeHtml(t.model)}"></label>
+
+      <label class="mt-l">السيريال<input id="mt-serial" class="form-input" value="${escapeHtml(t.serial || '')}" style="direction:ltr;text-align:right"></label>
+
+    </div>
+
+    <label class="mt-l">المشكلة<textarea id="mt-problem" class="form-input" rows="2" style="width:100%">${escapeHtml(t.problem)}</textarea></label>
+
+    <label class="mt-l">الحالة الخارجية وقت الاستلام<textarea id="mt-cond" class="form-input" rows="1" style="width:100%">${escapeHtml(t.condition || '')}</textarea></label>
+
+    <div style="font-weight:800;font-size:12.5px;margin:6px 0 3px">جاي معاها</div>
+
+    <div style="display:flex;flex-wrap:wrap;gap:6px 14px">${[...new Set([...c.accessories, ...t.acc])].map(a => `<label style="display:flex;gap:5px;align-items:center;font-size:13px"><input type="checkbox" class="mt-acc" value="${escapeHtml(a)}" ${t.acc.includes(a) ? 'checked' : ''}> ${escapeHtml(a)}</label>`).join('')}</div>
+
+    <input id="mt-other" class="form-input" style="width:100%;margin-top:6px" placeholder="حاجات تانية" value="${escapeHtml(t.other_acc || '')}">
+
+    <div style="display:grid;grid-template-columns:repeat(${c.me.cost ? 4 : 2},1fr);gap:8px;margin-top:10px;background:#f8fafc;border-radius:10px;padding:10px">
+
+      ${c.me.cost ? `<label class="mt-l">مركز الصيانة<input id="mt-center" class="form-input" list="mt-centers" value="${escapeHtml(t.center || '')}"><datalist id="mt-centers">${c.centers.map(x => `<option value="${escapeHtml(x)}">`).join('')}</datalist></label>
+
+      <label class="mt-l" style="color:#b91c1c">🔒 التكلفة علينا<input id="mt-cost" class="form-input" type="number" value="${t.cost ?? ''}"></label>` : ''}
+
+      <label class="mt-l">💰 سعر العميل<input id="mt-price" class="form-input" type="number" value="${t.price ?? ''}"></label>
+
+      ${c.me.cost ? `<label class="mt-l">رسوم الكشف لو رفض<input id="mt-fee" class="form-input" type="number" placeholder="${c.inspect_fee}" value="${t.inspect_fee ?? ''}"></label>` : ''}
+
+    </div>
+
+    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px;margin-top:8px;font-weight:700">
+
+      <span>العربون: <b style="font-family:Roboto">${_mtMoney(t.deposit)}</b></span><span>اتدفع: <b style="font-family:Roboto">${_mtMoney(t.paid)}</b></span>
+
+      <span style="color:${t.due ? '#dc2626' : '#16a34a'}">الباقي: <b style="font-family:Roboto">${_mtMoney(t.due)}</b></span>
+
+      ${t.refund ? `<span style="color:#7c3aed">يرجعله: <b style="font-family:Roboto">${_mtMoney(t.refund)}</b></span>` : ''}
+
+      ${c.me.cost && t.profit != null ? `<span style="color:${t.profit >= 0 ? '#16a34a' : '#dc2626'}">المكسب: <b style="font-family:Roboto">${_mtMoney(t.profit)}</b></span>` : ''}</div>
+
+    <label class="mt-l">ملاحظات داخلية<textarea id="mt-notes" class="form-input" rows="1" style="width:100%">${escapeHtml(t.notes || '')}</textarea></label>
+
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn btn-primary" style="flex:1" onclick="mtSave(${t.id})">💾 احفظ التعديلات</button>
+
+      <button class="btn" onclick="mtPay(${t.id})">💵 دفع / عربون</button>${t.refund ? `<button class="btn" onclick="mtPay(${t.id},'refund',${t.refund})">↩️ رجّع فلوس</button>` : ''}</div>
+
+    ${r.photos.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${r.photos.map(p => `<img src="${API_URL}/api/mt/media/${p}?token=${encodeURIComponent(localStorage.admin_token || '')}" style="width:90px;height:90px;object-fit:cover;border-radius:8px;cursor:pointer" onclick="window.open(this.src)">`).join('')}</div>` : ''}
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px">
+
+      <div><div style="font-weight:800;font-size:13px;margin-bottom:4px">💵 الدفعات</div>${r.payments.map(p => `<div style="font-size:12px;border-bottom:1px solid #f1f5f9;padding:3px 0"><b style="font-family:Roboto;color:${p.amount < 0 ? '#7c3aed' : '#16a34a'}">${_mtMoney(p.amount)}</b> ${escapeHtml(p.method_l)} · ${escapeHtml(p.place_l || '')} · ${escapeHtml(p.by_name || '')}${p.shopify_order ? ` · 🛍️ <b style="font-family:Roboto">${escapeHtml(p.shopify_order)}</b>` : p.sale_number ? ` · <span style="font-family:Roboto">${escapeHtml(p.sale_number)}</span>` : ''}<div style="color:var(--muted);font-family:Roboto">${_mtDate(p.at)}</div></div>`).join('') || '<div style="font-size:12px;color:var(--muted)">مفيش</div>'}</div>
+
+      <div><div style="font-weight:800;font-size:13px;margin-bottom:4px">📜 السجل</div>${r.events.map(e => `<div style="font-size:12px;border-bottom:1px solid #f1f5f9;padding:3px 0">${e.status_l ? '<b>' + escapeHtml(e.status_l) + '</b> ' : ''}${escapeHtml(e.note || '')} · ${escapeHtml(e.by_name || '')}<div style="color:var(--muted);font-family:Roboto">${_mtDate(e.at)}</div></div>`).join('')}</div>
+
+    </div>`, 760);
+
+  if(printNow) mtLabel(t.id);
+
+}
+
+async function _mtPatch(id, body){ const r = await apiFetch('/api/mt/tickets/' + id, 'PATCH', body); if(!r || r.error) throw new Error(r?.error || 'مانفعش'); return r; }
+
+async function mtSave(id){
+
+  const v = x => document.getElementById(x)?.value;
+
+  const b = { cust_name:v('mt-name'), phone:v('mt-phone'), model:v('mt-model'), serial:v('mt-serial'), problem:v('mt-problem'), condition:v('mt-cond'), other_acc:v('mt-other'), notes:v('mt-notes'),
+
+    acc:[...document.querySelectorAll('.mt-acc:checked')].map(x => x.value), price:v('mt-price') };
+
+  if(_mt.cfg.me.cost){ b.cost = v('mt-cost'); b.center = v('mt-center'); b.inspect_fee = v('mt-fee'); }
+
+  try{ await _mtPatch(id, b); toast('✅ اتحفظ'); mtOpen(id); loadMaintenancePage(); }catch(e){ toast('❌ ' + e.message); }
+
+}
+
+async function mtStatus(id, st){
+
+  const t = _mt.cur?.ticket; if(!t || st === t.status) return;
+
+  const b = { status:st };
+
+  if(st === 'quoted'){ const p = document.getElementById('mt-price')?.value; if(!p) return toast('اكتب سعر العميل الأول'); b.price = p; if(_mt.cfg.me.cost){ b.cost = document.getElementById('mt-cost')?.value; b.center = document.getElementById('mt-center')?.value; } }
+
+  if(st === 'at_center' && _mt.cfg.me.cost){ const cn = document.getElementById('mt-center')?.value || prompt('مركز الصيانة؟', (_mt.cfg.centers || [])[0] || ''); if(cn) b.center = cn; }
+
+  if(st === 'ready') b.holder = prompt('المكنة هتتسلّم منين؟ اكتب: obour أو branch', 'obour') || 'obour';
+
+  if(st === 'delivered'){
+
+    if(t.due > 0){ const m = prompt(`على العميل ${t.due} ج — اتدفعوا إزاي؟ (cash / instapay / visa)`, 'cash'); if(!m) return; b.pay = { amount:t.due, method:m }; }
+
+    if(t.refund > 0 && confirm(`هيرجعله ${t.refund} ج من العربون — رجّعتهم كاش؟`)) b.refund = { amount:t.refund, method:'cash' };
+
+  }
+
+  const note = prompt('ملاحظة (اختياري)', ''); if(note === null) return mtOpen(id); if(note) b.note = note;
+
+  try{ await _mtPatch(id, b); toast('✅ ' + _mt.cfg.statuses[st].l); mtOpen(id); loadMaintenancePage(); }catch(e){ toast('❌ ' + e.message); mtOpen(id); }
+
+}
+
+async function mtPay(id, kind, amt){
+
+  const a = Number(prompt(kind === 'refund' ? 'المبلغ اللي هيرجع للعميل' : 'المبلغ', amt || '')); if(!(a > 0)) return;
+
+  const m = prompt('الطريقة: cash / instapay / visa', 'cash'); if(!m) return;
+
+  const k = kind || (confirm('ده عربون؟ (OK = عربون · Cancel = دفعة عادية)') ? 'deposit' : 'payment');
+
+  try{ const r = await apiFetch('/api/mt/tickets/' + id + '/pay', 'POST', { kind:k, amount:a, method:m }); if(!r || r.error) throw new Error(r?.error || 'مانفعش'); toast('✅ اتسجّل'); mtOpen(id); loadMaintenancePage(); }
+
+  catch(e){ toast('❌ ' + e.message); }
+
+}
+
+function _mtPrint(html, css){
+
+  const w = window.open('', '_blank', 'width=600,height=800'); if(!w) return toast('اسمح بالـ popups');
+
+  w.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;800&family=Roboto+Mono&display=swap" rel="stylesheet"><style>${css}</style></head><body>${html}<script>document.fonts.ready.then(()=>setTimeout(()=>{print()},300))<\/script></body></html>`); w.document.close();
+
+}
+
+// 🏷️ ملصق المكنة — مقاس بوليصة بوسطة 10×15 سم
+
+function mtLabel(id){
+
+  const r = _mt.cur; if(!r || r.ticket.id !== id) return mtOpen(id).then(() => mtLabel(id));
+
+  const t = r.ticket, c = _mt.cfg, acc = [...new Set([...c.accessories, ...t.acc])];
+
+  _mtPrint(`<div class="lb">
+
+    <div class="hd"><div><div class="br">CAFELAX</div><div class="sm">صيانة مكن</div></div><div class="no"><div>${escapeHtml(t.no)}</div><div class="sm en">${_mtDate(t.created_at)}</div></div></div>
+
+    <div class="bc">${code128Svg(t.no, 70, 2)}</div>
+
+    <div class="sec"><div class="sm">العميل</div><div class="big">${escapeHtml(t.cust_name)}</div><div class="en ph">${escapeHtml(t.phone)}</div></div>
+
+    <div class="sec"><div class="sm">المكنة</div><b>${escapeHtml(t.model)}</b>${t.serial ? `<div class="sm en">S/N: ${escapeHtml(t.serial)}</div>` : ''}
+
+      <div class="sm" style="margin-top:4px">المشكلة</div><div>${escapeHtml(t.problem)}</div>${t.condition ? `<div class="sm" style="margin-top:4px">الحالة الخارجية</div><div>${escapeHtml(t.condition)}</div>` : ''}</div>
+
+    <div class="sec"><div class="sm">جاي معاها</div><div class="acc">${acc.map(a => `<span>${t.acc.includes(a) ? '☑' : '☐'} ${escapeHtml(a)}</span>`).join('')}</div>${t.other_acc ? `<div class="sm">تانية: ${escapeHtml(t.other_acc)}</div>` : ''}</div>
+
+    <div class="sec g2"><span>استلام: ${escapeHtml(t.place_l)}</span><span>بواسطة: ${escapeHtml(t.created_by || '')}</span><span>العربون: <b class="en">${t.deposit ? t.deposit + ' ج' : '—'}</b></span><span>سعر العميل: <b class="en">${t.price != null ? t.price + ' ج' : '—'}</b></span></div>
+
+    <div class="ft"><span>الحالة: ________</span><span>الفني: ________</span></div></div>`,
+
+    `@page{size:100mm 150mm;margin:0}*{box-sizing:border-box}body{margin:0;font-family:Cairo,sans-serif;color:#000}.lb{width:100mm;height:150mm;border:2px solid #000;padding:0;font-size:12px;display:flex;flex-direction:column;overflow:hidden}
+
+     .hd{display:flex;justify-content:space-between;align-items:center;padding:6px 9px;border-bottom:2px solid #000}.br{font-weight:800;font-size:17px;letter-spacing:1px}.no{text-align:left;font-weight:800;font-size:22px;font-family:'Roboto Mono',monospace}
+
+     .sm{font-size:10.5px}.en{direction:ltr;text-align:right;font-family:'Roboto Mono',monospace}.bc{text-align:center;padding:4px 0;border-bottom:1px dashed #000}.bc svg{width:80%;height:16mm}
+
+     .sec{padding:5px 9px;border-bottom:1px dashed #000}.big{font-weight:800;font-size:15px}.ph{font-size:14px;text-align:right}.acc{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px}
+
+     .g2{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px}.ft{margin-top:auto;padding:6px 9px;display:flex;justify-content:space-between;font-size:11px}`);
+
+}
+
+// 🧾 إيصال استلام للعميل (80 مم) — فيه الشروط
+
+function mtReceipt(id){
+
+  const r = _mt.cur; if(!r || r.ticket.id !== id) return mtOpen(id).then(() => mtReceipt(id));
+
+  const t = r.ticket, c = _mt.cfg;
+
   // 🧾 v1127: نسختين — للعميل وللمحل (العميل يمضي عليها)
   const _n = Math.min(3, Math.max(1, Number(c.receipt_copies) || 2)), _cps = _n === 1 ? [''] : ['نسخة العميل', 'نسخة المحل'].concat(_n > 2 ? ['نسخة المحل'] : []);
-  const _one = cp => `<div class="rc"><div class="c br">CAFELAX</div><div class="c">إيصال استلام مكنة صيانة</div>${cp ? `<div class="c cp">${cp}</div>` : ''}<div class="c no">${escapeHtml(t.no)}</div><div class="c">${code128Svg(t.no, 50, 2)}</div>
-    <div class="ln"></div><div>العميل: <b>${escapeHtml(t.cust_name)}</b></div><div class="en">${escapeHtml(t.phone)}</div><div>المكنة: <b>${escapeHtml(t.model)}</b>${t.serial ? ' · <span class="en">' + escapeHtml(t.serial) + '</span>' : ''}</div>
-    <div>المشكلة: ${escapeHtml(t.problem)}</div>${t.condition ? `<div>الحالة الخارجية: ${escapeHtml(t.condition)}</div>` : ''}
-    <div>جاي معاها: ${t.acc.length ? t.acc.map(escapeHtml).join('، ') : '—'}${t.other_acc ? '، ' + escapeHtml(t.other_acc) : ''}</div>${t.no_box ? '<div><b>اتسلّمت بدون كرتونة — النقل على مسؤولية العميل في الشكل الخارجي</b></div>' : ''}
-    <div class="ln"></div><div class="row"><span>العربون</span><b class="en">${t.deposit || 0} EGP</b></div>${t.price != null ? `<div class="row"><span>سعر الصيانة</span><b class="en">${t.price} EGP</b></div><div class="row"><span>الباقي</span><b class="en">${t.due} EGP</b></div>` : ''}
-    <div class="row"><span>التاريخ</span><span class="en">${_mtDate(t.created_at)}</span></div><div class="row"><span>استلمها</span><span>${escapeHtml(t.created_by || '')}</span></div>
-    <div class="ln"></div><div class="c" style="font-weight:800">الشروط والأحكام</div><ol>${c.terms.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ol>
+  const _one = cp => `<div class="rc"><div class="c br">CAFELAX</div><div class="c">إيصال استلام مكنة صيانة</div>${cp ? `<div class="c cp">${cp}</div>` : ''}<div class="c no">${escapeHtml(t.no)}</div><div class="c">${code128Svg(t.no, 50, 2)}</div>
+
+    <div class="ln"></div><div>العميل: <b>${escapeHtml(t.cust_name)}</b></div><div class="en">${escapeHtml(t.phone)}</div><div>المكنة: <b>${escapeHtml(t.model)}</b>${t.serial ? ' · <span class="en">' + escapeHtml(t.serial) + '</span>' : ''}</div>
+
+    <div>المشكلة: ${escapeHtml(t.problem)}</div>${t.condition ? `<div>الحالة الخارجية: ${escapeHtml(t.condition)}</div>` : ''}
+
+    <div>جاي معاها: ${t.acc.length ? t.acc.map(escapeHtml).join('، ') : '—'}${t.other_acc ? '، ' + escapeHtml(t.other_acc) : ''}</div>${t.no_box ? '<div><b>اتسلّمت بدون كرتونة — النقل على مسؤولية العميل في الشكل الخارجي</b></div>' : ''}
+
+    <div class="ln"></div><div class="row"><span>العربون</span><b class="en">${t.deposit || 0} EGP</b></div>${t.price != null ? `<div class="row"><span>سعر الصيانة</span><b class="en">${t.price} EGP</b></div><div class="row"><span>الباقي</span><b class="en">${t.due} EGP</b></div>` : ''}
+
+    <div class="row"><span>التاريخ</span><span class="en">${_mtDate(t.created_at)}</span></div><div class="row"><span>استلمها</span><span>${escapeHtml(t.created_by || '')}</span></div>
+
+    <div class="ln"></div><div class="c" style="font-weight:800">الشروط والأحكام</div><ol>${c.terms.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ol>
+
     ${cp === 'نسخة المحل' ? '<div style="margin-top:8px;font-weight:700">أقرّ أنا الموقّع أدناه بتسليم المكنة بالحالة والمشتملات الموضّحة أعلاه، وبالموافقة على الشروط والأحكام.</div>' : ''}<div style="margin-top:14px">توقيع العميل: ____________________</div></div>`;
-  _mtPrint(_cps.map(_one).join('<div style="break-after:page;page-break-after:always"></div>'),
-    `@page{size:80mm auto;margin:3mm}body{margin:0;font-family:Cairo,sans-serif;color:#000;font-size:11.5px}.rc{width:74mm}.c{text-align:center}.cp{background:#000;color:#fff;font-weight:800;font-size:14px;padding:2px 0;margin:3px 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.br{font-weight:800;font-size:18px}.no{font-weight:800;font-size:22px;font-family:'Roboto Mono'}
-     .c svg{width:90%;height:12mm}.ln{border-top:1px dashed #000;margin:5px 0}.en{direction:ltr;font-family:'Roboto Mono',monospace}.row{display:flex;justify-content:space-between}ol{padding-inline-start:16px;margin:4px 0;font-size:10px}`);
-}
-async function mtCollections(){
-  try{ const r = await apiFetch('/api/mt/collections'); if(!r || r.error) throw new Error(r?.error || 'مانفعش');
-    const by = {}; for(const x of r.rows){ const k = (x.by_name || '?') + ' · ' + (x.place_l || ''); by[k] = by[k] || { cash:0, instapay:0, visa:0 }; by[k][x.method] = (by[k][x.method] || 0) + x.amount; }
-    _mtModal('mt-col', `<h3 style="margin:0 0 8px">💰 تحصيلات الصيانة · <span style="font-family:Roboto;font-size:13px">${r.from} → ${r.to}</span></h3>
-      <table class="tbl" style="width:100%"><thead><tr><th>مين حصّل</th><th>كاش</th><th>InstaPay</th><th>فيزا</th></tr></thead><tbody>${Object.entries(by).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td style="font-family:Roboto">${_mtMoney(v.cash)}</td><td style="font-family:Roboto">${_mtMoney(v.instapay)}</td><td style="font-family:Roboto">${_mtMoney(v.visa)}</td></tr>`).join('') || '<tr><td colspan="4">مفيش</td></tr>'}</tbody></table>
-      <div style="font-weight:800;margin:10px 0 4px">التفاصيل</div>${r.rows.map(x => `<div style="font-size:12px;border-bottom:1px solid #f1f5f9;padding:3px 0"><b style="font-family:Roboto">${escapeHtml(x.no)}</b> ${escapeHtml(x.cust_name)} · <b style="font-family:Roboto">${_mtMoney(x.amount)}</b> ${escapeHtml(x.method_l)} · ${escapeHtml(x.by_name || '')} (${escapeHtml(x.place_l || '')}) · <span style="font-family:Roboto">${_mtDate(x.at)}</span>${x.shopify_order ? ` · 🛍️ <b style="font-family:Roboto">${escapeHtml(x.shopify_order)}</b>` : ''}</div>`).join('')}`, 720);
-  }catch(e){ toast('❌ ' + e.message); }
-}
-async function mtIntakers(){
-  try{ const r = await apiFetch('/api/mt/intakers'); if(!r || r.error) throw new Error(r?.error || 'مانفعش');
-    _mtModal('mt-int', `<h3 style="margin:0 0 8px">🛵 المناديب اللي يستلموا مكن صيانة</h3>${r.couriers.map(c => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9"><input type="checkbox" ${c.on ? 'checked' : ''} onchange="apiFetch('/api/mt/intakers','POST',{id:${c.id},on:this.checked}).then(()=>toast('✅'))"> ${escapeHtml(c.name)}</label>`).join('')}`, 420);
-  }catch(e){ toast('❌ ' + e.message); }
-}
-
+  _mtPrint(_cps.map(_one).join('<div style="break-after:page;page-break-after:always"></div>'),
+
+    `@page{size:80mm auto;margin:3mm}body{margin:0;font-family:Cairo,sans-serif;color:#000;font-size:11.5px}.rc{width:74mm}.c{text-align:center}.cp{background:#000;color:#fff;font-weight:800;font-size:14px;padding:2px 0;margin:3px 0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.br{font-weight:800;font-size:18px}.no{font-weight:800;font-size:22px;font-family:'Roboto Mono'}
+
+     .c svg{width:90%;height:12mm}.ln{border-top:1px dashed #000;margin:5px 0}.en{direction:ltr;font-family:'Roboto Mono',monospace}.row{display:flex;justify-content:space-between}ol{padding-inline-start:16px;margin:4px 0;font-size:10px}`);
+
+}
+
+async function mtCollections(){
+
+  try{ const r = await apiFetch('/api/mt/collections'); if(!r || r.error) throw new Error(r?.error || 'مانفعش');
+
+    const by = {}; for(const x of r.rows){ const k = (x.by_name || '?') + ' · ' + (x.place_l || ''); by[k] = by[k] || { cash:0, instapay:0, visa:0 }; by[k][x.method] = (by[k][x.method] || 0) + x.amount; }
+
+    _mtModal('mt-col', `<h3 style="margin:0 0 8px">💰 تحصيلات الصيانة · <span style="font-family:Roboto;font-size:13px">${r.from} → ${r.to}</span></h3>
+
+      <table class="tbl" style="width:100%"><thead><tr><th>مين حصّل</th><th>كاش</th><th>InstaPay</th><th>فيزا</th></tr></thead><tbody>${Object.entries(by).map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td style="font-family:Roboto">${_mtMoney(v.cash)}</td><td style="font-family:Roboto">${_mtMoney(v.instapay)}</td><td style="font-family:Roboto">${_mtMoney(v.visa)}</td></tr>`).join('') || '<tr><td colspan="4">مفيش</td></tr>'}</tbody></table>
+
+      <div style="font-weight:800;margin:10px 0 4px">التفاصيل</div>${r.rows.map(x => `<div style="font-size:12px;border-bottom:1px solid #f1f5f9;padding:3px 0"><b style="font-family:Roboto">${escapeHtml(x.no)}</b> ${escapeHtml(x.cust_name)} · <b style="font-family:Roboto">${_mtMoney(x.amount)}</b> ${escapeHtml(x.method_l)} · ${escapeHtml(x.by_name || '')} (${escapeHtml(x.place_l || '')}) · <span style="font-family:Roboto">${_mtDate(x.at)}</span>${x.shopify_order ? ` · 🛍️ <b style="font-family:Roboto">${escapeHtml(x.shopify_order)}</b>` : ''}</div>`).join('')}`, 720);
+
+  }catch(e){ toast('❌ ' + e.message); }
+
+}
+
+async function mtIntakers(){
+
+  try{ const r = await apiFetch('/api/mt/intakers'); if(!r || r.error) throw new Error(r?.error || 'مانفعش');
+
+    _mtModal('mt-int', `<h3 style="margin:0 0 8px">🛵 المناديب اللي يستلموا مكن صيانة</h3>${r.couriers.map(c => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #f1f5f9"><input type="checkbox" ${c.on ? 'checked' : ''} onchange="apiFetch('/api/mt/intakers','POST',{id:${c.id},on:this.checked}).then(()=>toast('✅'))"> ${escapeHtml(c.name)}</label>`).join('')}`, 420);
+
+  }catch(e){ toast('❌ ' + e.message); }
+
+}
+
+
+
 async function dpLoad(force){
   if(!API_URL || _dpBusy || (!force && Date.now() - _dpAt < 60000)) return;
   _dpBusy = true;
@@ -62980,10 +63192,10 @@ function _chqDefaultTpl(){
     //   والكلام المطبوع اللي ماينفعش نركب عليه:
     //   «إدفعوا…» ١٣٦٫٦→١٧٠ · «مبلغ وقدره» ١١١٫٢→١٢٤٫٩ · «إسم الموقع» ١٥٧→١٧٠٫٧
     fields: {
-      date:   { on:true, label:'التاريخ',            x:128.3, y:7.0,  w:32.7, size:3.4, kind:'boxes', boxes:8, bold:true },
+      date:   { on:true, label:'التاريخ',            x:133.2, y:6.4,  w:34.3, size:3.4, kind:'boxes', boxes:8, bold:true },
       payee:  { on:true, label:'المستفيد',           x:14,    y:23.9, w:120,  size:3.8, kind:'text', align:'right', bold:true },
-      words1: { on:true, label:'التفقيط',            x:19,    y:36.4, w:107,  size:3.2, kind:'text', align:'right', bold:true },
-      words2: { on:true, label:'التفقيط — سطر ٢',    x:19,    y:40.4, w:107,  size:3.2, kind:'text', align:'right', bold:true },
+      words1: { on:true, label:'التفقيط',            x:19,    y:39.5, w:107,  size:3.2, kind:'text', align:'right', bold:true },
+      words2: { on:true, label:'التفقيط — سطر ٢',    x:19,    y:43.3, w:107,  size:3.2, kind:'text', align:'right', bold:true },
       amount: { on:true, label:'المبلغ بالأرقام',     x:140.5, y:37.6, w:28,   size:4.0, kind:'text', align:'center', bold:true },
       signer: { on:true, label:'اسم الموقّع',         x:99,    y:45.5, w:56,   size:3.2, kind:'text', align:'center', bold:false },
       payfor: { on:false, label:'مدفوع لأجل',        x:19,    y:44.8, w:70,   size:2.8, kind:'text', align:'right', bold:false },
@@ -63049,27 +63261,48 @@ function chqRender(data){
   const words = tfqCheque(amt, _chqTpl?.currency);
   if(words){
     // التفقيط بيتقسم على سطرين لو طويل — بنكسره عند مسافة مش في نص كلمة
-    const lim = _chqLineCap(_chqTpl?.fields?.words1);
-    if(words.length <= lim){ out.words1 = words; out.words2 = ''; }
+    // v1168: التقسيم بالعرض الحقيقي للخط (مش تقدير بعدد الحروف) — كان آخر كلمة
+    //   في السطر الأول بتتقص («وسبعون ق» بدل «وسبعون قرشاً»)
+    const f1 = _chqTpl?.fields?.words1;
+    if(_chqFits(words, f1)){ out.words1 = words; out.words2 = ''; }
     else {
-      let cut = words.lastIndexOf(' ', lim);
-      if(cut < lim * 0.5) cut = lim;
-      out.words1 = words.slice(0, cut).trim();
-      out.words2 = words.slice(cut).trim();
+      const parts = words.split(' '); let i = 0, line = '';
+      while(i < parts.length && _chqFits((line ? line + ' ' : '') + parts[i], f1)){ line = (line ? line + ' ' : '') + parts[i]; i++; }
+      if(!line){ line = parts[0]; i = 1; }
+      out.words1 = line; out.words2 = parts.slice(i).join(' ');
     }
   } else { out.words1 = ''; out.words2 = ''; }
   // 🛡️ الخانات white-space:nowrap + overflow:hidden — يعني كلام أطول من
   //    السطر بيتقص من غير ما حد ياخد باله. على شيك ده كارثة، فبنبلّغ.
   out._over = [];
-  if(out.words2 && out.words2.length > _chqLineCap(_chqTpl?.fields?.words2)) out._over.push('التفقيط');
-  if(out.payee && out.payee.length > _chqLineCap(_chqTpl?.fields?.payee)) out._over.push('اسم المستفيد');
-  if(out.signer && out.signer.length > _chqLineCap(_chqTpl?.fields?.signer)) out._over.push('اسم الموقّع');
-  if(out.payfor && out.payfor.length > _chqLineCap(_chqTpl?.fields?.payfor)) out._over.push('مدفوع لأجل');
+  if(out.words2 && !_chqFits(out.words2, _chqTpl?.fields?.words2)) out._over.push('التفقيط');
+  if(out.words1 && !_chqFits(out.words1, _chqTpl?.fields?.words1)) out._over.push('التفقيط');
+  if(out.payee && !_chqFits(out.payee, _chqTpl?.fields?.payee)) out._over.push('اسم المستفيد');
+  if(out.signer && !_chqFits(out.signer, _chqTpl?.fields?.signer)) out._over.push('اسم الموقّع');
+  if(out.payfor && !_chqFits(out.payfor, _chqTpl?.fields?.payfor)) out._over.push('مدفوع لأجل');
+  out._over = [...new Set(out._over)];
   return out;
 }
 
 // كام حرف يدخل في الخانة. متوسط عرض الحرف في Cairo ≈ ٠٫٤٦ من حجم الخط،
 // وبناخد ٩٥٪ احتياطي عشان الكلمة الأخيرة ماتتقصّش.
+// v1168: عرض النص الحقيقي بالمليمتر بنفس خط الطباعة (canvas) — ولو القياس
+//   مش متاح نرجع للتقدير القديم. ٩٤٪ من عرض الخانة احتياطي للطابعة.
+let _chqCv = null;
+function _chqTextMM(text, f){
+  try{
+    _chqCv = _chqCv || document.createElement('canvas').getContext('2d');
+    const pxmm = 3.7795, size = Number(f?.size) || 3.2;
+    _chqCv.font = `${f?.bold ? 700 : 400} ${size * pxmm}px "${_chqTpl?.font || 'Cairo'}", Cairo, Arial, sans-serif`;
+    return _chqCv.measureText(String(text)).width / pxmm;
+  }catch(e){ return null; }
+}
+function _chqFits(text, f){
+  const w = Number(f?.w) || 90;
+  const mm = _chqTextMM(text, f);
+  if(mm == null) return String(text).length <= _chqLineCap(f);
+  return mm <= w * 0.94;
+}
 function _chqLineCap(f){
   const w = Number(f?.w) || 90, size = Number(f?.size) || 3.2;
   return Math.max(12, Math.floor((w * 0.95) / (size * 0.46)));
@@ -63233,6 +63466,9 @@ ${body}
 // ── شاشة الطباعة والظبط ───────────────────────────────────────────
 async function chqOpen(checkId){
   await chqLoadTpl();
+  // v1168: القياس محتاج الخط يكون محمّل فعلاً — من غيره بيقيس بـ Arial (أضيق) ويتقص في الطباعة
+  try{ const fn = _chqTpl.font || 'Cairo'; _chqFontLoad(fn);
+    await Promise.race([Promise.all([document.fonts.load(`700 12px "${fn}"`), document.fonts.load(`400 12px "${fn}"`)]), new Promise(r => setTimeout(r, 2500))]); }catch(e){}
   const c = checkId ? (chkList || []).find(x => String(x.id) === String(checkId)) : null;
   _chqForm = {
     checkId: c ? c.id : null,
@@ -63244,6 +63480,7 @@ async function chqOpen(checkId){
     printedCount: c ? (c.printedCount || 0) : 0,
   };
   _chqCalib = false;
+  if(_chqTpl.fields.cross) _chqTpl.fields.cross.on = true;   // v1168: التسطير افتراضي في كل شيك
   openM('m-chq');
   chqRenderUI();
 }
@@ -63406,9 +63643,9 @@ function chqSetFont(v){ _chqTpl.font = v; chqRenderUI(); chqSaveTpl(); }
 function chqSetCur(v){ _chqTpl.currency = TFQ_CUR[v] ? v : 'EGP'; chqRenderUI(); chqSaveTpl(); }
 
 function chqToggleCross(on){
+  // v1168: لشيك ده بس — كل شيك جديد بيبدأ متسطّر
   _chqTpl.fields.cross.on = !!on;
   chqPaint();
-  chqSaveTpl();
 }
 
 // ── الظبط بالسحب ──────────────────────────────────────────────────
@@ -75411,56 +75648,106 @@ function cfgOpen(){
   cfgLoad();
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// ⚙️ v994: صفحة الإعدادات الجديدة — قايمة أقسام + قسم واحد ظاهر + بحث
-//   الكروت القديمة بتتنقل زي ما هي (بنفس الـ handlers) جوه أقسام،
-//   و«القيم والحدود» بقت قسم لكل مجموعة، بمفاتيح ووقت وأيام ووحدات.
-// ═══════════════════════════════════════════════════════════════════
-let _cfgRows = null, _cfgGroupSel = null, _setSel = null, _setQ = '', _setBuilt = false;
-const _SET_CATS = ['عام', 'الإعلانات وجوجل', 'المبيعات والعملاء', 'الشحن والتوصيل', 'المخزون والمشتريات', 'الماليات', 'أدوات وتقارير'];
-function _setCatOf(name){
-  const n = String(name || '');
-  if(/جوجل|Meta|إعلان|Winners|تقييم المنتجات|Merchant|فيد/i.test(n)) return 'الإعلانات وجوجل';
-  if(/بوسطة|شحن|توصيل|مندوب|مناديب|عقد/.test(n)) return 'الشحن والتوصيل';
-  if(/مورد|شراء|تحت البيع|مخزون|جرد|صلاحية|تموين|ترتيب/.test(n)) return 'المخزون والمشتريات';
-  if(/سلات|عملاء|طلبات|Talabat|كاشير|المحل|عروض|كود/.test(n)) return 'المبيعات والعملاء';
-  if(/خزنة|بنك|Paymob|Zoho|فلوس|مالي|شيكات/.test(n)) return 'الماليات';
-  return 'عام';
-}
-function _setIsAdmin(){ return currentUser?.username === 'admin' || currentUser?.role === 'admin'; }
-// الكروت القديمة → أقسام (بالعنوان) — اللي مايتعرفش بيروح «أخرى» عشان مايضيعش
-function _setClassify(el){
-  const id = el.id || '';
-  const t = (el.querySelector('h3,h4,span[style*="font-weight:900"],.card-header')?.textContent || el.textContent || '').slice(0, 160);
-  const fixed = { 'lk-settings':['security','الأمان والباسورد','🔒','عام'], 'tg-settings':['telegram','تيليجرام','🤖','عام'],
-    'ch-settings':['channels','قنوات البيع','📡','المبيعات والعملاء'], 'tc-settings':['treasury','أقسام حركات الخزنة','🏷️','الماليات'],
-    'pc-settings':['pricecheck','شاشة فحص السعر','🖥️','المبيعات والعملاء'], 'cr-settings':['courierfail','نسبة فشل التوصيل لكل مندوب','📊','أدوات وتقارير'],
-    'vc-settings':['visa','مراجعة فيزا الكاشير','🧾','أدوات وتقارير'], 'pm-settings':['paymob','تشخيص Paymob','🔑','أدوات وتقارير'],
-    'bosta-setup-banner2':['bosta','ربط بوسطة','🚚','الشحن والتوصيل'], 'bosta-setup-form':['bosta','ربط بوسطة','🚚','الشحن والتوصيل'] };
-  if(fixed[id]) return fixed[id];
-  if(el.querySelector('#users-list-admin')) return ['users','المستخدمين والصلاحيات','👥','عام'];
-  if(el.querySelector('#bwh-box') || /بوسطة|التحصيل/.test(t) || /بوسطة/.test(el.textContent.slice(0, 400))) return ['bosta','ربط بوسطة','🚚','الشحن والتوصيل'];
-  if(/الإشعارات/.test(t) && el.querySelector('.toggle')) return ['__hide'];
-  if(el.querySelector('#cfg-api2') || /خطوات ربط Shopify/.test(t)) return ['server','ربط Shopify والسيرفر','🔌','أدوات وتقارير'];
-  if(/الصيانة|مسحة حالات|Duplicates|المكرر/i.test(t)) return ['maint','أدوات الصيانة','🛠️','أدوات وتقارير'];
-  return ['other','أخرى','📁','أدوات وتقارير'];
-}
-function setShellOpen(){
-  const page = document.getElementById('page-settings');
-  if(!page || !_setIsAdmin()) return;
-  if(!_setBuilt){
-    _setBuilt = true;
-    // الكروت اللي على أول مستوى (أو اللي جوه شبكة .sg)
-    const blocks = [];
-    page.querySelectorAll('.card, #bosta-setup-banner2').forEach(el => {
-      const up = el.parentElement?.closest('.card');
-      if(up && page.contains(up)) return;
-      blocks.push(el);
-    });
-    const shell = document.createElement('div');
-    shell.id = 'set-shell';
-    shell.innerHTML = `<style>
-      #set-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;align-items:start}
+// ═══════════════════════════════════════════════════════════════════
+
+// ⚙️ v994: صفحة الإعدادات الجديدة — قايمة أقسام + قسم واحد ظاهر + بحث
+
+//   الكروت القديمة بتتنقل زي ما هي (بنفس الـ handlers) جوه أقسام،
+
+//   و«القيم والحدود» بقت قسم لكل مجموعة، بمفاتيح ووقت وأيام ووحدات.
+
+// ═══════════════════════════════════════════════════════════════════
+
+let _cfgRows = null, _cfgGroupSel = null, _setSel = null, _setQ = '', _setBuilt = false;
+
+const _SET_CATS = ['عام', 'الإعلانات وجوجل', 'المبيعات والعملاء', 'الشحن والتوصيل', 'المخزون والمشتريات', 'الماليات', 'أدوات وتقارير'];
+
+function _setCatOf(name){
+
+  const n = String(name || '');
+
+  if(/جوجل|Meta|إعلان|Winners|تقييم المنتجات|Merchant|فيد/i.test(n)) return 'الإعلانات وجوجل';
+
+  if(/بوسطة|شحن|توصيل|مندوب|مناديب|عقد/.test(n)) return 'الشحن والتوصيل';
+
+  if(/مورد|شراء|تحت البيع|مخزون|جرد|صلاحية|تموين|ترتيب/.test(n)) return 'المخزون والمشتريات';
+
+  if(/سلات|عملاء|طلبات|Talabat|كاشير|المحل|عروض|كود/.test(n)) return 'المبيعات والعملاء';
+
+  if(/خزنة|بنك|Paymob|Zoho|فلوس|مالي|شيكات/.test(n)) return 'الماليات';
+
+  return 'عام';
+
+}
+
+function _setIsAdmin(){ return currentUser?.username === 'admin' || currentUser?.role === 'admin'; }
+
+// الكروت القديمة → أقسام (بالعنوان) — اللي مايتعرفش بيروح «أخرى» عشان مايضيعش
+
+function _setClassify(el){
+
+  const id = el.id || '';
+
+  const t = (el.querySelector('h3,h4,span[style*="font-weight:900"],.card-header')?.textContent || el.textContent || '').slice(0, 160);
+
+  const fixed = { 'lk-settings':['security','الأمان والباسورد','🔒','عام'], 'tg-settings':['telegram','تيليجرام','🤖','عام'],
+
+    'ch-settings':['channels','قنوات البيع','📡','المبيعات والعملاء'], 'tc-settings':['treasury','أقسام حركات الخزنة','🏷️','الماليات'],
+
+    'pc-settings':['pricecheck','شاشة فحص السعر','🖥️','المبيعات والعملاء'], 'cr-settings':['courierfail','نسبة فشل التوصيل لكل مندوب','📊','أدوات وتقارير'],
+
+    'vc-settings':['visa','مراجعة فيزا الكاشير','🧾','أدوات وتقارير'], 'pm-settings':['paymob','تشخيص Paymob','🔑','أدوات وتقارير'],
+
+    'bosta-setup-banner2':['bosta','ربط بوسطة','🚚','الشحن والتوصيل'], 'bosta-setup-form':['bosta','ربط بوسطة','🚚','الشحن والتوصيل'] };
+
+  if(fixed[id]) return fixed[id];
+
+  if(el.querySelector('#users-list-admin')) return ['users','المستخدمين والصلاحيات','👥','عام'];
+
+  if(el.querySelector('#bwh-box') || /بوسطة|التحصيل/.test(t) || /بوسطة/.test(el.textContent.slice(0, 400))) return ['bosta','ربط بوسطة','🚚','الشحن والتوصيل'];
+
+  if(/الإشعارات/.test(t) && el.querySelector('.toggle')) return ['__hide'];
+
+  if(el.querySelector('#cfg-api2') || /خطوات ربط Shopify/.test(t)) return ['server','ربط Shopify والسيرفر','🔌','أدوات وتقارير'];
+
+  if(/الصيانة|مسحة حالات|Duplicates|المكرر/i.test(t)) return ['maint','أدوات الصيانة','🛠️','أدوات وتقارير'];
+
+  return ['other','أخرى','📁','أدوات وتقارير'];
+
+}
+
+function setShellOpen(){
+
+  const page = document.getElementById('page-settings');
+
+  if(!page || !_setIsAdmin()) return;
+
+  if(!_setBuilt){
+
+    _setBuilt = true;
+
+    // الكروت اللي على أول مستوى (أو اللي جوه شبكة .sg)
+
+    const blocks = [];
+
+    page.querySelectorAll('.card, #bosta-setup-banner2').forEach(el => {
+
+      const up = el.parentElement?.closest('.card');
+
+      if(up && page.contains(up)) return;
+
+      blocks.push(el);
+
+    });
+
+    const shell = document.createElement('div');
+
+    shell.id = 'set-shell';
+
+    shell.innerHTML = `<style>
+
+      #set-shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;align-items:start}
+
       @media(max-width:900px){#set-shell{grid-template-columns:1fr;gap:10px}}
       #set-nav-sel{display:none;width:100%;font-size:14px;font-weight:700;padding:9px 10px}
       @media(max-width:900px){
@@ -75470,137 +75757,265 @@ function setShellOpen(){
         #set-nav.q #set-nav-list{display:block;max-height:45vh;overflow:auto}
         #set-hd{flex-wrap:wrap} #set-title{font-size:15px !important}
       }
-      @media(max-width:600px){#set-shell .cfr{flex-wrap:wrap;padding:10px 12px}#set-shell .cfr>div:first-child{flex:1 1 100%}#set-shell .cfr .ctl{flex-wrap:wrap}}
-      #set-nav{position:sticky;top:12px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;max-height:calc(100vh - 110px);overflow:auto}
-      #set-nav .cat{font-size:10.5px;color:var(--muted);font-weight:800;margin:12px 6px 4px}
-      #set-nav .it{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;font-size:12.5px;font-weight:700}
-      #set-nav .it:hover{background:var(--bg)} #set-nav .it.on{background:var(--primary);color:#fff}
-      #set-nav .it .b{margin-inline-start:auto;white-space:nowrap;font-size:10px;background:#dbeafe;color:#1e40af;border-radius:6px;padding:0 6px}
-      #set-nav .it.on .b{background:rgba(255,255,255,.25);color:#fff}
-      .set-sec>.card,.set-sec>div{margin-bottom:14px}
-      .cfr{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border)}
-      .cfr:last-child{border-bottom:none} .cfr.chg{background:#eff6ff}
-      .cfr .nm{font-weight:800;font-size:13px} .cfr .nt{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.6}
+      @media(max-width:600px){#set-shell .cfr{flex-wrap:wrap;padding:10px 12px}#set-shell .cfr>div:first-child{flex:1 1 100%}#set-shell .cfr .ctl{flex-wrap:wrap}}
+
+      #set-nav{position:sticky;top:12px;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;max-height:calc(100vh - 110px);overflow:auto}
+
+      #set-nav .cat{font-size:10.5px;color:var(--muted);font-weight:800;margin:12px 6px 4px}
+
+      #set-nav .it{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;cursor:pointer;font-size:12.5px;font-weight:700}
+
+      #set-nav .it:hover{background:var(--bg)} #set-nav .it.on{background:var(--primary);color:#fff}
+
+      #set-nav .it .b{margin-inline-start:auto;white-space:nowrap;font-size:10px;background:#dbeafe;color:#1e40af;border-radius:6px;padding:0 6px}
+
+      #set-nav .it.on .b{background:rgba(255,255,255,.25);color:#fff}
+
+      .set-sec>.card,.set-sec>div{margin-bottom:14px}
+
+      .cfr{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border)}
+
+      .cfr:last-child{border-bottom:none} .cfr.chg{background:#eff6ff}
+
+      .cfr .nm{font-weight:800;font-size:13px} .cfr .nt{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.6}
+
       .cfr .ctl{display:flex;align-items:center;gap:6px;flex-shrink:0}
-      .cfr.wide{flex-wrap:wrap} .cfr.wide>div:first-child{flex:1 1 100%} .cfr.wide .ctl{flex:1 1 100%;flex-wrap:wrap}
-      .cfsw{width:42px;height:24px;border-radius:12px;background:#cbd5e1;position:relative;cursor:pointer;transition:background .15s;border:none;padding:0}
-      .cfsw::after{content:'';position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:right .15s}
-      .cfsw.on{background:#16a34a} .cfsw.on::after{right:21px}
-    </style>
-    <div id="set-nav"><input id="set-q" class="form-input" placeholder="🔎 دوّر في كل الإعدادات" style="width:100%;font-size:12px;margin-bottom:4px"
-      oninput="_setQ=this.value;setNavRender();setShow()"><select id="set-nav-sel" class="form-input" onchange="setPick(this.value)"></select><div id="set-nav-list"></div></div>
-    <div id="set-main"><div id="set-hd" style="display:flex;align-items:center;gap:10px;margin:2px 4px 12px">
-      <span id="set-title" style="font-weight:900;font-size:17px"></span><span id="set-chg"></span>
-      <span id="set-saved" style="margin-inline-start:auto;font-size:12px;color:#16a34a;opacity:0;transition:opacity .3s">✓ اتحفظ</span></div></div>`;
-    page.insertBefore(shell, page.firstChild);
-    const main = shell.querySelector('#set-main');
-    window._SET_SECS = {};
-    const sec = (key, title, icon, cat) => {
-      if(!_SET_SECS[key]){
-        const w = document.createElement('div'); w.className = 'set-sec'; w.dataset.sec = key; w.style.display = 'none'; main.appendChild(w);
-        _SET_SECS[key] = { key, title, icon, cat, el: w };
-      }
-      return _SET_SECS[key];
-    };
-    for(const el of blocks){
-      if(el.id === 'cfg-settings'){ sec('cfg', 'القيم والحدود', '⚙️', 'عام').el.appendChild(el); continue; }
-      const [k, title, icon, cat] = _setClassify(el);
-      if(k === '__hide'){ el.style.display = 'none'; continue; }
-      sec(k, title, icon, cat).el.appendChild(el);
-    }
-    // الشبكة القديمة .sg فضلت فاضية — نخفيها
-    page.querySelectorAll('.sg').forEach(g => { if(!g.querySelector('.card')) g.style.display = 'none'; });
-    try{ _setSel = localStorage.getItem('set_sel') || null; }catch(e){}
-  }
-  setNavRender(); setShow();
-}
-function _setCfgGroups(){
-  const g = [];
-  for(const r of (_cfgRows || [])){ if(!g.includes(r.group)) g.push(r.group); }
-  return g;
-}
-function setNavRender(){
-  const box = document.getElementById('set-nav-list'); if(!box) return;
-  const q = String(_setQ || '').trim().toLowerCase();
-  const items = [];
-  for(const s of Object.values(window._SET_SECS || {})){ if(s.key !== 'cfg') items.push({ key: s.key, title: s.title, icon: s.icon, cat: s.cat }); }
-  for(const g of _setCfgGroups()){
-    const rows = _cfgRows.filter(r => r.group === g), chg = rows.filter(r => r.changed).length;
-    const hit = q ? rows.filter(r => matchTokens(`${r.label} ${r.note || ''} ${g}`, q)).length : 0;
-    items.push({ key: 'cfg:' + g, title: g, icon: ({ 'الإعلانات وجوجل':'📣', 'الشحن والتوصيل':'🚚', 'المخزون والمشتريات':'📦', 'المبيعات والعملاء':'🛒', 'الماليات':'💰' })[_setCatOf(g)] || '⚙️', cat: _setCatOf(g), badge: q ? (hit || '') : (chg ? chg + ' معدّل' : ''), hit });
-  }
-  const vis = items.filter(i => !q || i.hit || matchTokens(i.title, q));
-  if(!_setSel || !items.some(i => i.key === _setSel)) _setSel = (items.find(i => i.key.startsWith('cfg:')) || items[0])?.key || null;
-  box.innerHTML = (q ? `<div class="it ${_setSel === '__search' ? 'on' : ''}" onclick="setPick('__search')">🔎 كل النتايج</div>` : '')
-    + _SET_CATS.map(c => {
-      const L = vis.filter(i => i.cat === c); if(!L.length) return '';
-      return `<div class="cat">${c}</div>` + L.map(i => `<div class="it ${_setSel === i.key && !(q && _setSel === '__search') ? 'on' : ''}" onclick="setPick('${escapeHtml(i.key).replace(/'/g, "\\'")}')">
-        <span style="width:18px;text-align:center">${i.icon}</span><span>${escapeHtml(i.title)}</span>${i.badge ? `<span class="b">${escapeHtml(String(i.badge))}</span>` : ''}</div>`).join('');
-    }).join('') || '<div style="padding:10px;color:var(--muted);font-size:12px">مفيش نتايج</div>';
-  // 📱 v995: نفس الأقسام كقايمة منسدلة للموبايل
-  const nav = document.getElementById('set-nav'); if(nav) nav.classList.toggle('q', !!q);
-  const sel = document.getElementById('set-nav-sel');
-  if(sel){
-    sel.innerHTML = _SET_CATS.map(c => {
-      const L = items.filter(i => i.cat === c); if(!L.length) return '';
-      return `<optgroup label="${escapeHtml(c)}">` + L.map(i => `<option value="${escapeHtml(i.key)}" ${_setSel === i.key ? 'selected' : ''}>${i.icon} ${escapeHtml(i.title)}${!q && i.badge ? ' · ' + escapeHtml(String(i.badge)) : ''}</option>`).join('') + '</optgroup>';
-    }).join('');
-  }
-}
-function setPick(k){ _setSel = k; try{ if(k !== '__search') localStorage.setItem('set_sel', k); }catch(e){} setNavRender(); setShow(); }
-function setShow(){
-  const S = window._SET_SECS || {}; if(!document.getElementById('set-main')) return;
-  const q = String(_setQ || '').trim();
-  let key = _setSel;
-  if(q && key && key.startsWith('cfg:')) key = '__search';
-  const isCfg = key && (key.startsWith('cfg:') || key === '__search');
-  for(const s of Object.values(S)) s.el.style.display = (isCfg ? s.key === 'cfg' : s.key === key) ? '' : 'none';
-  _cfgGroupSel = isCfg ? (key === '__search' ? '__search' : key.slice(4)) : null;
-  const t = document.getElementById('set-title'), c = document.getElementById('set-chg');
-  if(t) t.textContent = key === '__search' ? `نتايج «${q}»` : isCfg ? key.slice(4) : (S[key]?.title || '');
-  if(c){ const n = isCfg && key !== '__search' ? (_cfgRows || []).filter(r => r.group === key.slice(4) && r.changed).length : 0;
-    c.innerHTML = n ? `<span style="font-size:11px;background:#dbeafe;color:#1e40af;border-radius:7px;padding:2px 8px">${n} معدّل</span>` : ''; }
-  // كارت القيم: من غير هيدره القديم
-  const cs = document.getElementById('cfg-settings');
-  if(cs && isCfg){ const hd = cs.firstElementChild; if(hd && !hd.id) hd.style.display = 'none'; cfgRender(); }
-}
-function _cfgKind(r){
-  const L = `${r.label} ${r.note || ''}`;
-  if(r.type === 'text' && /_time$/.test(r.key) && /^\d{2}:\d{2}$/.test(String(r.value || ''))) return 'time';
-  if(r.key === 'ads_tg_week_day') return 'weekday';
-  if(r.type !== 'text' && (/\(1\/0\)|1 = أيوه|\(1 = /.test(L))) return 'bool';
-  return r.type === 'text' ? 'text' : 'num';
-}
-function _cfgUnit(r){
-  const l = String(r.label || '');
-  if(r.type === 'pct' || /%/.test(l)) return '%';
-  if(/\(ج\b|\(ج\/|بالجنيه|\(ج\)|ج\)/.test(l)) return 'ج';
-  if(/أيام|\(يوم|كام يوم|بالأيام/.test(l)) return 'يوم';
-  if(/دقيقة|دقايق/.test(l)) return 'دقيقة';
-  if(/ساعة/.test(l) && !/ميعاد|ساعة السحب/.test(l)) return 'ساعة';
-  return '';
-}
-const _cfgCleanLabel = l => String(l || '').replace(/\s*\(1\/0\)\s*/g, ' ').replace(/[؟?]\s*$/, '').replace(/\s*%\s*$/, '').trim();
-function _cfgRow(r){
-  const k = _cfgKind(r), u = _cfgUnit(r), key = r.key;
-  const days = ['الحد','الاتنين','التلات','الأربع','الخميس','الجمعة','السبت'];
-  let ctl;
-  if(k === 'bool') ctl = `<button class="cfsw ${Number(r.value) ? 'on' : ''}" onclick="cfgSet('${key}', this.classList.contains('on') ? '0' : '1')" title="${Number(r.value) ? 'شغّال' : 'مقفول'}"></button>`;
-  else if(k === 'time') ctl = `<input type="time" class="form-input" style="width:120px;direction:ltr" value="${escapeHtml(r.value)}" onchange="cfgSet('${key}', this.value)">`;
-  else if(k === 'weekday') ctl = `<select class="form-input" style="width:130px" onchange="cfgSet('${key}', this.value)">${days.map((d, i) => `<option value="${i}" ${Number(r.value) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+      .cfr.wide{flex-wrap:wrap} .cfr.wide>div:first-child{flex:1 1 100%} .cfr.wide .ctl{flex:1 1 100%;flex-wrap:wrap}
+
+      .cfsw{width:42px;height:24px;border-radius:12px;background:#cbd5e1;position:relative;cursor:pointer;transition:background .15s;border:none;padding:0}
+
+      .cfsw::after{content:'';position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:right .15s}
+
+      .cfsw.on{background:#16a34a} .cfsw.on::after{right:21px}
+
+    </style>
+
+    <div id="set-nav"><input id="set-q" class="form-input" placeholder="🔎 دوّر في كل الإعدادات" style="width:100%;font-size:12px;margin-bottom:4px"
+
+      oninput="_setQ=this.value;setNavRender();setShow()"><select id="set-nav-sel" class="form-input" onchange="setPick(this.value)"></select><div id="set-nav-list"></div></div>
+
+    <div id="set-main"><div id="set-hd" style="display:flex;align-items:center;gap:10px;margin:2px 4px 12px">
+
+      <span id="set-title" style="font-weight:900;font-size:17px"></span><span id="set-chg"></span>
+
+      <span id="set-saved" style="margin-inline-start:auto;font-size:12px;color:#16a34a;opacity:0;transition:opacity .3s">✓ اتحفظ</span></div></div>`;
+
+    page.insertBefore(shell, page.firstChild);
+
+    const main = shell.querySelector('#set-main');
+
+    window._SET_SECS = {};
+
+    const sec = (key, title, icon, cat) => {
+
+      if(!_SET_SECS[key]){
+
+        const w = document.createElement('div'); w.className = 'set-sec'; w.dataset.sec = key; w.style.display = 'none'; main.appendChild(w);
+
+        _SET_SECS[key] = { key, title, icon, cat, el: w };
+
+      }
+
+      return _SET_SECS[key];
+
+    };
+
+    for(const el of blocks){
+
+      if(el.id === 'cfg-settings'){ sec('cfg', 'القيم والحدود', '⚙️', 'عام').el.appendChild(el); continue; }
+
+      const [k, title, icon, cat] = _setClassify(el);
+
+      if(k === '__hide'){ el.style.display = 'none'; continue; }
+
+      sec(k, title, icon, cat).el.appendChild(el);
+
+    }
+
+    // الشبكة القديمة .sg فضلت فاضية — نخفيها
+
+    page.querySelectorAll('.sg').forEach(g => { if(!g.querySelector('.card')) g.style.display = 'none'; });
+
+    try{ _setSel = localStorage.getItem('set_sel') || null; }catch(e){}
+
+  }
+
+  setNavRender(); setShow();
+
+}
+
+function _setCfgGroups(){
+
+  const g = [];
+
+  for(const r of (_cfgRows || [])){ if(!g.includes(r.group)) g.push(r.group); }
+
+  return g;
+
+}
+
+function setNavRender(){
+
+  const box = document.getElementById('set-nav-list'); if(!box) return;
+
+  const q = String(_setQ || '').trim().toLowerCase();
+
+  const items = [];
+
+  for(const s of Object.values(window._SET_SECS || {})){ if(s.key !== 'cfg') items.push({ key: s.key, title: s.title, icon: s.icon, cat: s.cat }); }
+
+  for(const g of _setCfgGroups()){
+
+    const rows = _cfgRows.filter(r => r.group === g), chg = rows.filter(r => r.changed).length;
+
+    const hit = q ? rows.filter(r => matchTokens(`${r.label} ${r.note || ''} ${g}`, q)).length : 0;
+
+    items.push({ key: 'cfg:' + g, title: g, icon: ({ 'الإعلانات وجوجل':'📣', 'الشحن والتوصيل':'🚚', 'المخزون والمشتريات':'📦', 'المبيعات والعملاء':'🛒', 'الماليات':'💰' })[_setCatOf(g)] || '⚙️', cat: _setCatOf(g), badge: q ? (hit || '') : (chg ? chg + ' معدّل' : ''), hit });
+
+  }
+
+  const vis = items.filter(i => !q || i.hit || matchTokens(i.title, q));
+
+  if(!_setSel || !items.some(i => i.key === _setSel)) _setSel = (items.find(i => i.key.startsWith('cfg:')) || items[0])?.key || null;
+
+  box.innerHTML = (q ? `<div class="it ${_setSel === '__search' ? 'on' : ''}" onclick="setPick('__search')">🔎 كل النتايج</div>` : '')
+
+    + _SET_CATS.map(c => {
+
+      const L = vis.filter(i => i.cat === c); if(!L.length) return '';
+
+      return `<div class="cat">${c}</div>` + L.map(i => `<div class="it ${_setSel === i.key && !(q && _setSel === '__search') ? 'on' : ''}" onclick="setPick('${escapeHtml(i.key).replace(/'/g, "\\'")}')">
+
+        <span style="width:18px;text-align:center">${i.icon}</span><span>${escapeHtml(i.title)}</span>${i.badge ? `<span class="b">${escapeHtml(String(i.badge))}</span>` : ''}</div>`).join('');
+
+    }).join('') || '<div style="padding:10px;color:var(--muted);font-size:12px">مفيش نتايج</div>';
+
+  // 📱 v995: نفس الأقسام كقايمة منسدلة للموبايل
+
+  const nav = document.getElementById('set-nav'); if(nav) nav.classList.toggle('q', !!q);
+
+  const sel = document.getElementById('set-nav-sel');
+
+  if(sel){
+
+    sel.innerHTML = _SET_CATS.map(c => {
+
+      const L = items.filter(i => i.cat === c); if(!L.length) return '';
+
+      return `<optgroup label="${escapeHtml(c)}">` + L.map(i => `<option value="${escapeHtml(i.key)}" ${_setSel === i.key ? 'selected' : ''}>${i.icon} ${escapeHtml(i.title)}${!q && i.badge ? ' · ' + escapeHtml(String(i.badge)) : ''}</option>`).join('') + '</optgroup>';
+
+    }).join('');
+
+  }
+
+}
+
+function setPick(k){ _setSel = k; try{ if(k !== '__search') localStorage.setItem('set_sel', k); }catch(e){} setNavRender(); setShow(); }
+
+function setShow(){
+
+  const S = window._SET_SECS || {}; if(!document.getElementById('set-main')) return;
+
+  const q = String(_setQ || '').trim();
+
+  let key = _setSel;
+
+  if(q && key && key.startsWith('cfg:')) key = '__search';
+
+  const isCfg = key && (key.startsWith('cfg:') || key === '__search');
+
+  for(const s of Object.values(S)) s.el.style.display = (isCfg ? s.key === 'cfg' : s.key === key) ? '' : 'none';
+
+  _cfgGroupSel = isCfg ? (key === '__search' ? '__search' : key.slice(4)) : null;
+
+  const t = document.getElementById('set-title'), c = document.getElementById('set-chg');
+
+  if(t) t.textContent = key === '__search' ? `نتايج «${q}»` : isCfg ? key.slice(4) : (S[key]?.title || '');
+
+  if(c){ const n = isCfg && key !== '__search' ? (_cfgRows || []).filter(r => r.group === key.slice(4) && r.changed).length : 0;
+
+    c.innerHTML = n ? `<span style="font-size:11px;background:#dbeafe;color:#1e40af;border-radius:7px;padding:2px 8px">${n} معدّل</span>` : ''; }
+
+  // كارت القيم: من غير هيدره القديم
+
+  const cs = document.getElementById('cfg-settings');
+
+  if(cs && isCfg){ const hd = cs.firstElementChild; if(hd && !hd.id) hd.style.display = 'none'; cfgRender(); }
+
+}
+
+function _cfgKind(r){
+
+  const L = `${r.label} ${r.note || ''}`;
+
+  if(r.type === 'text' && /_time$/.test(r.key) && /^\d{2}:\d{2}$/.test(String(r.value || ''))) return 'time';
+
+  if(r.key === 'ads_tg_week_day') return 'weekday';
+
+  if(r.type !== 'text' && (/\(1\/0\)|1 = أيوه|\(1 = /.test(L))) return 'bool';
+
+  return r.type === 'text' ? 'text' : 'num';
+
+}
+
+function _cfgUnit(r){
+
+  const l = String(r.label || '');
+
+  if(r.type === 'pct' || /%/.test(l)) return '%';
+
+  if(/\(ج\b|\(ج\/|بالجنيه|\(ج\)|ج\)/.test(l)) return 'ج';
+
+  if(/أيام|\(يوم|كام يوم|بالأيام/.test(l)) return 'يوم';
+
+  if(/دقيقة|دقايق/.test(l)) return 'دقيقة';
+
+  if(/ساعة/.test(l) && !/ميعاد|ساعة السحب/.test(l)) return 'ساعة';
+
+  return '';
+
+}
+
+const _cfgCleanLabel = l => String(l || '').replace(/\s*\(1\/0\)\s*/g, ' ').replace(/[؟?]\s*$/, '').replace(/\s*%\s*$/, '').trim();
+
+function _cfgRow(r){
+
+  const k = _cfgKind(r), u = _cfgUnit(r), key = r.key;
+
+  const days = ['الحد','الاتنين','التلات','الأربع','الخميس','الجمعة','السبت'];
+
+  let ctl;
+
+  if(k === 'bool') ctl = `<button class="cfsw ${Number(r.value) ? 'on' : ''}" onclick="cfgSet('${key}', this.classList.contains('on') ? '0' : '1')" title="${Number(r.value) ? 'شغّال' : 'مقفول'}"></button>`;
+
+  else if(k === 'time') ctl = `<input type="time" class="form-input" style="width:120px;direction:ltr" value="${escapeHtml(r.value)}" onchange="cfgSet('${key}', this.value)">`;
+
+  else if(k === 'weekday') ctl = `<select class="form-input" style="width:130px" onchange="cfgSet('${key}', this.value)">${days.map((d, i) => `<option value="${i}" ${Number(r.value) === i ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+
   else if(key === 'notif_order_off_users') ctl = _cfgUserPick(key, r.value);
-  else if(r.type === 'text' && (r.max || 0) > 100) ctl = _cfgBigText(key, r.value, r.max, `cfgSet('${key}', this.value)`);
-  else if(r.type === 'text') ctl = `<input class="form-input" type="text" maxlength="${r.max || 60}" placeholder="فاضي = مقفول" style="width:220px;direction:ltr" value="${escapeHtml(r.value ?? '')}" onchange="cfgSet('${key}', this.value)">`;
-  else ctl = `<input class="form-input" type="number" step="any" inputmode="decimal" style="width:120px;direction:ltr;text-align:center;font-family:Roboto,sans-serif;font-weight:700" value="${r.value}" onchange="cfgSet('${key}', this.value)">`;
-  const defTxt = k === 'bool' ? (Number(r.def) ? 'شغّال' : 'مقفول') : k === 'weekday' ? days[Number(r.def)] || r.def : (r.def === '' ? 'فاضي' : r.def);
+  else if(r.type === 'text' && (r.max || 0) > 100) ctl = _cfgBigText(key, r.value, r.max, `cfgSet('${key}', this.value)`);
+
+  else if(r.type === 'text') ctl = `<input class="form-input" type="text" maxlength="${r.max || 60}" placeholder="فاضي = مقفول" style="width:220px;direction:ltr" value="${escapeHtml(r.value ?? '')}" onchange="cfgSet('${key}', this.value)">`;
+
+  else ctl = `<input class="form-input" type="number" step="any" inputmode="decimal" style="width:120px;direction:ltr;text-align:center;font-family:Roboto,sans-serif;font-weight:700" value="${r.value}" onchange="cfgSet('${key}', this.value)">`;
+
+  const defTxt = k === 'bool' ? (Number(r.def) ? 'شغّال' : 'مقفول') : k === 'weekday' ? days[Number(r.def)] || r.def : (r.def === '' ? 'فاضي' : r.def);
+
   const wide = key === 'notif_order_off_users' || (r.type === 'text' && (r.max || 0) >= 1000);
-  return `<div class="cfr ${r.changed ? 'chg' : ''} ${wide ? 'wide' : ''}" data-cfg-key="${key}">
-    <div style="flex:1;min-width:0"><div class="nm">${escapeHtml(_cfgCleanLabel(r.label))}${r.changed ? ' <span style="font-size:10.5px;color:#1d4ed8;font-weight:700">● معدّل</span>' : ''}
-      ${r.expired ? ' <span style="font-size:10.5px;color:#dc2626">⏰ العقد خلص</span>' : r.expiring ? ' <span style="font-size:10.5px;color:#92400e">⏳ قرب يخلص</span>' : ''}</div>
-      ${r.note ? `<div class="nt">${escapeHtml(r.note)}</div>` : ''}${r.expires ? `<div class="nt">لحد ${escapeHtml(r.expires)}</div>` : ''}</div>
-    <div class="ctl">${ctl}${u ? `<span style="font-size:12px;color:var(--muted);min-width:26px">${u}</span>` : ''}
-      ${r.changed ? `<button class="btn btn-ghost btn-xs" title="رجّعه للأصلي" onclick="cfgSet('${key}', null, true)">↩️ ${escapeHtml(String(defTxt))}</button>` : ''}</div></div>`;
-}
+  return `<div class="cfr ${r.changed ? 'chg' : ''} ${wide ? 'wide' : ''}" data-cfg-key="${key}">
+
+    <div style="flex:1;min-width:0"><div class="nm">${escapeHtml(_cfgCleanLabel(r.label))}${r.changed ? ' <span style="font-size:10.5px;color:#1d4ed8;font-weight:700">● معدّل</span>' : ''}
+
+      ${r.expired ? ' <span style="font-size:10.5px;color:#dc2626">⏰ العقد خلص</span>' : r.expiring ? ' <span style="font-size:10.5px;color:#92400e">⏳ قرب يخلص</span>' : ''}</div>
+
+      ${r.note ? `<div class="nt">${escapeHtml(r.note)}</div>` : ''}${r.expires ? `<div class="nt">لحد ${escapeHtml(r.expires)}</div>` : ''}</div>
+
+    <div class="ctl">${ctl}${u ? `<span style="font-size:12px;color:var(--muted);min-width:26px">${u}</span>` : ''}
+
+      ${r.changed ? `<button class="btn btn-ghost btn-xs" title="رجّعه للأصلي" onclick="cfgSet('${key}', null, true)">↩️ ${escapeHtml(String(defTxt))}</button>` : ''}</div></div>`;
+
+}
+
 // 🔔 v1077: اختيار المستخدمين بـ checkboxes — القيمة = usernames مفصولة بفاصلة
 let _cfgUsersCache = null;
 function _cfgUserPick(key, value){
@@ -75624,38 +76039,70 @@ async function _cfgUserPickSave(key){
   const v = [...box.querySelectorAll('input[data-u]:checked')].map(i => i.dataset.u).join(',');
   await cfgSet(key, v);
 }
-function cfgRender(){
-  const body = document.getElementById('cfg-body'); if(!body || !_cfgRows) return;
-  const q = String(_setQ || '').trim().toLowerCase();
-  let rows = _cfgRows;
-  if(_cfgGroupSel === '__search') rows = rows.filter(r => matchTokens(`${r.label} ${r.note || ''} ${r.group}`, q));
-  else if(_cfgGroupSel) rows = rows.filter(r => r.group === _cfgGroupSel);
-  const bad = _cfgRows.filter(r => r.expired);
-  const grp = [];
-  for(const r of rows){ let g = grp[grp.length - 1]; if(!g || g.n !== r.group){ g = { n: r.group, L: [] }; grp.push(g); } g.L.push(r); }
-  body.parentElement.style.padding = '0';
-  body.innerHTML = (bad.length ? `<div style="background:#fee2e2;color:#991b1b;font-size:12.5px;padding:10px 16px;border-bottom:1px solid #fca5a5">⏰ <b>${bad.length}</b> قيمة عقدها خلص: ${bad.map(x => escapeHtml(x.label)).join(' · ')}</div>` : '')
-    + (grp.map(g => (_cfgGroupSel === '__search' ? `<div style="padding:9px 16px 4px;font-size:11px;font-weight:800;color:var(--primary);background:var(--bg)">${escapeHtml(g.n)}</div>` : '') + g.L.map(_cfgRow).join('')).join('')
-       || '<div style="padding:20px;color:var(--muted)">مفيش إعدادات بالبحث ده</div>');
-}
-async function cfgSet(key, value, reset){
-  const send = async confirmed => {
-    const b = reset ? { key, reset: true } : { key, value, confirm: confirmed };
-    const r = await apiFetch('/api/config', 'POST', b);
-    if(r === null) throw new Error(_errText(_apiLastErr, 'النداء فشل'));
-    return r;
-  };
-  try{
-    let r = await send(false);
-    if(r?.need_confirm || (r?.error && /أكّدها/.test(r.error))){
-      if(!confirm(`القيمة دي بعيدة جداً عن الأصلي (${r.def}). متأكد؟`)){ cfgLoad(); return; }
-      r = await send(true);
-    }
-    if(r?.error) throw new Error(r.error);
-    const s = document.getElementById('set-saved'); if(s){ s.style.opacity = 1; clearTimeout(s._t); s._t = setTimeout(() => s.style.opacity = 0, 1800); }
-    await cfgLoad();
-  }catch(e){ toast('❌ ' + (e.message || e)); cfgLoad(); }
-}
+function cfgRender(){
+
+  const body = document.getElementById('cfg-body'); if(!body || !_cfgRows) return;
+
+  const q = String(_setQ || '').trim().toLowerCase();
+
+  let rows = _cfgRows;
+
+  if(_cfgGroupSel === '__search') rows = rows.filter(r => matchTokens(`${r.label} ${r.note || ''} ${r.group}`, q));
+
+  else if(_cfgGroupSel) rows = rows.filter(r => r.group === _cfgGroupSel);
+
+  const bad = _cfgRows.filter(r => r.expired);
+
+  const grp = [];
+
+  for(const r of rows){ let g = grp[grp.length - 1]; if(!g || g.n !== r.group){ g = { n: r.group, L: [] }; grp.push(g); } g.L.push(r); }
+
+  body.parentElement.style.padding = '0';
+
+  body.innerHTML = (bad.length ? `<div style="background:#fee2e2;color:#991b1b;font-size:12.5px;padding:10px 16px;border-bottom:1px solid #fca5a5">⏰ <b>${bad.length}</b> قيمة عقدها خلص: ${bad.map(x => escapeHtml(x.label)).join(' · ')}</div>` : '')
+
+    + (grp.map(g => (_cfgGroupSel === '__search' ? `<div style="padding:9px 16px 4px;font-size:11px;font-weight:800;color:var(--primary);background:var(--bg)">${escapeHtml(g.n)}</div>` : '') + g.L.map(_cfgRow).join('')).join('')
+
+       || '<div style="padding:20px;color:var(--muted)">مفيش إعدادات بالبحث ده</div>');
+
+}
+
+async function cfgSet(key, value, reset){
+
+  const send = async confirmed => {
+
+    const b = reset ? { key, reset: true } : { key, value, confirm: confirmed };
+
+    const r = await apiFetch('/api/config', 'POST', b);
+
+    if(r === null) throw new Error(_errText(_apiLastErr, 'النداء فشل'));
+
+    return r;
+
+  };
+
+  try{
+
+    let r = await send(false);
+
+    if(r?.need_confirm || (r?.error && /أكّدها/.test(r.error))){
+
+      if(!confirm(`القيمة دي بعيدة جداً عن الأصلي (${r.def}). متأكد؟`)){ cfgLoad(); return; }
+
+      r = await send(true);
+
+    }
+
+    if(r?.error) throw new Error(r.error);
+
+    const s = document.getElementById('set-saved'); if(s){ s.style.opacity = 1; clearTimeout(s._t); s._t = setTimeout(() => s.style.opacity = 0, 1800); }
+
+    await cfgLoad();
+
+  }catch(e){ toast('❌ ' + (e.message || e)); cfgLoad(); }
+
+}
+
 async function cfgLoad(){
   const body = document.getElementById('cfg-body');
   if(!body) return;
