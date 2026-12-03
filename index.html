@@ -10745,6 +10745,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
 <div class="page" id="page-hr-employees">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px">
     <h2 style="margin:0">👥 الموظفين</h2>
+    <button class="btn btn-ghost btn-sm" onclick="hrDeptManage()">🗂️ إدارة الأقسام</button>
     <button class="btn btn-primary btn-sm" onclick="openNewEmployee()">➕ إضافة موظف</button>
   </div>
 
@@ -11379,7 +11380,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
         <div class="form-group"><label>إيميل</label><input id="hr-emp-email" type="email" class="form-input"></div>
         <div class="form-group"><label>تاريخ الميلاد</label><input id="hr-emp-birth" type="date" class="form-input"></div>
         <div class="form-group"><label>تاريخ التعيين *</label><input id="hr-emp-hire" type="date" class="form-input" required></div>
-        <div class="form-group"><label>القسم</label><select id="hr-emp-dept" class="form-input"><option value="">— بدون قسم —</option></select></div>
+        <div class="form-group"><label>القسم</label><div style="display:flex;gap:6px"><select id="hr-emp-dept" class="form-input" style="flex:1"><option value="">— بدون قسم —</option></select>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="hrDeptQuickAdd()" title="قسم جديد" style="white-space:nowrap">+ قسم</button></div></div>
         <div class="form-group"><label>الوظيفة</label><input id="hr-emp-position" class="form-input"></div>
         <div class="form-group"><label>ربط بمندوب</label><select id="hr-emp-courier" class="form-input"><option value="">— بدون ربط —</option></select></div>
         <div class="form-group" style="grid-column:span 2"><label>العنوان</label><input id="hr-emp-address" class="form-input"></div>
@@ -12880,7 +12882,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1178';
+const UI_BUILD = 'v1179';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -60145,6 +60147,68 @@ function _hrSchedDef(){
     if(el) el.textContent = `${_t12(g('hr_work_in') || '09:00')} → ${_t12(g('hr_work_out') || '17:30')}`;
   }).catch(() => {});
 }
+// 🗂️ v1179: الأقسام — إضافة سريعة من شاشة الموظف + إدارة (تعديل/حذف)
+async function _hrDeptsReload(){
+  _hrDepartments = (await apiFetch('/api/hr/departments')) || [];
+  return _hrDepartments;
+}
+async function hrDeptQuickAdd(){
+  const name = (prompt('اسم القسم الجديد:') || '').trim(); if(!name) return;
+  try{
+    const r = await apiFetch('/api/hr/departments', 'POST', { name });
+    if(!r?.id) throw new Error(r?.error || 'فشل');
+    await _hrDeptsReload();
+    const sel = document.getElementById('hr-emp-dept');
+    sel.innerHTML = '<option value="">— بدون قسم —</option>' + _hrDepartments.map(d => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('');
+    sel.value = String(r.id);
+    toast('✅ القسم اتضاف واتختار');
+  }catch(e){ toast('❌ ' + e.message); }
+}
+async function hrDeptManage(){
+  let m = document.getElementById('m-hr-depts');
+  if(!m){
+    m = document.createElement('div'); m.id = 'm-hr-depts'; m.className = 'modal-overlay';
+    m.style.cssText = 'display:none;z-index:10012';
+    m.innerHTML = `<div class="modal" style="max-width:460px"><div class="modal-header"><h3 style="margin:0">🗂️ الأقسام</h3>
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('m-hr-depts').style.display='none'">✕</button></div>
+      <div class="modal-body"><div style="display:flex;gap:6px;margin-bottom:10px"><input id="hr-dept-new" class="form-input" placeholder="اسم قسم جديد"
+        onkeydown="if(event.key==='Enter')hrDeptAdd()"><button class="btn btn-primary btn-sm" onclick="hrDeptAdd()">+ إضافة</button></div>
+      <div id="hr-dept-list"></div></div></div>`;
+    document.body.appendChild(m);
+  }
+  m.style.display = 'flex';
+  await hrDeptRender();
+}
+async function hrDeptRender(){
+  const box = document.getElementById('hr-dept-list'); if(!box) return;
+  box.innerHTML = '<div style="color:var(--muted);padding:10px">⏳</div>';
+  try{ await _hrDeptsReload(); }catch(e){}
+  box.innerHTML = _hrDepartments.length ? _hrDepartments.map(d => `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px">
+      <b style="flex:1">${escapeHtml(d.name)}</b>
+      <span style="font-size:11.5px;color:var(--muted)"><span style="font-family:Roboto,sans-serif">${Number(d.employee_count) || 0}</span> موظف</span>
+      <button class="btn btn-ghost btn-xs" onclick="hrDeptRename(${d.id})">✏️</button>
+      <button class="btn btn-ghost btn-xs" style="color:var(--danger)" onclick="hrDeptDel(${d.id})">🗑️</button></div>`).join('')
+    : '<div style="color:var(--muted);text-align:center;padding:14px">مفيش أقسام لسه</div>';
+}
+async function hrDeptAdd(){
+  const el = document.getElementById('hr-dept-new'); const name = (el?.value || '').trim(); if(!name) return;
+  try{ const r = await apiFetch('/api/hr/departments', 'POST', { name }); if(!r?.id) throw new Error(r?.error || 'فشل');
+    el.value = ''; toast('✅ اتضاف'); hrDeptRender(); }catch(e){ toast('❌ ' + e.message); }
+}
+async function hrDeptRename(id){
+  const d = _hrDepartments.find(x => x.id === id); if(!d) return;
+  const name = (prompt('الاسم الجديد:', d.name) || '').trim(); if(!name || name === d.name) return;
+  try{ const r = await apiFetch('/api/hr/departments/' + id, 'PUT', { name }); if(!r?.success) throw new Error(r?.error || 'فشل');
+    toast('✅ اتعدّل'); hrDeptRender(); loadHrEmployees && loadHrEmployees(); }catch(e){ toast('❌ ' + e.message); }
+}
+async function hrDeptDel(id){
+  const d = _hrDepartments.find(x => x.id === id); if(!d) return;
+  if(Number(d.employee_count) > 0){ toast(`❌ القسم عليه ${d.employee_count} موظف — انقلهم الأول`); return; }
+  if(!confirm(`تحذف قسم «${d.name}»؟`)) return;
+  try{ const r = await apiFetch('/api/hr/departments/' + id, 'PUT', { active: false }); if(!r?.success) throw new Error(r?.error || 'فشل');
+    toast('🗑️ اتحذف'); hrDeptRender(); }catch(e){ toast('❌ ' + e.message); }
+}
+
 async function openNewEmployee(){
   // reset
   document.getElementById('hr-emp-id').value = '';
