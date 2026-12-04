@@ -12882,7 +12882,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1179';
+const UI_BUILD = 'v1180';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47112,10 +47112,10 @@ async function segListsLoad(){
   const L = r.lists || []; _seg.lists = L;
   $('seg-lists').innerHTML = L.length ? L.map(l => `<div class="wf-card ${_seg.cur === l.id ? 'on' : ''}" onclick="segOpen(${l.id})" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer;font-size:12.5px;${_seg.cur === l.id ? 'border-color:#6366f1;background:#eef2ff' : ''}">
       ${l.status === 'done' ? `<input type="checkbox" title="علّم عشان تدمج" ${(_seg.sel || []).includes(l.id) ? 'checked' : ''} onclick="event.stopPropagation();segSel(${l.id}, this.checked)">` : ''}
-      <span>${l.status === 'done' ? '✅' : l.status === 'error' ? '❌' : '⏳'}</span><b>${escapeHtml(l.name)}</b>
+      <span>${l.status === 'done' ? '✅' : l.status === 'error' ? '❌' : '⏳'}</span><b>${escapeHtml(l.name)}</b>${l.shop_seg_id ? `<span title="متبعتة لـ Shopify (OP ${l.id})" style="font-size:11px;background:#ecfdf5;color:#047857;border-radius:6px;padding:1px 6px;font-family:Roboto">📤 OP ${l.id}</span>` : ''}
       <span style="font-family:Roboto;color:var(--muted)">${l.status === 'done' ? l.n.toLocaleString('en-US') + ' عميل' : escapeHtml(l.progress || l.error || '')}</span>
       <span style="font-family:Roboto;color:var(--muted);font-size:11px">${new Date(l.created_at).toLocaleDateString('en-GB')}</span></div>`).join('') : '<span style="color:var(--muted);font-size:12.5px">لسه مفيش</span>';
-  if(L.some(l => l.status === 'running')){ clearTimeout(_seg.poll); _seg.poll = setTimeout(() => { segListsLoad(); if(_seg.cur) segOpen(_seg.cur, true); }, 3000); }
+  if(L.some(l => l.status === 'running' || l.shop_status === 'running')){ clearTimeout(_seg.poll); _seg.poll = setTimeout(() => { segListsLoad(); if(_seg.cur) segOpen(_seg.cur, true); }, 3000); }
 }
 // 🎯 v1145: بناء الجمهور — «اشترى» (أي واحد) − «ما عدا» + فلاتر
 const _segProdAll = new Map();
@@ -47241,7 +47241,7 @@ async function segOpen(id, quiet, local){
       <span style="margin-inline-start:auto"></span>
       ${l.src && !l.src.merged ? `<button class="btn btn-sm" title="نفس القواعد بأرقام النهارده" onclick="segRerun(${l.id})">🔁 طلّعها تاني</button><button class="btn btn-sm btn-ghost" title="حط القواعد دي فوق عشان تعدّلها" onclick="segEditRules(${l.id})">✏️ عدّل القواعد</button>` : ''}
       <button class="btn btn-sm" onclick="segExport()">📥 Excel</button>
-      <button class="btn btn-sm btn-ghost" style="color:var(--danger)" onclick="segDel(${l.id})">🗑️</button></div>${_segRulesTxt(l, meta)}${chBar}
+      <button class="btn btn-sm btn-ghost" style="color:var(--danger)" onclick="segDel(${l.id})">🗑️</button></div>${_segShopHtml(l)}${_segRulesTxt(l, meta)}${chBar}
     <div style="max-height:60vh;overflow:auto"><table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>#</th><th>الاسم</th><th>الموبايل</th><th>المدينة</th><th>عدد الطلبات</th><th>إجمالي المشتريات</th></tr></thead><tbody>
     ${rows.slice(0, 300).map((x, i) => `<tr><td style="font-family:Roboto">${i + 1}</td><td>${escapeHtml(x.name)}</td><td style="font-family:Roboto;direction:ltr;text-align:right">${x.phone || '<span style="color:#dc2626">—</span>'}</td><td>${escapeHtml(x.city || '')}</td><td style="font-family:Roboto">${x.orders}</td><td style="font-family:Roboto">${(x.spent || 0).toLocaleString('en-US')}</td></tr>`).join('')}
     </tbody></table>${rows.length > 300 ? `<div style="color:var(--muted);font-size:12px;margin-top:6px">ظاهر أول 300 — الباقي في الـ Excel</div>` : ''}</div>
@@ -47284,7 +47284,50 @@ function segEditRules(id){
   _seg.rules = { include:inc.map(back), exclude:(S.exclude || []).map(back), filt:{ ...(S.filt || {}) } };
   $('seg-name').value = l.name; segBuilderDraw(); window.scrollTo({ top:0, behavior:'smooth' });
 }
-async function segDel(id){ if(!confirm('تمسح اللستة دي؟')) return; await apiFetch('/api/seg/lists/' + id, 'DELETE'); _seg.cur = null; $('seg-view').style.display = 'none'; segListsLoad(); }
+// 📤 v1180: ابعت اللستة لـ Shopify كـ Segment (لـ Shopify Email) — تاج op-<id> وSegment «OP <id>»
+function _segShopHtml(l){
+  if(l.status !== 'done') return '';
+  const st = typeof l.shop_stats === 'string' ? JSON.parse(l.shop_stats || 'null') : l.shop_stats;
+  const n = v => Number(v || 0).toLocaleString('en-US');
+  const box = (inner, bg = '#f8fafc', bd = 'var(--border)') => `<div style="border:1px solid ${bd};background:${bg};border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:12.5px">${inner}</div>`;
+  if(l.shop_status === 'running') return box(`📤 Shopify: ⏳ ${escapeHtml(l.shop_progress || 'شغّال…')}`, '#eff6ff', '#bfdbfe');
+  if(!l.shop_seg_id) return box(`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span>📤 <b>Shopify Email</b> — ابعت اللستة دي كـ Segment تختاره وانت بتبعت الإيميل</span>
+      <button class="btn btn-sm btn-primary" style="margin-inline-start:auto" onclick="segShopSync(${l.id})">📤 ابعت لـ Shopify</button></div>
+      ${l.shop_error ? `<div style="color:var(--danger);margin-top:5px">❌ ${escapeHtml(l.shop_error)}</div>` : ''}`);
+  return box(`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span>📤 على Shopify: Segment <b style="font-family:Roboto">OP ${l.id}</b> · تاج <code style="font-family:Roboto">op-${l.id}</code></span>
+      <span style="color:var(--muted);font-family:Roboto;font-size:11.5px">${l.shop_synced_at ? 'آخر تحديث ' + new Date(l.shop_synced_at).toLocaleString('en-GB', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : ''}</span>
+      <span style="margin-inline-start:auto"></span>
+      <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" ${l.shop_auto ? 'checked' : ''} onchange="segShopAuto(${l.id}, this.checked)"> تحديث تلقائي يومي</label>
+      <button class="btn btn-sm" onclick="segShopSync(${l.id}, true)" title="يطلّع اللستة بأرقام النهارده ويحدّث التاجات">🔄 تحديث على Shopify</button>
+      <button class="btn btn-sm btn-ghost" style="color:var(--danger)" onclick="segShopRemove(${l.id})">🗑️ شيل من Shopify</button></div>
+    ${st ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;font-family:Roboto">
+      <span class="chip">👥 ${n(st.shopify)} على Shopify</span>
+      ${st.no_shopify ? `<span class="chip" title="عملاء ملهمش أكونت على Shopify">🚫 ${n(st.no_shopify)} مش على Shopify</span>` : ''}
+      <span class="chip">✉️ ${n(st.email)} معاهم إيميل</span>
+      <span class="chip" style="background:#ecfdf5;color:#047857;font-weight:700" title="Shopify Email بيبعت للمشتركين بس">✅ ${n(st.subscribed)} مشترك في الإيميلات</span>
+      ${st.added || st.removed ? `<span class="chip">＋${n(st.added)} · −${n(st.removed)}</span>` : ''}
+      ${st.failed ? `<span class="chip" style="color:var(--danger)">⚠️ ${n(st.failed)} فشلوا</span>` : ''}</div>` : ''}
+    ${l.shop_error ? `<div style="color:var(--danger);margin-top:5px">❌ ${escapeHtml(l.shop_error)}</div>` : ''}`, '#f0fdf4', '#bbf7d0');
+}
+async function segShopSync(id, refresh){
+  const r = await apiFetch(`/api/seg/lists/${id}/shopify`, 'POST', { refresh: !!refresh });
+  if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
+  toast('📤 بيتبعت لـ Shopify…'); segListsLoad(); setTimeout(() => segOpen(id, true), 800);
+}
+async function segShopAuto(id, on){
+  const r = await apiFetch(`/api/seg/lists/${id}/shopify`, 'POST', { auto: on, only_auto: true });
+  toast(r?.ok ? (on ? '🔁 هتتحدّث كل يوم' : 'اتقفل التحديث التلقائي') : '❌ ' + (r?.error || 'فشل'));
+}
+async function segShopRemove(id){
+  if(!confirm(`تشيل اللستة من Shopify؟\nالـ Segment «OP ${id}» هيتمسح والتاج op-${id} هيتشال من كل العملاء.`)) return;
+  toast('🗑️ بيشيل…');
+  const r = await apiFetch(`/api/seg/lists/${id}/shopify`, 'DELETE');
+  if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
+  toast(`✅ اتشالت من Shopify (${Number(r.untagged || 0).toLocaleString('en-US')} عميل)`); segListsLoad(); segOpen(id, true);
+}
+async function segDel(id){ if(!confirm('تمسح اللستة دي؟')) return; const _r = await apiFetch('/api/seg/lists/' + id, 'DELETE'); if(_r?.error){ toast('❌ ' + _r.error); return; } _seg.cur = null; $('seg-view').style.display = 'none'; segListsLoad(); }
 
 // ═══ 📣 v1139: حملات SMS ═══
 const _sc = { d:null, cur:null, poll:null };
