@@ -5799,8 +5799,12 @@ tr:hover td{background:#fafbff}
 <div class="page" id="page-item-analysis">
   <div class="card" style="margin-bottom:14px">
     <div style="padding:12px 14px;display:flex;gap:10px;align-items:end;flex-wrap:wrap">
+      <div><label style="display:block;font-size:11px;color:var(--muted);margin-bottom:3px">حلّل</label>
+        <div style="display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden">
+          <button id="ia-m-item" onclick="iaMode('item')" style="padding:8px 12px;border:0;font-weight:800;cursor:pointer;background:var(--accent);color:#fff">صنف</button>
+          <button id="ia-m-col" onclick="iaMode('col')" style="padding:8px 12px;border:0;font-weight:800;cursor:pointer;background:transparent;color:inherit">📚 كوليكشن</button></div></div>
       <div style="flex:1;min-width:240px">
-        <label style="display:block;font-size:11px;color:var(--muted);margin-bottom:3px;font-weight:700">الصنف (اسم / SKU / باركود)</label>
+        <label id="ia-q-lbl" style="display:block;font-size:11px;color:var(--muted);margin-bottom:3px;font-weight:700">الصنف (اسم / SKU / باركود)</label>
         <input id="ia-q" class="form-input" style="width:100%" placeholder="اكتب حرفين وهتطلع لك قايمة..." autocomplete="off"
                oninput="iaSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault();iaPickFirst();}">
 
@@ -12884,7 +12888,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1182';
+const UI_BUILD = 'v1183';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -71190,6 +71194,7 @@ window.addEventListener('scroll', _iaPlace, true);
 window.addEventListener('resize', _iaPlace);
 function _iaHide(){ const b=document.getElementById('ia-results'); if(b) b.style.display='none'; }
 function iaSearch(){
+  if(_iaMode === 'col') return iaColSearch();
   clearTimeout(_iaTmr);
   _iaPick = null;
   _iaTmr = setTimeout(async () => {
@@ -71228,14 +71233,124 @@ function iaChoose(i){
   _iaHide();
   iaRun();
 }
-function iaPickFirst(){ if(_iaCands.length) iaChoose(0); else iaRun(); }
+function iaPickFirst(){ if(_iaMode === 'col'){ if(_iaColCands.length) iaColChoose(0); return; } if(_iaCands.length) iaChoose(0); else iaRun(); }
 document.addEventListener('click', e => {
   const b = document.getElementById('ia-results');
   if(b && !b.contains(e.target) && e.target.id !== 'ia-q') b.style.display='none';
 });
 document.addEventListener('keydown', e => { if(e.key === 'Escape') _iaHide(); });
+// ══════ 📚 v1183: كوليكشن كامل — كل أصنافها + الكمية المقترحة (بالمعدل المحفوظ) + تعديل + PDF ══════
+let _iaMode = 'item', _iaCols = null, _iaColCands = [], _iaColPick = null, _iaCol = null;
+function iaMode(m){
+  _iaMode = m; _iaPick = null; _iaColPick = null; _iaHide();
+  $('ia-m-item').style.background = m === 'item' ? 'var(--accent)' : 'transparent'; $('ia-m-item').style.color = m === 'item' ? '#fff' : 'inherit';
+  $('ia-m-col').style.background = m === 'col' ? 'var(--accent)' : 'transparent'; $('ia-m-col').style.color = m === 'col' ? '#fff' : 'inherit';
+  $('ia-q-lbl').textContent = m === 'col' ? 'الكوليكشن' : 'الصنف (اسم / SKU / باركود)';
+  $('ia-q').placeholder = m === 'col' ? 'اكتب اسم الكوليكشن...' : 'اكتب حرفين وهتطلع لك قايمة...';
+  $('ia-q').value = ''; $('ia-out').innerHTML = ''; $('ia-q').focus();
+}
+async function iaColSearch(){
+  const box = _iaBox(), q = ($('ia-q').value || '').trim().toLowerCase();
+  _iaColPick = null;
+  if(!_iaCols){
+    box.innerHTML = '<div style="padding:11px;color:var(--muted);font-size:12px">⏳ بيجيب الكوليكشنز...</div>'; box.style.display = 'block'; _iaPlace();
+    const r = await apiFetch('/api/item-analysis/collections').catch(() => null);
+    if(!r?.ok){ box.innerHTML = `<div style="padding:11px;color:#dc2626;font-size:12px">${escapeHtml(r?.error || 'فشل')}</div>`; return; }
+    _iaCols = r.collections;
+  }
+  const tk = q.split(/\s+/).filter(Boolean);
+  _iaColCands = _iaCols.filter(c => tk.every(t => (c.title + ' ' + c.handle).toLowerCase().includes(t))).slice(0, 40);
+  if(!_iaColCands.length){ box.innerHTML = '<div style="padding:11px;color:var(--muted);font-size:12px">مفيش نتائج</div>'; box.style.display = 'block'; _iaPlace(); return; }
+  box.innerHTML = _iaColCands.map((c, i) => `<div onclick="iaColChoose(${i})" style="padding:9px 11px;border-bottom:1px solid var(--border);cursor:pointer;display:flex;justify-content:space-between;gap:9px"
+      onmouseover="this.style.background='var(--elev)'" onmouseout="this.style.background=''">
+      <b style="font-size:12.5px">${escapeHtml(c.title)}</b><span style="font-size:11px;color:var(--muted);font-family:Roboto,sans-serif">${_iaN(c.count)} منتج</span></div>`).join('');
+  box.style.display = 'block'; _iaPlace();
+}
+function iaColChoose(i){ const c = _iaColCands[i]; if(!c) return; _iaColPick = c; $('ia-q').value = c.title; _iaHide(); iaRunCol(); }
+async function iaRunCol(){
+  const box = $('ia-out');
+  if(!_iaColPick){ box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="card" style="padding:20px;text-align:center;color:var(--muted)">⏳ بيحسب كل أصناف الكوليكشن...</div>';
+  const r = await apiFetch(`/api/item-analysis/collection?id=${encodeURIComponent(_iaColPick.id)}&cover=${$('ia-cover').value || 30}&service=${$('ia-svc').value || 95}`).catch(e => ({ error:e.message }));
+  if(!r?.ok){ box.innerHTML = `<div class="card" style="padding:16px;color:#dc2626">${escapeHtml(r?.error || 'فشل')}</div>`; return; }
+  const keep = _iaCol && _iaCol.id === _iaColPick.id ? _iaCol.edit : {};   // تعديلاتك بتفضل لو غيّرت التغطية
+  _iaCol = { id:_iaColPick.id, ...r, edit:keep, showAll:_iaCol?.showAll || false, cost:_iaCol?.cost ?? true };
+  iaColRender();
+}
+const _iaColQty = x => _iaCol.edit[x.variant_id] ?? x.suggest;
+function iaColRender(){
+  const C = _iaCol, box = $('ia-out');
+  const rows = C.rows.filter(x => C.showAll || x.suggest > 0 || (C.edit[x.variant_id] ?? 0) > 0);
+  const hidden = C.rows.length - rows.length;
+  box.innerHTML = `<div class="card">
+    <div style="padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
+      <div style="flex:1;min-width:200px"><div style="font-weight:900;font-size:15px">📚 ${escapeHtml(C.title)}</div>
+        <div style="font-size:11.5px;color:var(--muted)">${_iaN(C.rows.length)} صنف · تغطية ${C.cover} يوم · خدمة ${C.service}% · المعدل المحفوظ (أيام التوفّر)${C.rates_ready ? '' : ' <b style="color:#dc2626">— المعدلات لسه بتتحسب</b>'}</div></div>
+      <label style="font-size:12px;display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" ${C.showAll ? 'checked' : ''} onchange="_iaCol.showAll=this.checked;iaColRender()"> اظهر اللي مقترحها صفر${hidden ? ` (${hidden})` : ''}</label>
+      <button class="btn btn-ghost btn-sm" onclick="_iaCol.edit={};iaColRender()">↺ رجّع المقترح</button>
+      <label style="font-size:12px;display:flex;gap:5px;align-items:center;cursor:pointer"><input type="checkbox" ${C.cost ? 'checked' : ''} onchange="_iaCol.cost=this.checked"> التكلفة في الـ PDF</label>
+      <button class="btn btn-primary btn-sm" onclick="iaColPdf()" style="font-weight:800">🖨️ PDF</button>
+    </div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
+      <thead><tr style="background:var(--elev);color:var(--muted);font-size:11px">
+        <th style="padding:8px;text-align:right">الصنف</th><th style="padding:8px">الرصيد</th><th style="padding:8px">جاي</th>
+        <th style="padding:8px" title="المعدل المحفوظ: آخر 30 و7 أيام كان الصنف موجود فيهم">المعدل/يوم</th><th style="padding:8px">يكفي</th>
+        <th style="padding:8px">المقترح</th><th style="padding:8px;width:90px">هطلب</th><th style="padding:8px">التكلفة</th><th style="padding:8px">الإجمالي</th></tr></thead>
+      <tbody>${rows.length ? rows.map(x => { const q = _iaColQty(x), ed = C.edit[x.variant_id] != null && C.edit[x.variant_id] !== x.suggest;
+        return `<tr style="border-top:1px solid var(--border)">
+        <td style="padding:7px 8px"><div style="display:flex;gap:8px;align-items:center">${x.image_url ? `<img src="${escapeHtml(_shopThumb(x.image_url, 64))}" style="width:32px;height:32px;object-fit:contain;background:#fff;border-radius:6px;flex:none">` : '<div style="width:32px;flex:none"></div>'}
+          <div><div style="font-weight:700">${escapeHtml(x.title)}</div><div style="font-size:10.5px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(x.barcode || x.sku || '')}</div></div></div></td>
+        <td style="text-align:center;font-family:Roboto,sans-serif;font-weight:700;color:${x.on_hand ? 'inherit' : '#dc2626'}">${_iaN(x.on_hand)}</td>
+        <td style="text-align:center;font-family:Roboto,sans-serif;color:var(--muted)">${x.on_order ? _iaN(x.on_order) : '—'}</td>
+        <td style="text-align:center;font-family:Roboto,sans-serif">${x.rate > 0 ? _iaN(x.rate, 2) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td style="text-align:center;font-family:Roboto,sans-serif;font-weight:700;color:${x.days_left == null ? 'var(--muted)' : x.days_left < 7 ? '#dc2626' : x.days_left < 14 ? '#d97706' : '#059669'}">${x.days_left == null ? '—' : x.days_left + ' يوم'}</td>
+        <td style="text-align:center;font-family:Roboto,sans-serif;color:var(--muted)" title="مدة التوريد ${x.lead} يوم · مخزون أمان ${x.safety}">${_iaN(x.suggest)}</td>
+        <td style="text-align:center"><input type="number" min="0" step="1" value="${q}" data-v="${x.variant_id}" oninput="iaColEdit(this)"
+            style="width:72px;text-align:center;font-family:Roboto,sans-serif;font-weight:800;padding:5px;border-radius:7px;border:1.5px solid ${ed ? '#7c3aed' : 'var(--border)'};background:var(--card);color:inherit"></td>
+        <td style="text-align:center;font-family:Roboto,sans-serif;color:var(--muted)">${x.cost ? _iaN(x.cost, 2) : '—'}</td>
+        <td style="text-align:center;font-family:Roboto,sans-serif;font-weight:700" id="iac-t-${x.variant_id}">${x.cost && q ? _iaN(x.cost * q, 2) : '—'}</td></tr>`; }).join('')
+        : '<tr><td colspan="9" style="padding:22px;text-align:center;color:var(--muted)">مفيش أصناف محتاجة طلب — علّم «اظهر اللي مقترحها صفر» لو عايز تضيف</td></tr>'}</tbody>
+    </table></div>
+    <div id="iac-foot" style="padding:11px 14px;border-top:1px solid var(--border);font-weight:800;display:flex;gap:18px;flex-wrap:wrap"></div></div>`;
+  iaColFoot();
+}
+function iaColEdit(el){
+  const v = el.dataset.v, x = _iaCol.rows.find(r => r.variant_id === v); if(!x) return;
+  const q = Math.max(0, Math.floor(Number(el.value) || 0));
+  _iaCol.edit[v] = q; el.style.borderColor = q !== x.suggest ? '#7c3aed' : 'var(--border)';
+  const t = document.getElementById('iac-t-' + v); if(t) t.textContent = x.cost && q ? _iaN(x.cost * q, 2) : '—';
+  iaColFoot();
+}
+function _iaColPicked(){ return _iaCol.rows.map(x => ({ ...x, qty:_iaColQty(x) })).filter(x => x.qty > 0); }
+function iaColFoot(){
+  const L = _iaColPicked(), q = L.reduce((a, x) => a + x.qty, 0), c = L.reduce((a, x) => a + (x.cost || 0) * x.qty, 0), noCost = L.filter(x => !x.cost).length;
+  const f = $('iac-foot'); if(f) f.innerHTML = `<span>📦 ${_iaN(L.length)} صنف</span><span>🔢 ${_iaN(q)} قطعة</span><span>💰 ${_iaN(c, 2)} ج بالتكلفة</span>${noCost ? `<span style="color:#b45309;font-weight:600">${noCost} صنف من غير تكلفة</span>` : ''}`;
+}
+function iaColPdf(){
+  const C = _iaCol, L = _iaColPicked(); if(!L.length){ toast('مفيش أصناف كميتها أكبر من صفر'); return; }
+  const showC = !!C.cost, tq = L.reduce((a, x) => a + x.qty, 0), tc = L.reduce((a, x) => a + (x.cost || 0) * x.qty, 0);
+  const d = new Date().toLocaleDateString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', year:'numeric' });
+  const N = (v, k) => Number(v).toLocaleString('en-US', { maximumFractionDigits:k ?? 0 });
+  const w = window.open('', '_blank'); if(!w){ toast('❌ المتصفح منع النافذة — اسمح بالـ popups'); return; }
+  w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>طلبية ${escapeHtml(C.title)} — ${d}</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<style>@page{ size:A4 portrait; margin:12mm; } *{ box-sizing:border-box; font-family:'Cairo',Arial,sans-serif; } body{ margin:0; color:#15171c; font-size:12px; }
+.hd{ display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #15171c; padding-bottom:8px; margin-bottom:10px; }
+.hd img{ height:38px; } .hd .t{ text-align:left; } .hd .t b{ font-size:16px; display:block; }
+table{ width:100%; border-collapse:collapse; } th{ background:#f1f5f9; font-size:11px; padding:6px; border:1px solid #cbd5e1; }
+td{ padding:5px 6px; border:1px solid #e2e8f0; } td.n{ text-align:center; font-family:Roboto,Arial,sans-serif; } tr{ page-break-inside:avoid; }
+tfoot td{ font-weight:900; background:#f8fafc; } .bc{ font-family:Roboto,Arial,sans-serif; color:#475569; font-size:11px; }</style></head><body>
+<div class="hd"><img src="${LOGO_B64}"><div class="t"><b>طلبية — ${escapeHtml(C.title)}</b><span style="font-family:Roboto,Arial">${d}</span></div></div>
+<table><thead><tr><th style="width:30px">#</th><th>الصنف</th><th style="width:130px">الباركود</th><th style="width:60px">الكمية</th>${showC ? '<th style="width:80px">التكلفة</th><th style="width:95px">الإجمالي</th>' : ''}</tr></thead>
+<tbody>${L.map((x, i) => `<tr><td class="n">${i + 1}</td><td>${escapeHtml(x.title)}</td><td class="n bc">${escapeHtml(x.barcode || x.sku || '')}</td><td class="n" style="font-weight:800">${N(x.qty)}</td>${showC ? `<td class="n">${x.cost ? N(x.cost, 2) : '—'}</td><td class="n">${x.cost ? N(x.cost * x.qty, 2) : '—'}</td>` : ''}</tr>`).join('')}</tbody>
+<tfoot><tr><td></td><td>الإجمالي · ${N(L.length)} صنف</td><td></td><td class="n">${N(tq)}</td>${showC ? `<td></td><td class="n">${N(tc, 2)}</td>` : ''}</tr></tfoot></table>
+</body></html>`);
+  w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 800);
+}
+
 
 async function iaRun(){
+  if(_iaMode === 'col') return iaRunCol();
   const q = ($('ia-q').value||'').trim();
   const box = $('ia-out');
   if(!q){ box.innerHTML=''; return; }
@@ -71289,7 +71404,7 @@ async function iaRun(){
           7 يوم <b>${_iaN(r.velocity.d7,1)}</b>/يوم · 30 يوم <b>${_iaN(r.velocity.d30,1)}</b> · 60 يوم <b>${_iaN(r.velocity.d60,1)}</b><br>
           الاتجاه <b style="color:${T}">${escapeHtml(r.velocity.trend)}${r.velocity.trend_pct?` ${r.velocity.trend_pct>0?'+':''}${r.velocity.trend_pct}%`:''}</b>
           <span style="color:var(--muted)">(الأسبوع مقابل الشهر)</span><br>
-          المستخدم في الحساب <b style="color:var(--accent)">${_iaN(r.velocity.used,2)}</b>/يوم
+          المستخدم في الحساب <b style="color:var(--accent)">${_iaN(r.velocity.used,2)}</b>/يوم${r.velocity.used_src === 'saved' ? ' <span style="font-size:10.5px;color:var(--muted)">(المعدل المحفوظ — أيام التوفّر)</span>' : ''}
           <span style="color:var(--muted)">— مرجّح للأقرب</span><br>
           التذبذب ±<b>${_iaN(r.velocity.sd,1)}</b>/يوم${r.velocity.cv!=null?` <span style="color:${r.velocity.cv>1?'#b45309':'var(--muted)'}">(معامل ${r.velocity.cv})</span>`:''}<br>
           باع في <b>${r.velocity.days_sold}</b> يوم من 90
