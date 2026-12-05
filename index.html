@@ -6421,6 +6421,8 @@ tr:hover td{background:#fafbff}
         <option value="created:asc">الأقدم تسجيلاً</option>
         <option value="changed:asc">الأقدم تغيّراً</option>
         <option value="total:asc">الإجمالي: الأقل الأول</option>
+        <option value="rate:desc">📈 المعدل: الأسرع بيعاً الأول</option>
+        <option value="days:asc">⏳ الأيام المتبقية: الأقل الأول</option>
         <option value="price:desc">السعر: الأغلى الأول</option>
         <option value="price:asc">السعر: الأرخص الأول</option>
         <option value="value:asc">قيمة المخزون: الأقل الأول</option>
@@ -12882,7 +12884,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1180';
+const UI_BUILD = 'v1181';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -38086,6 +38088,12 @@ function showSupplierDetails(supplierName){
 // ============================================================
 let _invItems = [];
 let _invWarehouses = [];
+// 📈 v1181: المعدل المحفوظ (آخر 30/7 يوم توفّر لكل مخزن) — { w, rates:{ vid:{ wh:[r30, r7] } } }
+let _invVel = null;
+function _invRateWh(item, wh){ const x = _invVel?.rates?.[String(item.variantId)]?.[wh]; if(!x) return 0; const w = Number(_invVel.w ?? 0.5); return w * (x[1] || 0) + (1 - w) * (x[0] || 0); }
+function _invRateTot(item){ const R = _invVel?.rates?.[String(item.variantId)]; if(!R) return 0; return Object.keys(R).reduce((t, wh) => t + _invRateWh(item, wh), 0); }
+function _invDaysLeft(item){ const r = _invRateTot(item); return r > 0 ? Math.max(0, item.totalQty || 0) / r : null; }
+function _invFmtRate(r){ return r >= 10 ? Math.round(r) : r >= 1 ? r.toFixed(1) : r.toFixed(2); }
 
 
 // ══════════════════════════════════════════════════════════════
@@ -38503,8 +38511,9 @@ async function refreshInventoryItems(){
   if(container) container.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)">⏳ جاري التحميل...</div>';
   
   try{
-    const items = await apiFetch('/api/inventory/items') || [];
-    _invItems = items;
+    const [items, vel] = await Promise.all([apiFetch('/api/inventory/items'), apiFetch('/api/velocity/rates').catch(() => null)]);
+    _invItems = items || [];
+    _invVel = vel && vel.rates ? vel : null;
     _invFillFilterLists();   // 🔎 v941
     renderInventoryTable();
     renderInventoryStats();
@@ -38678,6 +38687,8 @@ function renderInventoryTable(){
   const sv = i => sk === 'total' ? (i.totalQty || 0) : sk === 'price' ? Number(i.price || 0)
                 : sk === 'cost' ? (i.cost || -1) : sk === 'margin' ? (_mg(i) ?? (mul > 0 ? 1e9 : -1e9))
                 : sk === 'value' ? (i.totalQty || 0) * Number(i.price || 0)
+                : sk === 'rate' ? _invRateTot(i)
+                : sk === 'days' ? (_invDaysLeft(i) ?? (mul > 0 ? 1e9 : -1e9))
                 : sk.startsWith('wh:') ? (i.levels[sk.slice(3)]?.qty || 0) : null;
   const nm = i => _invSortName((i.productTitle || '') + ' ' + (i.variantTitle && i.variantTitle !== 'Default Title' ? i.variantTitle : ''));
   if(sk !== 'created' && sk !== 'changed') items.sort((a, b) => {
@@ -38719,8 +38730,14 @@ function renderInventoryTable(){
       const lvl = item.levels[w.id];
       const qty = lvl ? lvl.qty : 0;
       const color = qty <= 0 ? 'var(--danger)' : qty <= (lvl?.reorder || 0) ? 'var(--warn)' : 'var(--text)';
-      return `<td style="text-align:center;font-weight:700;color:${color}">${qty}</td>`;
+      const rt = _invRateWh(item, w.id), rr = _invVel?.rates?.[String(item.variantId)]?.[w.id];
+      return `<td style="text-align:center;font-weight:700;color:${color}">${qty}${rt > 0 ? `<div style="font-size:9.5px;font-weight:600;color:var(--muted);margin-top:1px" title="آخر 30 يوم توفّر: ${rr[0]}/يوم · آخر 7 أيام توفّر: ${rr[1]}/يوم">${_invFmtRate(rt)}/يوم</div>` : ''}</td>`;
     }).join('');
+    const rTot = _invRateTot(item), dl = _invDaysLeft(item);
+    const rateCell = `<td style="text-align:center;font-family:Roboto,sans-serif;font-weight:700">${rTot > 0 ? _invFmtRate(rTot) + '<span style="font-size:9.5px;color:var(--muted);font-weight:600"> /يوم</span>' : '<span style="color:var(--muted)">—</span>'}</td>`;
+    const daysCell = `<td style="text-align:center;font-family:Roboto,sans-serif;font-weight:800">${dl == null ? '<span style="color:var(--muted)">—</span>'
+      : (item.totalQty || 0) <= 0 ? '<span style="color:#dc2626;font-size:11px">خلص</span>'
+      : `<span style="color:${dl < 7 ? '#dc2626' : dl < 14 ? '#d97706' : '#059669'}">${dl >= 999 ? '+999' : Math.floor(dl)}</span><span style="font-size:9.5px;color:var(--muted);font-weight:600"> يوم</span>`}</td>`;
     
     const img = item.imageUrl 
       ? `<img src="${escapeHtml(_shopThumb(item.imageUrl, 72))}" loading="lazy" style="width:36px;height:36px;border-radius:6px;object-fit:cover;background:#f1f5f9">`
@@ -38738,6 +38755,7 @@ function renderInventoryTable(){
       </td>
       ${whCells}
       <td style="text-align:center;font-weight:800;font-size:14px">${item.totalQty}</td>
+      ${rateCell}${daysCell}
       <td style="text-align:center;font-family:Roboto,sans-serif;font-weight:700;color:#16a34a">${item.price!=null&&item.price!==''?Number(item.price).toLocaleString(undefined,{maximumFractionDigits:2})+' ج':'<span style="color:var(--muted)">—</span>'}</td>
       <td style="text-align:center;font-family:Roboto,sans-serif">${item.cost > 0 ? (() => { const pr = Number(item.price) || 0, m = pr > 0 ? Math.round((pr - item.cost) / pr * 1000) / 10 : null;
         return `<div style="font-weight:700">${Number(item.cost).toLocaleString(undefined,{maximumFractionDigits:2})} ج</div>` + (m == null ? '' : `<div style="font-size:10.5px;font-weight:700;color:${m < 0 ? '#dc2626' : m < 20 ? '#b45309' : '#059669'}" title="(السعر − التكلفة) ÷ السعر">${m}%</div>`); })()
@@ -38763,6 +38781,8 @@ function renderInventoryTable(){
           <th onclick="invSortBy('name')" style="text-align:right;padding:10px;font-size:11px;font-weight:700;color:var(--muted);cursor:pointer">المنتج${_invSortArrow('name')}</th>
           ${whCols}
           <th onclick="invSortBy('total')" style="text-align:center;padding:10px;font-size:11px;font-weight:700;color:var(--muted);width:80px;cursor:pointer">الإجمالي${_invSortArrow('total')}</th>
+          <th onclick="invSortBy('rate')" title="المعدل المحفوظ: متوسط البيع في آخر 30 و7 أيام كان الصنف موجود فيهم (كل المخازن) — نفس اقتراح الشراء" style="text-align:center;padding:10px;font-size:11px;font-weight:700;color:var(--muted);width:80px;cursor:pointer">المعدل${_invSortArrow('rate')}</th>
+          <th onclick="invSortBy('days')" title="الإجمالي ÷ المعدل" style="text-align:center;padding:10px;font-size:11px;font-weight:700;color:var(--muted);width:80px;cursor:pointer">الأيام المتبقية${_invSortArrow('days')}</th>
           <th onclick="invSortBy('price')" style="text-align:center;padding:10px;font-size:11px;font-weight:700;color:var(--muted);width:90px;cursor:pointer">سعر الموقع${_invSortArrow('price')}</th>
           <th onclick="invSortBy('cost')" title="التكلفة اللي السيستم بيحسب بيها الربح والهامش. للترتيب بالهامش: من قايمة الترتيب" style="text-align:center;padding:10px;font-size:11px;font-weight:700;color:var(--muted);width:95px;cursor:pointer">التكلفة / الهامش${_invSortArrow('cost')}${_invSortArrow('margin')}</th>
           <th style="text-align:center;padding:10px;font-size:11px;font-weight:700;color:var(--muted);width:100px">الحالة</th>
