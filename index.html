@@ -12884,7 +12884,7 @@ const PAGE_T={'ig-stories':'📸 ستوري إنستجرام','promo':'🏷️ �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1181';
+const UI_BUILD = 'v1182';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -38101,7 +38101,7 @@ function _invFmtRate(r){ return r >= 10 ? Math.round(r) : r >= 1 ? r.toFixed(1) 
 //   التوفير السالب = الباندل أغلى من شراء مكوّناته منفصلة. ده غلط
 //   تسعير حقيقي، فبيطلع أحمر وفوق القايمة.
 // ══════════════════════════════════════════════════════════════
-let _bnd = [], _bndSum = null, _bndOpen = {}, _bndDays = 30, _bndSoldErr = null;
+let _bnd = [], _bndSum = null, _bndOpen = {}, _bndDays = 30, _bndSoldErr = null, _bndReal = false;
 
 async function bndLoad(){
   const body = $('bnd-body');
@@ -38111,7 +38111,7 @@ async function bndLoad(){
     const r = await apiFetch('/api/bundles/list?days=' + d, 'GET');
     if(!r?.ok) throw new Error(r?.error || 'فشل');
     _bnd = r.rows || []; _bndSum = r.summary || null; _bndOpen = {};
-    _bndDays = r.days || d; _bndSoldErr = r.soldErr || null;
+    _bndDays = r.days || d; _bndSoldErr = r.soldErr || null; _bndReal = !!r.realSales;
     bndRender();
   }catch(e){
     body.innerHTML = `<div style="padding:22px;text-align:center;color:#dc2626">❌ ${escapeHtml(e.message||'الطلب فشل')}<br>
@@ -38186,8 +38186,8 @@ function bndRender(){
   ${_bndSoldErr ? `<div style="margin-top:9px;background:#fffbeb;color:#92400e;border:1px solid #fcd34d;border-radius:8px;padding:9px 12px;font-size:11.5px">
     ⚠️ حساب المبيعات فشل (${escapeHtml(_bndSoldErr)}) — باقي التقرير سليم.</div>` : ''}
   <div style="margin-top:9px;background:#eff6ff;color:#1e40af;border-radius:8px;padding:8px 12px;font-size:11.5px">
-    💡 المبيعات <b>مستنتجة من السعر</b>: شوبيفاي بتفكّ الباندل لمكوّناته وقت الأوردر فمابيسيبش أثر،
-    فبنعتبره اتباع لما مكوّناته تيجي في نفس الطلب ومجموع أسعارها يطابق سعره.${
+    ${_bndReal ? `💡 المبيعات <b>حقيقية</b> من علامة الباندل اللي شوبيفاي بيحطها على مكوّناته في الطلب. المخزون = أكبر عدد ممكن يتعمل من المكوّنات.` : `💡 المبيعات <b>مستنتجة من السعر</b>: شوبيفاي بتفكّ الباندل لمكوّناته وقت الأوردر فمابيسيبش أثر،
+    فبنعتبره اتباع لما مكوّناته تيجي في نفس الطلب ومجموع أسعارها يطابق سعره.`}${
     S.soldUnknown ? ` ${n(S.soldUnknown)} باندل مكوّناته من غير SKU فمش محسوبين.` : ''}</div>`;
 
   const list = _bndFiltered();
@@ -38210,7 +38210,9 @@ function bndRender(){
       <th style="padding:9px;width:100px">أرخص بـ</th>
       <th style="padding:9px;width:80px">النسبة</th>
       <th style="padding:9px;width:92px">باع ${n(_bndDays)}ي</th>
-      <th style="padding:9px;width:70px">مخزون</th>
+      <th style="padding:9px;width:80px" title="أكبر عدد ممكن يتعمل من المكوّنات (وتحته رصيد الباندل نفسه)">مخزون</th>
+      <th style="padding:9px;width:70px" title="مبيعات الباندل ÷ الأيام اللي كان ممكن يتعمل فيها">المعدل/يوم</th>
+      <th style="padding:9px;width:70px">الأيام المتبقية</th>
     </tr></thead><tbody>
     ${list.map((r, i) => {
       const bad  = r.saving < 0;
@@ -38247,11 +38249,16 @@ function bndRender(){
           typeof r.sold !== 'number'
             ? '<span style="color:var(--muted)" title="مكوّناته من غير SKU — مش قادرين نستنتج">—</span>'
             : r.sold > 0
-              ? `<b style="color:#0ea5e9">${n(r.sold)}</b> <span style="font-size:9px;color:var(--muted)">تقديري</span>`
+              ? `<b style="color:#0ea5e9">${n(r.sold)}</b>${r.soldReal ? '' : ' <span style="font-size:9px;color:var(--muted)">تقديري</span>'}`
               : '<span style="color:#b45309">٠</span>'}</td>
-        <td style="padding:8px;text-align:center;color:${(r.stock??0)<=0?'#dc2626':'inherit'}">${r.stock==null?'—':n(r.stock)}</td>
+        <td style="padding:8px;text-align:center" title="${r.buildable != null ? `رصيد الباندل نفسه: ${r.ownStock ?? 0}${r.limiting ? ' · بيحدّه ' + escapeHtml(r.limiting.title) + ' (' + r.limiting.can + ')' : ''}` : ''}">${r.buildable != null
+          ? `<b style="color:${r.buildable<=0?'#dc2626':'#6d28d9'};font-family:Roboto,sans-serif">${n(r.buildable)}</b><div style="font-size:9.5px;color:var(--muted)">نفسه ${n(r.ownStock ?? 0)}</div>`
+          : `<span style="color:${(r.stock??0)<=0?'#dc2626':'inherit'}">${r.stock==null?'—':n(r.stock)}</span>`}</td>
+        <td style="padding:8px;text-align:center;font-family:Roboto,sans-serif" title="${r.rate30 != null ? `آخر 30 يوم توفّر: ${r.rate30}/يوم · آخر 7 أيام: ${r.rate7}/يوم` : ''}">${r.rate > 0 ? Number(r.rate).toFixed(2) : '<span style="color:var(--muted)">—</span>'}</td>
+        <td style="padding:8px;text-align:center;font-family:Roboto,sans-serif;font-weight:800">${r.daysLeft == null ? '<span style="color:var(--muted)">—</span>'
+          : (r.buildable||0) <= 0 ? '<span style="color:#dc2626;font-size:11px">خلص</span>' : `<span style="color:${r.daysLeft<7?'#dc2626':r.daysLeft<14?'#d97706':'#059669'}">${r.daysLeft>=999?'+999':r.daysLeft}</span>`}</td>
       </tr>
-      ${open ? `<tr><td colspan="8" style="padding:0 10px 10px 10px;background:var(--elev)">
+      ${open ? `<tr><td colspan="10" style="padding:0 10px 10px 10px;background:var(--elev)">
         <table style="width:100%;border-collapse:collapse;font-size:11.5px">
           ${r.comps.map(c => `<tr style="border-bottom:1px solid var(--border)">
             <td style="padding:6px 8px">${escapeHtml(c.title)}${c.variantTitle?` · ${escapeHtml(c.variantTitle)}`:''}
@@ -66078,6 +66085,16 @@ const _po = { list:[], pick:null, edit:null, prev:null };
 const PO_CH = { web:'🌐 الموقع', store:'🏪 المحل', talabat:'🛵 طلبات' };
 const poN = v => v == null || v === '' ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits:2 });
 const poDT = d => d ? new Date(d).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '—';
+// 🧩 v1182: الباندل — رصيده نفسه + الممكن من المكوّنات + اللي بيحدّه + معدله
+function _poBndLine(b, rate){
+  if(!b) return '';
+  const wh = Object.entries(b.by_wh || {}).map(([k, v]) => `${escapeHtml(k)} ${v}`).join(' · ');
+  const r = rate ?? b.rate;
+  return `<div style="font-size:12px;margin-top:6px;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:6px 10px;line-height:1.8">🧩 <b>باندل</b> · رصيده نفسه <b style="font-family:Roboto">${poN(b.own)}</b>
+    · ممكن يتعمل <b style="font-family:Roboto;color:#6d28d9">${poN(b.buildable)}</b> من المكوّنات${wh ? ` <span style="color:var(--muted)">(${wh})</span>` : ''}
+    ${b.limiting ? ` · بيحدّه <b>${escapeHtml(b.limiting.title)}</b> <span style="font-family:Roboto">(${poN(b.limiting.can)})</span>` : ''}
+    · 📈 <b style="font-family:Roboto">${r ? Number(r).toFixed(2) : '0'}</b>/يوم <span style="color:var(--muted);font-size:11px" title="مبيعات الباندل ÷ الأيام اللي كان ممكن يتعمل فيها — آخر 30 و7 يوم">(30 يوم ${Number(b.rate30 || 0).toFixed(2)} · 7 أيام ${Number(b.rate7 || 0).toFixed(2)})</span></div>`;
+}
 function _poConds(o){
   const c = [];
   if(o.ends_at) c.push('📅 لحد ' + poDT(o.ends_at));
@@ -66107,8 +66124,9 @@ async function poLoad(){
         <span style="font-size:12px;color:var(--muted)">${o.status === 'scheduled' ? '⏳ يبدأ ' + poDT(o.starts_at) : 'بدأ ' + poDT(o.started_at)}${o.ended_at ? ' · خلص ' + poDT(o.ended_at) : ''}</span>
       </div>
       <div style="font-size:12px;margin-top:6px">🏁 ${escapeHtml(_poConds(o))}</div>
+      ${_poBndLine(o.bundle, o.status === 'active' ? o.rate : null)}
       ${o.status === 'active' ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;font-family:Roboto;font-size:12.5px">
-        <span class="chip">🛒 اتباع ${poN(o.sold)}${o.qty_limit ? ' / ' + o.qty_limit : ''}</span><span class="chip">📦 الرصيد ${poN(o.stock_now)}</span>
+        <span class="chip">🛒 اتباع ${poN(o.sold)}${o.qty_limit ? ' / ' + o.qty_limit : ''}</span><span class="chip">📦 ${o.bundle ? 'الممكن من المكوّنات' : 'الرصيد'} ${poN(o.stock_now)}</span>
         <span class="chip">📈 ${o.rate ? Number(o.rate).toFixed(1) + '/يوم' : 'مفيش معدل'}${days != null ? ' · يكفي ' + days + ' يوم' : ''}</span>
         ${o.eta ? `<span class="chip" style="background:#fff7ed">⏱️ متوقع يخلص ${poDT(o.eta)}</span>` : ''}
         ${o.would_end ? `<span class="chip" style="background:#fef2f2;color:#b91c1c">هيقفل في الفحص الجاي: ${escapeHtml(o.would_end)}</span>` : ''}</div>` : ''}
@@ -66322,8 +66340,8 @@ async function poPreview(){
     if(!$('pof-before').value) $('pof-before').value = P.web_price || ''; if(!$('pof-restore').value) $('pof-restore').value = P.web_price || ''; }
   const tal = document.querySelector('.pof-ch[value=talabat]'); if(tal && !P.talabat_links && !_po.edit){ tal.checked = false; tal.disabled = true; tal.parentElement.title = 'مش مربوط على طلبات'; }
   pk.innerHTML = `<div style="background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:8px 10px;line-height:1.9"><b>${escapeHtml(_po.pick.title)}</b> <span style="font-family:Roboto;color:var(--muted)">${escapeHtml(_po.pick.sku || '')}</span><br>
-    🌐 الموقع <b style="font-family:Roboto">${poN(P.web_price)}</b> · 🏪 المحل <b style="font-family:Roboto">${poN(P.store_price)}</b> · 📦 الرصيد <b style="font-family:Roboto">${poN(P.stock)}</b> · 📈 <b style="font-family:Roboto">${P.rate ? P.rate.toFixed(1) : 0}</b>/يوم${P.rate ? ` (يكفي ${Math.round(P.stock / P.rate)} يوم)` : ''}
-    ${P.near_expiry ? '<div style="color:#b91c1c">⚠️ عليه عرض قرب انتهاء شغال — مش هينفع</div>' : ''}${!P.talabat_links ? '<div style="color:var(--muted)">🛵 مش مربوط على طلبات</div>' : ''}</div>`;
+    🌐 الموقع <b style="font-family:Roboto">${poN(P.web_price)}</b> · 🏪 المحل <b style="font-family:Roboto">${poN(P.store_price)}</b> · 📦 ${P.bundle ? 'الممكن من المكوّنات' : 'الرصيد'} <b style="font-family:Roboto">${poN(P.stock)}</b> · 📈 <b style="font-family:Roboto">${P.rate ? P.rate.toFixed(1) : 0}</b>/يوم${P.rate ? ` (يكفي ${Math.round(P.stock / P.rate)} يوم)` : ''}
+    ${P.bundle ? _poBndLine(P.bundle, P.rate) : ''}${P.near_expiry ? '<div style="color:#b91c1c">⚠️ عليه عرض قرب انتهاء شغال — مش هينفع</div>' : ''}${!P.talabat_links ? '<div style="color:var(--muted)">🛵 مش مربوط على طلبات</div>' : ''}</div>`;
   if(!price){ el.innerHTML = ''; return; }
   const L = [];
   if(ch.includes('web')) L.push(`🌐 الموقع: ${poN(P.web_price)} ← <b>${poN(price)}</b>${price >= P.web_price && !Number($('pof-before').value) ? ' <span style="color:#b45309">(مش أقل من الحالي — مفيش شطب)</span>' : ''}`);
