@@ -7185,6 +7185,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
   <style>.mt-l{display:block;font-size:12px;font-weight:700;margin-top:6px}.mt-l .form-input,.mt-l textarea{margin-top:3px}</style>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
     <h2 style="margin:0;flex:1">🔧 صيانة المكن</h2>
+    <button class="btn" onclick="mtRequests()">🌐 طلبات الموقع <span id="mtr-badge" style="display:none;background:#dc2626;color:#fff;border-radius:99px;padding:0 7px;font-family:Roboto;font-size:11px"></span></button>
+    <button class="btn" onclick="mtFormEdit()">📝 فورم الموقع</button>
     <button class="btn" onclick="mtIntakers()">🛵 المناديب</button>
     <button class="btn" onclick="mtCollections()">💰 التحصيلات</button>
     <button class="btn btn-primary" onclick="mtNew()">＋ استلام مكنة</button>
@@ -12948,7 +12950,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1188';
+const UI_BUILD = 'v1189';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -32252,6 +32254,7 @@ async function loadMaintenancePage(){
   const box = document.getElementById('mt-list'); if(!box) return;
 
   try{ await mtCfg(); }catch(e){ box.innerHTML = `<div style="padding:30px;text-align:center;color:var(--danger)">❌ ${escapeHtml(e.message)}</div>`; return; }
+  _mtrBadge();
 
   const q = document.getElementById('mt-q').value.trim(), st = document.getElementById('mt-st').value;
 
@@ -32317,15 +32320,16 @@ function _mtShrink(f){ return new Promise((ok, no) => { const img = new Image();
 
   c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); c.toBlob(b => b ? ok(b) : no(new Error('صورة')), 'image/jpeg', .8); }; img.onerror = no; img.src = URL.createObjectURL(f); }); }
 
-async function mtNew(){
+async function mtNew(rq){
 
-  const c = await mtCfg();
+  const c = await mtCfg(); _mt.reqId = rq?.id || null;
 
   _mtModal('mt-new', `<h3 style="margin:0 0 10px">🔧 استلام مكنة صيانة</h3>
+    <div id="mn-req" style="${rq ? '' : 'display:none;'}background:#eff6ff;color:#1e40af;border-radius:8px;padding:7px 10px;font-size:12.5px;margin-bottom:8px">${rq ? '🌐 من طلب الموقع <b style="font-family:Roboto">' + escapeHtml(rq.no) + '</b>' : ''}</div>
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
 
-      <input id="mn-name" class="form-input" placeholder="اسم العميل *"><input id="mn-phone" class="form-input" placeholder="التليفون *" inputmode="tel" style="direction:ltr;text-align:right">
+      <input id="mn-name" class="form-input" placeholder="اسم العميل *"><input id="mn-phone" class="form-input" placeholder="التليفون *" inputmode="tel" style="direction:ltr;text-align:right" onchange="_mtReqByPhone(this.value)">
 
       <input id="mn-model" class="form-input" placeholder="نوع/موديل المكنة *"><input id="mn-serial" class="form-input" placeholder="السيريال (اختياري)" style="direction:ltr;text-align:right">
 
@@ -32359,6 +32363,22 @@ async function mtNew(){
 
 }
 
+// 🌐 v1189: طلب من الموقع ← بيملا الاستلام
+function _mtReqFill(rq){
+  const a = Object.fromEntries((rq.answers || []).map(x => [x.id, x.value])), set = (id, v) => { const e = document.getElementById(id); if(e && v && !e.value) e.value = v; };
+  set('mn-name', rq.name); set('mn-phone', rq.phone); set('mn-model', [a.brand, a.model].filter(Boolean).join(' ')); set('mn-serial', a.serial); set('mn-problem', a.problem);
+  const extra = (rq.answers || []).filter(x => !['brand', 'model', 'serial', 'problem', 'place'].includes(x.id)).map(x => x.label + ': ' + x.value).join(' · ');
+  _mt.reqNote = extra; _mt.reqId = rq.id;
+  const b = document.getElementById('mn-req'); if(b){ b.style.display = ''; b.innerHTML = '🌐 من طلب الموقع <b style="font-family:Roboto">' + escapeHtml(rq.no) + '</b>' + (rq.photos?.length ? ` · 📷 ${rq.photos.length} صورة من العميل هتتنقل` : ''); }
+}
+async function _mtReqByPhone(ph){
+  if(_mt.reqId || String(ph).replace(/\D/g, '').length < 10) return;
+  const r = await apiFetch('/api/mt/requests?status=open&phone=' + encodeURIComponent(ph)).catch(() => null);
+  const rq = r?.requests?.[0]; if(!rq) return;
+  const b = document.getElementById('mn-req'); if(!b) return;
+  b.style.display = ''; b.innerHTML = `🌐 العميل ده عنده طلب من الموقع <b style="font-family:Roboto">${escapeHtml(rq.no)}</b> — <a href="#" onclick="event.preventDefault();_mtReqFill(_mt.reqCand)">املا منه واربطه</a>`;
+  _mt.reqCand = rq;
+}
 async function mtCreate(){
 
   const v = id => document.getElementById(id).value.trim(), err = m => { const e = document.getElementById('mn-err'); e.textContent = '❌ ' + m; e.style.display = ''; };
@@ -32379,14 +32399,116 @@ async function mtCreate(){
 
       condition:v('mn-cond'), acc:[...document.querySelectorAll('.mn-acc:checked')].map(x => x.value), other_acc:v('mn-other'), photos,
 
-      deposit:dep ? { amount:dep, method:v('mn-depm') } : null });
+      deposit:dep ? { amount:dep, method:v('mn-depm') } : null, request_id:_mt.reqId || null, notes:_mt.reqId ? (_mt.reqNote || '') : '' });
 
     if(!r || r.error) throw new Error(r?.error || 'مانفعش');
 
+    _mt.reqId = null; _mt.reqNote = '';
     document.getElementById('mt-new').remove(); toast('✅ اتسجّلت ' + r.ticket.no); loadMaintenancePage(); mtOpen(r.ticket.id, true);
 
   }catch(e){ err(e.message); go.disabled = false; go.textContent = '💾 سجّل الاستلام'; }
 
+}
+
+async function _mtrBadge(){
+  try{ const r = await apiFetch('/api/mt/requests?status=new&q='); const n = r?.counts?.new || 0, b = document.getElementById('mtr-badge');
+    if(b){ b.style.display = n ? '' : 'none'; b.textContent = n; } }catch(_){}
+}
+async function mtRequests(st){
+  st = st || _mt.rqSt || 'open'; _mt.rqSt = st;
+  const r = await apiFetch('/api/mt/requests?status=' + st); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش'));
+  _mt.rqs = r.requests; const S = r.statuses, tk = encodeURIComponent(localStorage.admin_token || '');
+  const tabs = [['open', 'المفتوحة'], ...Object.entries(S).map(([k, x]) => [k, x.l]), ['all', 'الكل']].map(([k, l]) =>
+    `<button class="btn btn-sm" style="${k === st ? 'background:#1e293b;color:#fff' : ''}" onclick="mtRequests('${k}')">${l}${r.counts[k] ? ' <b style="font-family:Roboto">' + r.counts[k] + '</b>' : ''}</button>`).join(' ');
+  const card = q => `<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-family:Roboto">${escapeHtml(q.no)}</b><b>${escapeHtml(q.name || '')}</b>
+        <span style="font-family:Roboto;direction:ltr">${escapeHtml(q.phone || '')}</span>
+        <span style="background:${q.status_c}22;color:${q.status_c};border-radius:99px;padding:1px 9px;font-size:12px;font-weight:800">${escapeHtml(q.status_l)}</span>
+        ${q.ticket_no ? `<span style="font-size:12px">← تذكرة <b style="font-family:Roboto">${escapeHtml(q.ticket_no)}</b></span>` : ''}
+        <span style="margin-inline-start:auto;font-size:11px;color:var(--muted);font-family:Roboto">${_mtDate(q.created_at)}</span></div>
+      <div style="font-size:13px;margin-top:5px">📍 ${escapeHtml(q.place_name || '—')}${q.expected_at ? ` · 📅 جاي <b style="font-family:Roboto">${q.expected_at}</b>` : ''}</div>
+      <div style="font-size:13px;margin-top:3px;line-height:1.7">${(q.answers || []).filter(x => x.id !== 'place').map(x => `<span style="color:var(--muted)">${escapeHtml(x.label)}:</span> ${escapeHtml(x.value)}`).join('<br>')}</div>
+      ${q.photos.length ? `<div style="display:flex;gap:6px;margin-top:6px">${q.photos.map(p => `<img src="${API_URL}/api/mt/req-media/${p}?token=${tk}" style="width:70px;height:70px;object-fit:cover;border-radius:8px;cursor:pointer" onclick="window.open(this.src)">`).join('')}</div>` : ''}
+      ${(q.log || []).length ? `<div style="font-size:11.5px;color:var(--muted);margin-top:6px">${q.log.map(l => `• ${escapeHtml(l.note)} — ${escapeHtml(l.by)} <span style="font-family:Roboto">${_mtDate(l.at)}</span>`).join('<br>')}</div>` : ''}
+      ${q.cancel_reason ? `<div style="font-size:12px;color:#991b1b;margin-top:4px">سبب الإلغاء: ${escapeHtml(q.cancel_reason)}</div>` : ''}
+      ${q.open ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <a class="btn btn-sm" href="tel:${escapeHtml(q.phone)}">📞 اتصل</a>
+        <a class="btn btn-sm" target="_blank" href="https://wa.me/2${escapeHtml(q.phone)}">💬 واتساب</a>
+        <button class="btn btn-sm" onclick="mtReqSt(${q.id},'contacted')">☎️ اتكلمنا معاه</button>
+        <button class="btn btn-sm" onclick="mtReqSched(${q.id})">📅 جاي يوم…</button>
+        <button class="btn btn-sm" onclick="mtReqNote(${q.id})">📝 ملاحظة</button>
+        <button class="btn btn-sm btn-primary" onclick="mtReqConvert(${q.id})">📥 وصلت — استلام</button>
+        <button class="btn btn-sm" style="color:#dc2626" onclick="mtReqCancel(${q.id})">✕ إلغاء</button></div>` : ''}
+    </div>`;
+  document.getElementById('mt-rq')?.remove();
+  _mtModal('mt-rq', `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h3 style="margin:0;flex:1">🌐 طلبات الصيانة من الموقع</h3><button class="btn btn-sm" onclick="document.getElementById('mt-rq').remove()">✕</button></div>
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">${tabs}</div>
+    ${r.requests.length ? r.requests.map(card).join('') : '<div style="padding:30px;text-align:center;color:var(--muted)">مفيش طلبات</div>'}`, 760);
+  _mtrBadge();
+}
+async function _mtReqPatch(id, body){ const r = await apiFetch('/api/mt/requests/' + id, 'PATCH', body); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش')); toast('✅ اتسجّل'); mtRequests(); }
+function mtReqSt(id, st){ _mtReqPatch(id, { status:st }); }
+function mtReqSched(id){ const d = prompt('جاي يجيبها يوم كام؟ (YYYY-MM-DD)', new Date(Date.now() + 864e5).toISOString().slice(0, 10)); if(d) _mtReqPatch(id, { status:'scheduled', expected_at:d.trim() }); }
+function mtReqNote(id){ const n = prompt('ملاحظة'); if(n) _mtReqPatch(id, { note:n }); }
+function mtReqCancel(id){ const n = prompt('سبب الإلغاء؟'); if(n) _mtReqPatch(id, { status:'cancelled', cancel_reason:n }); }
+async function mtReqConvert(id){ const q = (_mt.rqs || []).find(x => x.id === id); if(!q) return; document.getElementById('mt-rq')?.remove(); await mtNew(q); _mtReqFill(q); }
+
+// 📝 v1189: محرر فورم الصيانة على الموقع
+async function mtFormEdit(){
+  const r = await apiFetch('/api/mt/web-form'); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش'));
+  _mt.wf = r.form; _mt.wfDef = r; _mtFormRender();
+}
+const _MTF_T = { text:'نص', phone:'موبايل', select:'قايمة اختيار', textarea:'كلام طويل', photos:'صور', place:'مكان التسليم' };
+function _mtFormRender(){
+  const f = _mt.wf, core = _mt.wfDef.core, T = _mt.wfDef.types, e = escapeHtml;
+  const fRow = (x, i) => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:6px;display:grid;grid-template-columns:1.4fr 1fr auto;gap:6px;align-items:center">
+      <input class="form-input" value="${e(x.label)}" onchange="_mt.wf.fields[${i}].label=this.value" placeholder="اسم الخانة">
+      <select class="form-input" ${core.includes(x.id) ? 'disabled' : ''} onchange="_mt.wf.fields[${i}].type=this.value;_mtFormRender()">${T.map(t => `<option value="${t}" ${t === x.type ? 'selected' : ''}>${_MTF_T[t] || t}</option>`).join('')}</select>
+      <span style="display:flex;gap:4px;white-space:nowrap"><button class="btn btn-sm" onclick="_mtfMove(${i},-1)">↑</button><button class="btn btn-sm" onclick="_mtfMove(${i},1)">↓</button>${core.includes(x.id) ? '' : `<button class="btn btn-sm" style="color:#dc2626" onclick="_mt.wf.fields.splice(${i},1);_mtFormRender()">🗑️</button>`}</span>
+      <label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" ${x.req || core.includes(x.id) ? 'checked' : ''} ${core.includes(x.id) ? 'disabled' : ''} onchange="_mt.wf.fields[${i}].req=this.checked"> إجباري</label>
+      ${core.includes(x.id) ? '<span style="font-size:11px;color:var(--muted)">أساسية — مينفعش تتشال</span>' : `<label style="font-size:12px;display:flex;gap:4px;align-items:center"><input type="checkbox" ${x.hidden ? 'checked' : ''} onchange="_mt.wf.fields[${i}].hidden=this.checked"> مخفية</label>`}
+      <span></span>
+      ${['text', 'textarea', 'phone'].includes(x.type) ? `<input class="form-input" style="grid-column:1/-1" value="${e(x.ph || '')}" onchange="_mt.wf.fields[${i}].ph=this.value" placeholder="مثال يظهر جوه الخانة (اختياري)">` : ''}
+      ${x.type === 'select' ? `<textarea class="form-input" rows="2" style="grid-column:1/-1" onchange="_mt.wf.fields[${i}].options=this.value.split('\n').map(s=>s.trim()).filter(Boolean)" placeholder="الاختيارات — كل واحد في سطر">${e((x.options || []).join('\n'))}</textarea>` : ''}
+      ${x.type === 'photos' ? `<label style="font-size:12px;grid-column:1/-1">أقصى عدد صور <input class="form-input" type="number" min="1" max="6" style="width:70px" value="${x.max || 3}" onchange="_mt.wf.fields[${i}].max=+this.value"></label>` : ''}
+    </div>`;
+  const pRow = (p, i) => `<div style="border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:6px;display:grid;grid-template-columns:1fr 1fr;gap:6px">
+      <input class="form-input" value="${e(p.name)}" onchange="_mt.wf.places[${i}].name=this.value" placeholder="اسم المكان">
+      <input class="form-input" value="${e(p.hours || '')}" onchange="_mt.wf.places[${i}].hours=this.value" placeholder="المواعيد">
+      <input class="form-input" style="grid-column:1/-1" value="${e(p.address || '')}" onchange="_mt.wf.places[${i}].address=this.value" placeholder="العنوان">
+      <input class="form-input" value="${e(p.map || '')}" onchange="_mt.wf.places[${i}].map=this.value" placeholder="لينك جوجل ماب (اختياري)" style="direction:ltr">
+      <span style="display:flex;gap:8px;align-items:center"><label style="font-size:12px"><input type="checkbox" ${p.hidden ? 'checked' : ''} onchange="_mt.wf.places[${i}].hidden=this.checked"> مخفي</label>
+        <button class="btn btn-sm" style="color:#dc2626" onclick="_mt.wf.places.splice(${i},1);_mtFormRender()">🗑️</button></span></div>`;
+  const inp = (k, l, ph, ta) => `<label class="mt-l">${l}${ta ? `<textarea class="form-input" rows="${ta}" style="width:100%" onchange="_mt.wf.${k}=this.value" placeholder="${e(ph || '')}">${e(f[k] || '')}</textarea>` : `<input class="form-input" style="width:100%" value="${e(f[k] ?? '')}" onchange="_mt.wf.${k}=this.value" placeholder="${e(ph || '')}">`}</label>`;
+  document.getElementById('mt-wf')?.remove();
+  _mtModal('mt-wf', `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h3 style="margin:0;flex:1">📝 فورم الصيانة على الموقع</h3>
+      <label style="display:flex;gap:6px;align-items:center;font-weight:800"><input type="checkbox" ${f.on !== false ? 'checked' : ''} onchange="_mt.wf.on=this.checked"> الفورم شغال</label>
+      <button class="btn btn-sm" onclick="document.getElementById('mt-wf').remove()">✕</button></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">أي تعديل هنا بيظهر على cafelax.com/pages/maintenance على طول بعد الحفظ.</div>
+    <div style="font-weight:800;margin:10px 0 6px">الخانات (بالترتيب)</div>${f.fields.map(fRow).join('')}
+    <button class="btn btn-sm" onclick="_mt.wf.fields.splice(_mt.wf.fields.length-1,0,{id:'f'+Date.now().toString(36),label:'خانة جديدة',type:'text',req:false});_mtFormRender()">＋ خانة</button>
+    <div style="font-weight:800;margin:14px 0 6px">أماكن التسليم</div>${f.places.map(pRow).join('')}
+    <button class="btn btn-sm" onclick="_mt.wf.places.push({id:'p'+Date.now().toString(36),name:'',address:'',hours:''});_mtFormRender()">＋ مكان</button>
+    <div style="font-weight:800;margin:14px 0 6px">الشروط والأحكام (العميل لازم يوافق قبل الإرسال)</div>
+    ${inp('terms_title', 'العنوان')}${inp('terms_label', 'جملة الموافقة جنب المربع')}
+    ${inp('terms', 'الشروط — كل شرط في سطر (فاضي = نفس شروط إيصال الصيانة)', _mt.wfDef.default_terms.join('\n'), 6)}
+    <div style="font-weight:800;margin:14px 0 6px">الرسائل</div>
+    ${inp('button', 'كلام زرار الإرسال')}
+    ${inp('success', 'رسالة بعد الإرسال — {no} رقم الطلب · {name} · {place} · {address} · {hours}', '', 4)}
+    ${inp('closed', 'رسالة لما الفورم مقفول', '', 2)}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${inp('wa', 'رقم واتساب لزرار «كلّمنا» بعد الإرسال (فاضي = مفيش زرار)', '01xxxxxxxxx')}${inp('wa_text', 'الرسالة الجاهزة في الواتساب')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${inp('prefix', 'بادئة رقم الطلب')}${inp('rate_ip', 'أقصى طلبات من نفس الجهاز في الساعة')}</div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn btn-primary" style="flex:1" onclick="mtFormSave()">💾 احفظ</button>
+      <button class="btn" onclick="mtFormReset()">↺ رجّع الافتراضي</button></div>`, 820);
+}
+function _mtfMove(i, d){ const a = _mt.wf.fields, j = i + d; if(j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; _mtFormRender(); }
+async function mtFormSave(){
+  const r = await apiFetch('/api/mt/web-form', 'PUT', { form:_mt.wf }); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش'));
+  _mt.wf = r.form; toast('✅ اتحفظ — ظاهر على الموقع'); _mtFormRender();
+}
+async function mtFormReset(){
+  if(!confirm('ترجّع الفورم للإعدادات الافتراضية؟')) return;
+  const r = await apiFetch('/api/mt/web-form', 'DELETE'); if(!r || r.error) return toast('❌ ' + (r?.error || 'مانفعش')); _mt.wf = r.form; toast('✅'); _mtFormRender();
 }
 
 const _MT_NEXT = { received:['at_obour', 'at_center'], at_obour:['at_center'], at_center:['quoted'], quoted:['approved', 'rejected'], approved:['done'], rejected:['ready'], done:['ready'], ready:['delivered'], delivered:[] };
