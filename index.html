@@ -8063,7 +8063,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <span id="seg-msg" style="font-size:12.5px;color:var(--muted)"></span>
     </div>
   </div>
-  <div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b>📂 اللستات</b><button id="seg-merge-btn" class="btn btn-sm" style="display:none" onclick="segMerge()">🔗 ادمج المختار</button><button id="seg-minus-btn" class="btn btn-sm" style="display:none" onclick="segMerge(true)">➖ الأولى ناقص الباقي</button><span id="seg-sel-hint" style="font-size:11.5px;color:var(--muted)"></span></div><div id="seg-lists" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
+  <div class="card" style="padding:12px 14px;margin-bottom:12px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b>📂 اللستات</b><button id="seg-merge-btn" class="btn btn-sm" style="display:none" title="أي حد موجود في أي لستة منهم" onclick="segMerge()">🔗 جمع</button><button id="seg-and-btn" class="btn btn-sm" style="display:none" title="بس اللي موجود في كل اللستات المختارة" onclick="segMerge(false,true)">∩ المشترك</button><button id="seg-minus-btn" class="btn btn-sm" style="display:none" onclick="segMerge(true)">➖ الأولى ناقص الباقي</button><span id="seg-sel-hint" style="font-size:11.5px;color:var(--muted)"></span></div><div id="seg-lists" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
   <div class="card" id="seg-view" style="padding:12px 14px;display:none"></div>
 </div>
 <!-- 📣 v1139: حملات SMS -->
@@ -12950,7 +12950,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1191';
+const UI_BUILD = 'v1192';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47372,7 +47372,11 @@ function segBuilderDraw(){
         <option value="gt" ${op === 'gt' ? 'selected' : ''}>أكتر من</option><option value="lt" ${op === 'lt' ? 'selected' : ''}>أقل من</option><option value="between" ${op === 'between' ? 'selected' : ''}>بين</option></select>
       ${op === 'lt' ? nin(k + '_max', ph) : nin(k + '_min', ph)}${op === 'between' ? ' و ' + nin(k + '_max', ph) : ''}</div>`; };
   $('seg-builder').innerHTML = `
-    <div style="font-weight:800;font-size:13px;margin-bottom:6px">✅ اشترى <span style="font-weight:400;color:var(--muted);font-size:11.5px">— أي حد يحقق شرط واحد من دول يدخل (والمكرر مرة واحدة)</span></div>
+    <div style="font-weight:800;font-size:13px;margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">✅ اشترى
+      ${R.include.length > 1 ? `<span style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:12px">
+        <button class="btn btn-sm" style="border:none;border-radius:0;${R.inc_mode !== 'all' ? 'background:#1e293b;color:#fff' : ''}" onclick="_seg.rules.inc_mode='any';segBuilderDraw()">أي واحد منهم (OR)</button>
+        <button class="btn btn-sm" style="border:none;border-radius:0;${R.inc_mode === 'all' ? 'background:#1e293b;color:#fff' : ''}" onclick="_seg.rules.inc_mode='all';segBuilderDraw()">كلهم (AND)</button></span>` : ''}
+      <span style="font-weight:400;color:var(--muted);font-size:11.5px">— ${R.inc_mode === 'all' && R.include.length > 1 ? 'لازم يكون اشترى من كل شرط فيهم' : 'أي حد يحقق شرط واحد من دول يدخل (والمكرر مرة واحدة)'}</span></div>
     ${R.include.map((r, i) => row('include', r, i)).join('')}<button class="btn btn-sm" onclick="_seg.rules.include.push(_segRuleNew());segBuilderDraw()">＋ شرط «اشترى»</button>
     <div style="font-weight:800;font-size:13px;margin:12px 0 6px">🚫 ما عدا اللي اشترى <span style="font-weight:400;color:var(--muted);font-size:11.5px">— أي حد يحقق واحد من دول يتشال</span></div>
     ${R.exclude.map((r, i) => row('exclude', r, i)).join('')}<button class="btn btn-sm" onclick="_seg.rules.exclude.push(_segRuleNew());segBuilderDraw()">＋ «ما عدا»</button>
@@ -47428,9 +47432,10 @@ async function segRun(){
   if(!inc.length){ toast('حط شرط «اشترى» واحد على الأقل (كوليكشن أو صنف أو «أي حاجة»)'); return; }
   if([...inc, ...exc].some(r => r.when !== 'ever' && !(Number(r.days) > 0))){ toast('اكتب عدد الأيام في الشرط'); return; }
   const I = inc.map(_segRuleOut), E = exc.map(_segRuleOut);
-  const name = ($('seg-name').value.trim() || (I.map(x => x.label).join(' + ') + E.map(x => ' − ' + x.label).join(''))).slice(0, 120);
+  const andMode = R.inc_mode === 'all' && I.length > 1;
+  const name = ($('seg-name').value.trim() || (I.map(x => x.label).join(andMode ? ' ∩ ' : ' + ') + E.map(x => ' − ' + x.label).join(''))).slice(0, 120);
   const filt = {}; for(const [k, v] of Object.entries(R.filt || {})){ if(v === '' || v == null || (Array.isArray(v) && !v.length) || v === false) continue; filt[k] = v; }
-  const r = await apiFetch('/api/seg/run', 'POST', { include:I, exclude:E, filt, name });
+  const r = await apiFetch('/api/seg/run', 'POST', { include:I, exclude:E, filt, name, inc_mode:andMode ? 'all' : 'any' });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
   _seg.cur = r.id; $('seg-msg').textContent = '⏳ بيجيب من شوبيفاي… ممكن ياخد دقيقة';
   segListsLoad(); segOpen(r.id, true);
@@ -47494,11 +47499,11 @@ function segExport(){
   XLSX.writeFile(wb, `عملاء_${String(_seg.name || 'كوليكشن').replace(/[^\w؀-ۿ-]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 function segSel(id, on){ _seg.sel = (_seg.sel || []).filter(x => x !== id); if(on) _seg.sel.push(id); const n = _seg.sel.length;
-  $('seg-merge-btn').style.display = n >= 2 ? '' : 'none'; $('seg-merge-btn').textContent = `🔗 ادمج المختار (${n})`; $('seg-minus-btn').style.display = n >= 2 ? '' : 'none';
+  $('seg-merge-btn').style.display = n >= 2 ? '' : 'none'; $('seg-merge-btn').textContent = `🔗 جمع (${n})`; $('seg-and-btn').style.display = n >= 2 ? '' : 'none'; $('seg-and-btn').textContent = `∩ المشترك (${n})`; $('seg-minus-btn').style.display = n >= 2 ? '' : 'none';
   const L = _seg.lists || []; $('seg-sel-hint').textContent = n >= 2 ? `الأولى: «${(L.find(l => l.id === _seg.sel[0]) || {}).name || ''}»` : ''; }
-async function segMerge(minus){
+async function segMerge(minus, and){
   const S = _seg.sel || [];
-  const r = await apiFetch('/api/seg/merge', 'POST', minus ? { ids:[S[0]], minus:S.slice(1) } : { ids:S });
+  const r = await apiFetch('/api/seg/merge', 'POST', minus ? { ids:[S[0]], minus:S.slice(1) } : { ids:S, mode:and ? 'and' : 'or' });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
   toast(`✅ لستة واحدة: ${r.n.toLocaleString('en-US')} عميل`); _seg.sel = []; segSel(0, false); _seg.cur = r.id; await segListsLoad(); segOpen(r.id);
 }
@@ -47521,7 +47526,7 @@ function segEditRules(id){
   const back = x => ({ items:[...(x.cols || []).map(c => ({ t:'c', id:c, title:((_seg.cols || []).find(z => z.id === c) || {}).title || 'كوليكشن' })), ...(x.pids || []).map(p => ({ t:'p', id:p, title:[..._segProdAll].find(([k, v]) => v === String(p))?.[0] || ('صنف ' + p) }))],
     any:!!x.any, when:x.when || 'ever', days:x.days || '' });
   const inc = Array.isArray(S.include) ? S.include : [{ cols:[...(S.collection_ids || []), ...(S.collection_id ? [S.collection_id] : [])], pids:S.product_ids || [] }];
-  _seg.rules = { include:inc.map(back), exclude:(S.exclude || []).map(back), filt:{ ...(S.filt || {}) } };
+  _seg.rules = { include:inc.map(back), exclude:(S.exclude || []).map(back), filt:{ ...(S.filt || {}) }, inc_mode:S.inc_mode === 'all' ? 'all' : 'any' };
   $('seg-name').value = l.name; segBuilderDraw(); window.scrollTo({ top:0, behavior:'smooth' });
 }
 // 📤 v1180: ابعت اللستة لـ Shopify كـ Segment (لـ Shopify Email) — تاج op-<id> وSegment «OP <id>»
