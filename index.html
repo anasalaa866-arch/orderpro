@@ -12950,7 +12950,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1189';
+const UI_BUILD = 'v1190';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -71556,9 +71556,12 @@ const CU_RISK = { high:['🔴 High','#dc2626'], medium:['🟠 Medium','#d97706']
 const CU_ST = { delivered:['اتسلّم','#059669'], refused:['رفض استلام','#dc2626'], cancelled:['اتلغى','#64748b'], open:['مفتوح','#2563eb'] };
 function cuDeb(){ clearTimeout(_cu.tmr); _cu.tmr = setTimeout(() => cuLoad(0), 350); }
 async function cuOpen(){
-  if(!_cu.facets){ const f = await apiFetch('/api/customers/facets').catch(() => null); if(f?.ok){ _cu.facets = f;
-    $('cu-area').innerHTML = '<option value="">🗺️ كل المناطق</option>' + f.areas.map(a => `<option value="${escapeHtml(a.area)}">${escapeHtml(a.area)} (${_cuN(a.n)})</option>`).join(''); } }
-  cuLoad(_cu.off || 0);
+  // 🔧 v1190: الجدول بيتحمّل على طول — المناطق في الخلفية (كان بيستنى المناطق الأول)
+  if($('cu-table')) $('cu-table').innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted)">⏳</div>';
+  if(!_cu.facets) apiFetch('/api/customers/facets').then(f => { if(!f?.ok) return; _cu.facets = f; const cur = $('cu-area').value;
+    $('cu-area').innerHTML = '<option value="">🗺️ كل المناطق</option>' + f.areas.map(a => `<option value="${escapeHtml(a.area)}">${escapeHtml(a.area)} (${_cuN(a.n)})</option>`).join(''); $('cu-area').value = cur; })
+    .catch(e => console.warn('[cu] facets', e));
+  try{ await cuLoad(_cu.off || 0); }catch(e){ $('cu-table').innerHTML = `<div style="padding:18px;color:#dc2626">❌ ${escapeHtml(e.message || String(e))}</div>`; }
 }
 function _cuQs(){
   const v = id => ($(id)?.value || '').trim(), [sk, dir] = v('cu-sort').split(':');
@@ -71571,8 +71574,8 @@ function _cuQs(){
 async function cuLoad(off){
   _cu.off = off ?? _cu.off; const q = _cuQs(); q.set('offset', _cu.off);
   $('cu-table').innerHTML = '<div style="padding:24px;text-align:center;color:var(--muted)">⏳</div>';
-  const r = await apiFetch('/api/customers?' + q).catch(e => ({ error:e.message }));
-  if(!r?.ok){ $('cu-table').innerHTML = `<div style="padding:18px;color:#dc2626">${escapeHtml(r?.error || 'فشل')}</div>`; return; }
+  const r = await Promise.race([apiFetch('/api/customers?' + q), new Promise(z => setTimeout(() => z({ error:'السيرفر مارجعش في 60 ثانية' }), 60000))]).catch(e => ({ error:e.message }));
+  if(!r?.ok){ $('cu-table').innerHTML = `<div style="padding:18px;color:#dc2626">❌ ${escapeHtml(r?.error || (r == null ? 'مفيش رد من السيرفر' : 'فشل'))}</div>`; return; }
   _cu.last = r; const T = r.total || {};
   $('cu-built').innerHTML = r.built_at ? `اتبنى من شوبيفاي ${_cuD(r.built_at)} · بيتحدّث من OrderPro تلقائي` : '<b style="color:#b45309">الجدول لسه بيتبني من شوبيفاي — ارجع بعد شوية</b>';
   const tile = (t, v, c, f) => `<div class="card" style="padding:12px 14px;cursor:${f ? 'pointer' : 'default'}" ${f ? `onclick="$('cu-risk').value='${f}';cuLoad(0)"` : ''}><div style="font-size:11.5px;color:var(--muted)">${t}</div><div style="font-size:22px;font-weight:900;font-family:Roboto,sans-serif;color:${c || 'inherit'}">${v}</div></div>`;
