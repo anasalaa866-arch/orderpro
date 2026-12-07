@@ -9280,7 +9280,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
         <!-- 🖼️ v634: صورة المنتج -->
         <div style="margin-top:10px">
           <label class="np-l2">🖼️ صورة المنتج</label>
-          <div id="pnp-img-drop" style="display:flex;gap:9px;align-items:center;border:1px dashed var(--border);border-radius:8px;padding:8px;background:var(--bg)">
+          <div id="pnp-img-drop" ondragover="event.preventDefault();this.style.borderColor='#2563eb';this.style.background='#eff6ff'" ondragleave="this.style.borderColor='';this.style.background='var(--bg)'" ondrop="event.preventDefault();this.style.borderColor='';this.style.background='var(--bg)';pnpImgDrop(event)" style="display:flex;gap:9px;align-items:center;border:1px dashed var(--border);border-radius:8px;padding:8px;background:var(--bg)">
             <div id="pnp-img-thumb" style="width:52px;height:52px;flex:0 0 52px;border-radius:7px;background:var(--elev);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:19px;overflow:hidden">🖼️</div>
             <div style="flex:1;min-width:0">
               <div style="display:flex;gap:5px;flex-wrap:wrap">
@@ -9289,7 +9289,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
                 <button type="button" class="btn btn-ghost btn-xs" id="pnp-img-clear" style="display:none;color:#dc2626" onclick="pnpImgClear()">🗑️ شيلها</button>
               </div>
               <div id="pnp-img-note" style="font-size:10.5px;color:var(--muted);margin-top:4px">
-                أو الصق الصورة هنا (Ctrl+V) — اختيارية، تقدر تضيفها بعدين من Shopify
+                اسحب الصورة هنا أو الصقها (Ctrl+V) — اختيارية، تقدر تضيفها بعدين من Shopify
               </div>
             </div>
           </div>
@@ -12956,7 +12956,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1196';
+const UI_BUILD = 'v1197';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -78299,7 +78299,7 @@ function pnpImgClear(){
   if(c) c.style.display = 'none';
   const f = document.getElementById('pnp-img-file');
   if(f) f.value = '';
-  _pnpImgNote('أو الصق الصورة هنا (Ctrl+V) — اختيارية، تقدر تضيفها بعدين من Shopify');
+  _pnpImgNote('اسحب الصورة هنا أو الصقها (Ctrl+V) — اختيارية، تقدر تضيفها بعدين من Shopify');
 }
 
 function _pnpImgShow(src){
@@ -78337,8 +78337,20 @@ async function pnpImgPick(file){
   }finally{ _pnpImgBusy = false; }
 }
 
-function pnpImgFromUrl(){
-  const u = (prompt('لينك الصورة (لازم يكون لينك مباشر للصورة):') || '').trim();
+// 🖱️ v1197: سحب وإفلات — ملف من الجهاز، أو صورة مسحوبة من صفحة تانية (لينك)
+function pnpImgDrop(e){
+  const dt = e.dataTransfer; if(!dt) return;
+  const f = [...(dt.files || [])].find(x => /^image\//.test(x.type));
+  if(f) return pnpImgPick(f);
+  let u = '';
+  const html = dt.getData('text/html');
+  if(html){ const m = html.match(/<img[^>]+src=["']([^"']+)["']/i); if(m) u = m[1]; }
+  if(!u) u = (dt.getData('text/uri-list') || dt.getData('text/plain') || '').split('\n').map(x => x.trim()).find(x => /^https?:\/\//i.test(x)) || '';
+  if(!u) return _pnpImgNote('مش قادر أقرا الصورة دي — نزّلها واسحب الملف', '#dc2626');
+  pnpImgFromUrl(u.replace(/&amp;/g, '&'));
+}
+function pnpImgFromUrl(given){
+  const u = (typeof given === 'string' ? given : (prompt('لينك الصورة (لازم يكون لينك مباشر للصورة):') || '')).trim();
   if(!u) return;
   if(!/^https?:\/\//i.test(u)) return _pnpImgNote('اللينك لازم يبدأ بـ http', '#dc2626');
   _pnpImgUrl = u;
