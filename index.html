@@ -12983,7 +12983,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1204';
+const UI_BUILD = 'v1205';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47903,12 +47903,30 @@ function _scAttrHtml(a, c){
   const row = (k, v) => `<span style="white-space:nowrap">${k} <b style="font-family:Roboto">${v}</b></span>`;
   return `<div style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:13px;display:flex;flex-direction:column;gap:5px">
     <div style="display:flex;gap:14px;flex-wrap:wrap">🛒 في ${a.days} أيام بعد الرسالة (أرقام الحملة بس):
-      ${row('اشترى', scN(S.buyers) + ' (' + scPct(a.rate) + ')')} ${row('طلب', scN(S.orders))} ${row('مبيعات', scN(Math.round(S.revenue)) + ' ج')}</div>
+      ${row('اشترى', scN(S.buyers) + ' (' + scPct(a.rate) + ')')} ${row('طلب', scN(S.orders))} ${row('مبيعات', scN(Math.round(S.revenue)) + ' ج')}
+      ${S.orders && c ? `<button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px" onclick="scBuyers(${c.id},this)">📋 أرقام الطلبات</button>` : ''}</div>
+    ${c ? `<div id="sc-buyers-${c.id}" style="display:none"></div>` : ''}
     ${coll && !a.coll_any ? `<div style="display:flex;gap:14px;flex-wrap:wrap">🎯 من نفس أصناف الحملة: ${row('اشترى', scN(S.cbuyers) + ' (' + scPct(a.crate) + ')')} ${row('طلب', scN(S.corders))} ${row('مبيعات', scN(Math.round(S.crevenue)) + ' ج')}</div>` : ''}
     ${H.n ? `<div style="display:flex;gap:14px;flex-wrap:wrap">⚖️ مجموعة المقارنة (${scN(H.n)} ماتبعتلهمش) اشترى منهم ${scPct(coll && !a.coll_any ? a.hcrate : a.hrate)}
       ${a.lift != null ? `→ <b style="color:${a.lift > 0 ? '#047857' : '#b91c1c'}">الأثر الحقيقي ${a.lift > 0 ? '+' : ''}${(a.lift * 100).toFixed(1)} نقطة ≈ ${scN(Math.max(0, a.incr))} عميل زيادة بسبب الرسالة</b>` : ''}</div>` : ''}
     ${a.cost ? `<div>💰 التكلفة ~${scN(a.cost)} ج${a.cost_per_buyer ? ' · ' + scN(a.cost_per_buyer) + ' ج لكل عميل اشترى' : ''}${a.cost_per_incr ? ' · <b>' + scN(a.cost_per_incr) + ' ج لكل عميل زيادة فعلاً</b>' : ''}</div>` : ''}
     <div style="font-size:11px;color:var(--muted)">بنعدّ طلبات الأرقام اللي في الحملة بس (أونلاين + المحل + طلبات)${H.n ? '، ومجموعة المقارنة بتقول كام كانوا هيشتروا من غير الرسالة' : ' — من غير مجموعة مقارنة مانقدرش نعرف كام كانوا هيشتروا كده كده'}.</div></div>`;
+}
+// 📋 v1205: أرقام الطلبات اللي اتعملت بعد الرسالة
+async function scBuyers(id, btn){
+  const box = $('sc-buyers-' + id); if(!box) return;
+  if(box.style.display !== 'none'){ box.style.display = 'none'; return; }
+  box.style.display = ''; box.innerHTML = '<div style="color:var(--muted);font-size:12px">⏳ بيحمّل...</div>';
+  const r = await apiFetch('/api/sms/camps/' + id + '/report', 'GET');
+  if(!r || r.error){ box.innerHTML = '❌ ' + escapeHtml(r?.error || 'فشل'); return; }
+  const L = (r.buyers || []).slice().sort((x, y) => new Date(x.at) - new Date(y.at));
+  const D = t => { const d = new Date(t); return d.toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }); };
+  box.innerHTML = `<div style="overflow-x:auto;background:#fff;border:1px solid #bbf7d0;border-radius:8px;margin-top:4px"><table style="width:100%;border-collapse:collapse;font-size:12px">
+    <tr style="background:#dcfce7;text-align:right"><th style="padding:5px 8px">رقم الطلب</th><th>القناة</th><th>العميل</th><th>الموبايل</th><th>التاريخ</th><th>بعد الرسالة</th><th>القيمة</th>${r.summary?.coll ? '<th>من أصناف الحملة</th>' : ''}<th>الأصناف</th></tr>
+    ${L.map(x => `<tr style="border-top:1px solid #f0fdf4"><td style="padding:5px 8px;font-family:Roboto;font-weight:800;white-space:nowrap;user-select:all">${escapeHtml(String(x.no))}</td><td>${escapeHtml(x.ch || '')}</td><td>${escapeHtml(x.name || '')}</td>
+      <td style="font-family:Roboto">${escapeHtml(x.phone || '')}</td><td style="font-family:Roboto;white-space:nowrap">${D(x.at)}</td><td style="font-family:Roboto">${x.hours} س</td>
+      <td style="font-family:Roboto;font-weight:700">${scN(Math.round(x.t))}</td>${r.summary?.coll ? `<td>${x.coll ? '✅' : '—'}</td>` : ''}<td style="font-size:11px;color:var(--muted)">${escapeHtml(x.items || '')}</td></tr>`).join('') || '<tr><td style="padding:8px">مفيش</td></tr>'}
+  </table></div>`;
 }
 async function scReport(id, btn){
   if(btn){ btn.disabled = true; btn.textContent = '⏳ بيجهّز...'; }
