@@ -3840,7 +3840,11 @@ tr:hover td{background:#fafbff}
         <div style="margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
             <label style="font-size:13px;font-weight:700">🛒 المنتجات *</label>
-            <button class="btn btn-secondary btn-sm" onclick="openManualOrderProductPicker()" style="background:#16a34a;color:#fff;border-color:#16a34a">➕ أضف منتج</button>
+          </div>
+          <!-- 🔍 v1203: سيرش وإضافة على طول -->
+          <div style="position:relative;margin-bottom:6px">
+            <input id="mo-inline-search" class="form-input" autocomplete="off" placeholder="🔍 ابحث بالاسم / SKU / باركود — Enter يضيف أول نتيجة" oninput="renderMOProductSearch(true)" onkeydown="if(event.key==='Enter'){event.preventDefault();_moInlineEnter()}else if(event.key==='Escape'){_moInlineHide()}" onblur="setTimeout(_moInlineHide,200)">
+            <div id="mo-inline-results" style="display:none;position:absolute;z-index:50;inset-inline:0;top:100%;max-height:320px;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);padding:6px"></div>
           </div>
           <div id="mo-products-list" style="border:1px solid var(--border);border-radius:8px;min-height:60px;padding:8px;background:var(--bg)"></div>
           <div id="mo-total" style="text-align:left;margin-top:8px;font-weight:800;font-size:16px;color:#16a34a"></div>
@@ -12979,7 +12983,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1202';
+const UI_BUILD = 'v1203';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -24226,6 +24230,7 @@ async function openManualOrderModal(){
     g('mo-fulfill').checked = D.fulfill !== false; g('mo-paid').checked = false;
     g('mo-tax-on').checked = !!D.tax_on; g('mo-tax-rate').value = D.tax_rate ?? 14; g('mo-tax-mode').value = D.tax_included === false ? 'add' : 'incl';
     g('mo-odisc').value = 0; g('mo-odisc-type').value = 'amt'; g('mo-ship').value = 0; }
+  { const i = document.getElementById('mo-inline-search'); if(i) i.value = ''; _moInlineHide(); }
   renderMOCustomerBox();
   renderMOProducts();
   openM('m-manual-order');
@@ -24371,7 +24376,7 @@ function moSaveNewCustomer(){
 function renderMOProducts(){
   const cont = document.getElementById('mo-products-list');
   if(!_moLineItems.length){
-    cont.innerHTML = '<div style="text-align:center;color:var(--muted);padding:14px;font-size:12px">مفيش منتجات. اضغط "أضف منتج" للبدء</div>';
+    cont.innerHTML = '<div style="text-align:center;color:var(--muted);padding:14px;font-size:12px">مفيش منتجات — ابحث فوق وضيف</div>';
     document.getElementById('mo-total').textContent = '';
     return;
   }
@@ -24380,7 +24385,7 @@ function renderMOProducts(){
     <div style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--card);border:1px solid var(--border);border-radius:7px;margin-bottom:4px">
       ${it.imageUrl ? `<img src="${escapeHtml(_shopThumb(it.imageUrl, 72))}" style="width:36px;height:36px;border-radius:5px;object-fit:cover">` : '<div style="width:36px;height:36px;background:#e5e7eb;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:14px">📦</div>'}
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(it.productTitle)}${it.variantTitle ? ' — '+escapeHtml(it.variantTitle) : ''}</div>
+        <div style="font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(it.productTitle)}${it.variantTitle && it.variantTitle !== 'Default Title' ? ' — '+escapeHtml(it.variantTitle) : ''}</div>
         <div style="font-size:10px;color:var(--muted)">SKU: ${escapeHtml(it.sku || '-')}</div>
       </div>
       <div style="display:flex;align-items:center;gap:4px">
@@ -24444,11 +24449,23 @@ async function openManualOrderProductPicker(){
 }
 
 let _moSearchTimer = null;
-function renderMOProductSearch(){
+function _moInlineHide(){ const c = document.getElementById('mo-inline-results'); if(c) c.style.display = 'none'; }
+let _moInlineQ = '';
+async function _moInlineEnter(){
+  const q = document.getElementById('mo-inline-search').value.trim();
+  if(q.length < 2) return;
+  if(_moInlineQ !== q){ clearTimeout(_moSearchTimer); await _moDoSearch(true); }   // لسه ماجاش رد (سكانر)
+  if(_moProductSearchResults.length) moAddProductFromSearch(0, true);
+}
+function renderMOProductSearch(inline){
   clearTimeout(_moSearchTimer);
-  _moSearchTimer = setTimeout(async () => {
-    const q = document.getElementById('mo-product-search').value.trim();
-    const cont = document.getElementById('mo-product-results');
+  _moSearchTimer = setTimeout(() => _moDoSearch(inline), 300);
+}
+async function _moDoSearch(inline){
+  {
+    const q = document.getElementById(inline ? 'mo-inline-search' : 'mo-product-search').value.trim();
+    const cont = document.getElementById(inline ? 'mo-inline-results' : 'mo-product-results');
+    if(inline){ cont.style.display = q.length >= 2 ? 'block' : 'none'; _moInlineQ = ''; }
     if(!q || q.length < 2){
       cont.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;font-size:13px">اكتب حرفين على الأقل</div>';
       return;
@@ -24461,12 +24478,20 @@ function renderMOProductSearch(){
       // limit للأداء
       products = products.slice(0, 30);
       _moProductSearchResults = products;
+      if(inline){
+        const cur = document.getElementById('mo-inline-search').value.trim();
+        if(cur !== q) return;   // اتكتب حاجة تانية
+        _moInlineQ = q;
+        // باركود/SKU مطابق بالظبط → أول واحد
+        const ex = products.findIndex(p => [p.barcode, p.sku].some(x => String(x || '').split(',').map(t => t.trim()).includes(q)));
+        if(ex > 0){ products.unshift(products.splice(ex, 1)[0]); }
+      }
       if(!products.length){
         cont.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;font-size:13px">مفيش نتائج</div>';
         return;
       }
       cont.innerHTML = products.map((p, i) => `
-        <div onclick="moAddProductFromSearch(${i})" style="display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:7px;margin-bottom:4px;cursor:pointer;background:var(--card);transition:background .12s" onmouseenter="this.style.background='var(--bg)'" onmouseleave="this.style.background='var(--card)'">
+        <div onmousedown="event.preventDefault();moAddProductFromSearch(${i},${inline ? 'true' : 'false'})" style="display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--border);border-radius:7px;margin-bottom:4px;cursor:pointer;background:var(--card);transition:background .12s" onmouseenter="this.style.background='var(--bg)'" onmouseleave="this.style.background='var(--card)'">
           ${p.imageUrl ? `<img src="${escapeHtml(_shopThumb(p.imageUrl, 80))}" style="width:40px;height:40px;border-radius:5px;object-fit:cover" onerror="this.style.display='none'">` : '<div style="width:40px;height:40px;background:#e5e7eb;border-radius:5px;display:flex;align-items:center;justify-content:center">📦</div>'}
           <div style="flex:1;min-width:0">
             <div style="font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(p.productTitle || '-')}${p.variantTitle && p.variantTitle !== 'Default Title' ? ' — '+escapeHtml(p.variantTitle) : ''}</div>
@@ -24478,10 +24503,10 @@ function renderMOProductSearch(){
     } catch(e) {
       cont.innerHTML = `<div style="color:var(--danger);padding:10px">❌ ${escapeHtml(e.message)}</div>`;
     }
-  }, 300);
+  }
 }
 
-function moAddProductFromSearch(idx){
+function moAddProductFromSearch(idx, inline){
   const p = _moProductSearchResults[idx];
   if(!p) return;
   // 🔧 v311: الـ inventory/items بترجع camelCase
@@ -24503,7 +24528,8 @@ function moAddProductFromSearch(idx){
       imageUrl: p.imageUrl || p.image_url || ''
     });
   }
-  closeM('m-mo-product-picker');
+  if(inline){ const i = document.getElementById('mo-inline-search'); i.value = ''; _moInlineHide(); _moInlineQ = ''; i.focus(); }
+  else closeM('m-mo-product-picker');
   renderMOProducts();
   toast('✅ تم الإضافة');
 }
