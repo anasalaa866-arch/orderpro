@@ -3846,6 +3846,26 @@ tr:hover td{background:#fafbff}
           <div id="mo-total" style="text-align:left;margin-top:8px;font-weight:800;font-size:16px;color:#16a34a"></div>
         </div>
 
+        <!-- 📝 v1202: خيارات الفاتورة -->
+        <div id="mo-opts" style="border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:12px;background:var(--bg);font-size:12px">
+          <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:8px">
+            <label style="cursor:pointer"><input type="checkbox" id="mo-fulfill" checked> ✅ Fulfilled على شوبيفاي</label>
+            <label style="cursor:pointer"><input type="checkbox" id="mo-paid" onchange="renderMOProducts()"> 💵 مدفوع</label>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px">
+            <label style="cursor:pointer"><input type="checkbox" id="mo-tax-on" onchange="renderMOProducts()"> 🧾 ضريبة</label>
+            <input type="number" id="mo-tax-rate" value="14" min="0" max="100" step="0.01" oninput="renderMOProducts()" style="width:60px;padding:3px;border:1px solid var(--border);border-radius:5px"> %
+            <select id="mo-tax-mode" onchange="renderMOProducts()" style="padding:3px;border:1px solid var(--border);border-radius:5px"><option value="incl">شاملة في السعر</option><option value="add">مضافة فوق السعر</option></select>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+            <span>🏷️ خصم الفاتورة</span>
+            <input type="number" id="mo-odisc" value="0" min="0" step="0.01" oninput="renderMOProducts()" style="width:80px;padding:3px;border:1px solid var(--border);border-radius:5px">
+            <select id="mo-odisc-type" onchange="renderMOProducts()" style="padding:3px;border:1px solid var(--border);border-radius:5px"><option value="amt">ج</option><option value="pct">%</option></select>
+            <span style="margin-inline-start:10px">🚚 شحن</span>
+            <input type="number" id="mo-ship" value="0" min="0" step="0.01" oninput="renderMOProducts()" style="width:80px;padding:3px;border:1px solid var(--border);border-radius:5px"> ج
+          </div>
+        </div>
+
         <!-- ملاحظات إضافية -->
         <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">📝 ملاحظات إضافية (اختياري)</label>
         <textarea id="mo-note" class="form-input" rows="2" placeholder="ملاحظات تظهر مع الكود في الـ note بتاع Shopify" style="font-family:Cairo,sans-serif"></textarea>
@@ -12959,7 +12979,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1201';
+const UI_BUILD = 'v1202';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -24151,6 +24171,35 @@ let _moProductSearchResults = [];
 let _moSelectedCustomer = null; // {name, phone, address, city, shopifyId}
 let _moCustomerSearchResults = [];
 
+// 📝 v1202: نفس حساب السيرفر (_moCalc)
+function _moOpts(){
+  const g = id => document.getElementById(id);
+  return { taxOn: !!g('mo-tax-on')?.checked, taxIncluded: g('mo-tax-mode')?.value !== 'add', taxRate: parseFloat(g('mo-tax-rate')?.value) || 0,
+    orderDiscType: g('mo-odisc-type')?.value || 'amt', orderDiscVal: parseFloat(g('mo-odisc')?.value) || 0,
+    shipping: parseFloat(g('mo-ship')?.value) || 0, paid: !!g('mo-paid')?.checked, fulfill: !!g('mo-fulfill')?.checked };
+}
+function _moCalcUI(items, o){
+  const r2 = x => Math.round((Number(x) || 0) * 100) / 100;
+  const rate = Math.max(0, Number(o.taxRate) || 0) / 100, taxOn = !!o.taxOn && rate > 0, incl = !!o.taxIncluded;
+  const lines = items.map(it => {
+    const qty = Math.max(1, parseInt(it.qty) || 1), list = it.gift ? 0 : Math.max(0, Number(it.price) || 0), gross = list * qty;
+    const dv = Math.max(0, Number(it.discVal) || 0);
+    const disc = it.gift ? 0 : Math.min(gross, it.discType === 'pct' ? gross * Math.min(dv, 100) / 100 : dv);
+    const unit = r2((gross - disc) / qty);
+    return { qty, gross, unit, net: r2(unit * qty), lineDisc: r2(gross - unit * qty), taxable: taxOn && !it.taxExempt && !it.gift };
+  });
+  const sub = r2(lines.reduce((a, l) => a + l.net, 0));
+  const odv = Math.max(0, Number(o.orderDiscVal) || 0);
+  const orderDisc = r2(Math.min(sub, o.orderDiscType === 'pct' ? sub * Math.min(odv, 100) / 100 : odv));
+  let tax = 0;
+  for(const l of lines){ const base = sub > 0 ? l.net - orderDisc * l.net / sub : 0; l.tax = l.taxable ? r2(incl ? base * rate / (1 + rate) : base * rate) : 0; tax += l.tax; }
+  tax = r2(tax);
+  const shipping = r2(Math.max(0, Number(o.shipping) || 0));
+  return { lines, sub, orderDisc, tax, shipping, taxOn, incl, total: r2(sub - orderDisc + (taxOn && !incl ? tax : 0) + shipping),
+    gross: r2(lines.reduce((a, l) => a + l.gross, 0)), lineDisc: r2(lines.reduce((a, l) => a + l.lineDisc, 0)) };
+}
+function moSetF(idx, k, v){ const it = _moLineItems[idx]; if(!it) return; it[k] = v; renderMOProducts(); }
+
 async function openManualOrderModal(){
   _moLineItems = [];
   _moSelectedCustomer = null;
@@ -24162,6 +24211,7 @@ async function openManualOrderModal(){
     if(!_moLocations.length){
       const r = await apiFetch('/api/manual-orders/locations');
       _moLocations = r?.locations || [];
+      window._moDefaults = r?.defaults || null;
     }
     const sel = document.getElementById('mo-warehouse');
     const onlineIdx = _moLocations.findIndex(l => /online|markets|متجر/i.test(l.name || ''));
@@ -24172,6 +24222,10 @@ async function openManualOrderModal(){
     document.getElementById('mo-warehouse').innerHTML = '<option value="">⚠️ فشل تحميل المخازن</option>';
   }
 
+  { const D = window._moDefaults || {}, g = id => document.getElementById(id);
+    g('mo-fulfill').checked = D.fulfill !== false; g('mo-paid').checked = false;
+    g('mo-tax-on').checked = !!D.tax_on; g('mo-tax-rate').value = D.tax_rate ?? 14; g('mo-tax-mode').value = D.tax_included === false ? 'add' : 'incl';
+    g('mo-odisc').value = 0; g('mo-odisc-type').value = 'amt'; g('mo-ship').value = 0; }
   renderMOCustomerBox();
   renderMOProducts();
   openM('m-manual-order');
@@ -24321,6 +24375,7 @@ function renderMOProducts(){
     document.getElementById('mo-total').textContent = '';
     return;
   }
+  const C = _moCalcUI(_moLineItems, _moOpts());
   const rows = _moLineItems.map((it, idx) => `
     <div style="display:flex;align-items:center;gap:8px;padding:8px;background:var(--card);border:1px solid var(--border);border-radius:7px;margin-bottom:4px">
       ${it.imageUrl ? `<img src="${escapeHtml(_shopThumb(it.imageUrl, 72))}" style="width:36px;height:36px;border-radius:5px;object-fit:cover">` : '<div style="width:36px;height:36px;background:#e5e7eb;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:14px">📦</div>'}
@@ -24333,14 +24388,29 @@ function renderMOProducts(){
         <input type="number" min="1" value="${it.qty}" onchange="moSetQty(${idx},this.value)" style="width:50px;text-align:center;padding:3px;border:1px solid var(--border);border-radius:5px;font-family:Cairo,sans-serif;font-size:12px">
         <button onclick="moChangeQty(${idx},1)" style="width:24px;height:24px;border:1px solid var(--border);background:#fff;border-radius:5px;cursor:pointer;font-weight:700">+</button>
       </div>
-      <input type="number" step="0.01" value="${parseFloat(it.price).toFixed(2)}" onchange="moSetPrice(${idx},this.value)" style="width:80px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;font-family:Cairo,sans-serif;font-size:12px;text-align:left" title="السعر/قطعة">
-      <span style="min-width:70px;text-align:left;font-weight:700;font-size:12px">${(it.qty * it.price).toFixed(0)} ج</span>
+      <input type="number" step="0.01" value="${parseFloat(it.price).toFixed(2)}" ${it.gift ? 'disabled' : ''} onchange="moSetPrice(${idx},this.value)" style="width:80px;padding:4px 6px;border:1px solid var(--border);border-radius:5px;font-family:Cairo,sans-serif;font-size:12px;text-align:left" title="السعر/قطعة">
+      <span style="min-width:70px;text-align:left;font-weight:700;font-size:12px">${C.lines[idx].lineDisc > 0 ? `<s style="color:var(--muted);font-weight:400;font-size:10px">${C.lines[idx].gross.toFixed(0)}</s> ` : ''}${C.lines[idx].net.toFixed(0)} ج</span>
+      <button onclick="moSetF(${idx},'_open',!_moLineItems[${idx}]._open)" title="خصم / ضريبة / هدية / ملاحظة" style="width:24px;height:24px;border:1px solid var(--border);background:${it._open || it.discVal > 0 || it.gift || it.taxExempt || it.note ? '#dbeafe' : '#fff'};border-radius:5px;cursor:pointer">⚙️</button>
       <button onclick="moRemoveItem(${idx})" style="width:24px;height:24px;border:none;background:#fee2e2;color:#dc2626;border-radius:5px;cursor:pointer;font-weight:700">×</button>
     </div>
+    ${it._open ? `<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:6px 8px;margin:-2px 0 6px;background:#f8fafc;border:1px dashed var(--border);border-radius:7px;font-size:11px">
+      <span>🏷️ خصم</span>
+      <input type="number" min="0" step="0.01" value="${it.discVal || 0}" ${it.gift ? 'disabled' : ''} onchange="moSetF(${idx},'discVal',parseFloat(this.value)||0)" style="width:70px;padding:2px 4px;border:1px solid var(--border);border-radius:5px">
+      <select onchange="moSetF(${idx},'discType',this.value)" style="padding:2px;border:1px solid var(--border);border-radius:5px"><option value="amt" ${it.discType !== 'pct' ? 'selected' : ''}>ج على البند</option><option value="pct" ${it.discType === 'pct' ? 'selected' : ''}>%</option></select>
+      <label style="cursor:pointer"><input type="checkbox" ${it.taxExempt ? 'checked' : ''} onchange="moSetF(${idx},'taxExempt',this.checked)"> معفي من الضريبة</label>
+      <label style="cursor:pointer"><input type="checkbox" ${it.gift ? 'checked' : ''} onchange="moSetF(${idx},'gift',this.checked)"> 🎁 هدية (سعر 0)</label>
+      <input placeholder="📝 ملاحظة على البند" value="${escapeHtml(it.note || '')}" onchange="_moLineItems[${idx}].note=this.value" style="flex:1;min-width:140px;padding:2px 6px;border:1px solid var(--border);border-radius:5px">
+    </div>` : ''}
   `).join('');
   cont.innerHTML = rows;
-  const total = _moLineItems.reduce((s, it) => s + (it.qty * it.price), 0);
-  document.getElementById('mo-total').textContent = `الإجمالي: ${total.toFixed(2)} ج`;
+  const row = (l, v, b) => `<div style="display:flex;justify-content:space-between;gap:20px${b ? ';font-weight:800;font-size:16px;color:#16a34a;border-top:1px solid var(--border);padding-top:4px;margin-top:2px' : ';font-size:12px;font-weight:600;color:var(--text)'}"><span>${l}</span><span style="font-family:Roboto,sans-serif">${v}</span></div>`;
+  let h = row('الأصناف', C.gross.toFixed(2));
+  if(C.lineDisc > 0) h += row('خصم الأصناف', '-' + C.lineDisc.toFixed(2));
+  if(C.orderDisc > 0) h += row('خصم الفاتورة', '-' + C.orderDisc.toFixed(2));
+  if(C.taxOn) h += row(C.incl ? 'الضريبة (شاملة)' : 'الضريبة', (C.incl ? '' : '+') + C.tax.toFixed(2));
+  if(C.shipping > 0) h += row('الشحن', '+' + C.shipping.toFixed(2));
+  h += row('الإجمالي', C.total.toFixed(2) + ' ج', 1);
+  document.getElementById('mo-total').innerHTML = `<div style="max-width:300px;margin-inline-start:auto">${h}</div>`;
 }
 
 function moChangeQty(idx, delta){
@@ -24453,7 +24523,7 @@ async function submitManualOrder(){
   if(!_moLineItems.length){ toast('❗ ضيف منتج واحد على الأقل'); return; }
 
   // تأكيد
-  const total = _moLineItems.reduce((s,it)=>s+(it.qty*it.price),0);
+  const _O = _moOpts(), total = _moCalcUI(_moLineItems, _O).total;
   const customerLine = _moSelectedCustomer ? `\nالعميل: ${customerName} (${customerPhone})` : '\n⚠️ بدون عميل';
   if(!confirm(`تأكيد إنشاء الطلب على Shopify؟\n\nالكود: ${code}${customerLine}\nالمنتجات: ${_moLineItems.length}\nالإجمالي: ${total.toFixed(2)} ج\n\n⚠️ هيتم خصم المنتجات من المخزن`)) return;
 
@@ -24462,11 +24532,14 @@ async function submitManualOrder(){
     warehouseId: parseInt(warehouseId) || null,
     customerName, customerPhone, customerAddress, customerCity,
     customerShopifyId: _moSelectedCustomer?.shopifyId || null,
+    ..._O,
     lineItems: _moLineItems.map(it => ({
       variantId: it.variantId,
       quantity: it.qty,
       price: it.price,
-      title: it.productTitle
+      title: it.productTitle,
+      discType: it.discType || 'amt', discVal: it.discVal || 0,
+      taxExempt: !!it.taxExempt, gift: !!it.gift, note: it.note || ''
     }))
   };
 
