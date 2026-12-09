@@ -12983,7 +12983,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1205';
+const UI_BUILD = 'v1206';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -49392,11 +49392,12 @@ function _renderPOPricingRow(poId, item){
             <span style="padding:6px 10px;background:#16a34a22;color:#16a34a;border:1px solid #16a34a55;border-radius:6px;font-weight:700;font-size:11px;white-space:nowrap" title="الصلاحية داخلة من أمر الشراء">
               📅 ${String(item.exp_date).slice(0,10)}
             </span>` : `
-            <button onclick="_openBatchDateModal(${poId}, ${item.id}, ${item.ordered_qty}, ${JSON.stringify(item.product_title || '').replace(/"/g, '&quot;')})"
-              style="padding:6px 10px;background:#7c3aed22;color:#7c3aed;border:1px solid #7c3aed55;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer;white-space:nowrap"
-              title="إضافة تاريخ صلاحية">
-              📅 صلاحية
-            </button>`}
+            <label style="display:flex;flex-direction:column;gap:2px;font-size:10px;color:#7c3aed;font-weight:700">📅 صلاحية
+              <input type="date" lang="en" onchange="_poExpInline(${poId}, ${item.id}, ${parseInt(item.received_qty) || item.ordered_qty}, this)"
+                style="padding:5px 6px;font-family:Roboto,sans-serif;font-size:12px;background:#7c3aed11;color:var(--text);border:1px solid #7c3aed55;border-radius:6px;min-width:130px">
+            </label>
+            <button onclick="_openBatchDateModal(${poId}, ${item.id}, ${item.ordered_qty}, ${JSON.stringify(item.product_title || '').replace(/"/g, '&quot;')})" title="صلاحية بكمية أو ملاحظة مختلفة"
+              style="align-self:flex-end;padding:5px 8px;background:#fff;color:#7c3aed;border:1px solid #7c3aed55;border-radius:6px;font-size:11px;cursor:pointer">⋯</button>`}
           ${item.active_batches > 0 ? `<span style="padding:6px 8px;background:#16a34a22;color:#16a34a;border-radius:6px;font-size:10px;font-weight:700;align-self:center" title="عدد الـ batches الـ active">✓ ${item.active_batches}</span>` : ''}
         </div>
       </div>
@@ -49843,6 +49844,17 @@ function _openBatchDateModal(poId, itemId, defaultQty, productTitle){
 }
 
 // 🆕 v300: حفظ الـ batch المرتبط بـ PO
+// 📅 v1206: الصلاحية بتتكتب على طول في الشاشة (بالكمية كلها) من غير نافذة
+async function _poExpInline(poId, itemId, qty, el){
+  const exp_date = el.value; if(!exp_date) return;
+  if(exp_date < _todayCairo() && !confirm('⚠️ التاريخ ده فات بالفعل - متأكد؟')){ el.value = ''; return; }
+  el.disabled = true;
+  try{
+    await apiFetch(`/api/purchase-orders/${poId}/items/${itemId}/batch`, 'POST', { exp_date, quantity: Math.max(1, parseInt(qty) || 1), notes: '' });
+    toast('✅ اتحفظت الصلاحية ' + exp_date);
+    _loadPOPricingSection(poId);
+  }catch(e){ el.disabled = false; toast('❌ ' + e.message); }
+}
 async function _saveBatchFromPO(poId, itemId){
   const exp_date = document.getElementById('batch-exp-date')?.value;
   const quantity = parseInt(document.getElementById('batch-qty')?.value);
