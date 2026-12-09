@@ -12959,7 +12959,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1200';
+const UI_BUILD = 'v1201';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -40427,6 +40427,22 @@ function tmxFooter(){
   const filtered = !!(_tmx.srcF || _tmx.talF || _tmx.onlyNew || _tmx.q);
   box.innerHTML = (filtered ? '<span style="font-size:11px;color:#4f46e5;font-weight:700">🔎 الجدول متفلتر — الإجمالي ده للتحويل كله:</span>' : '') + per + (over ? `<span style="color:#dc2626;font-weight:800">⚠️ ${over} صنف الكمية فيه أكبر من المتاح</span>` : '');
 }
+// ⏳ v1201: تواريخ الصلاحية في خلطة التحويل (المرسل + الفروع + بنود أمر الشراء)
+function _tmxExpHtml(it, d){
+  const warn = Number((d.params || {}).exp_warn_days ?? 90), now = Date.now();
+  const chip = (x) => {
+    const days = Math.round((new Date(x.d + 'T00:00:00') - now) / 864e5);
+    const bad = days < 0, near = days <= warn;
+    const c = bad ? '#7f1d1d;background:#fecaca' : near ? '#991b1b;background:#fee2e2' : '#065f46;background:#d1fae5';
+    const [y, m, dd] = x.d.split('-');
+    return `<span title="${days < 0 ? 'منتهي' : 'فاضل ' + days + ' يوم'}" style="color:${c};border-radius:5px;padding:0 5px;margin-inline-end:3px;white-space:nowrap">${dd}/${m}/${y}${x.q ? ' (' + x.q + ')' : ''}</span>`;
+  };
+  const whs = [d.from, ...(d.to || [])], parts = [];
+  for(const w of whs){ const l = (it.exp || {})[w.id]; if(l && l.length) parts.push(`<span style="color:var(--muted)">${escapeHtml(w.name)}:</span> ${l.map(chip).join('')}`); }
+  if((it.po_exp || []).length) parts.push(`<span style="color:var(--muted)">الأمر:</span> ${it.po_exp.map(chip).join('')}`);
+  if(!parts.length) return '';
+  return `<div style="font-size:10px;font-family:Roboto,sans-serif;margin-top:3px;line-height:1.7">⏳ ${parts.join(' · ')}</div>`;
+}
 function tmxRender(){
   const d = _tmx.data, box = $('tmx-result'); if(!d || !box) return;
   const q = (_tmx.q || '').toLowerCase();
@@ -40464,10 +40480,11 @@ function tmxRender(){
       ? `<span title="متسجل على طلبات — sku ${escapeHtml(it.talabat.sku || '')}" style="background:#fff1e6;color:#c2410c;border:1px solid #fdba74;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:900;margin-inline-start:4px">🛵 على طلبات</span>`
       : `<span title="مش متسجل على طلبات" style="background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:700;margin-inline-start:4px">✖ مش على طلبات</span>`);
     const niBadge = ni ? `<span style="background:#fef08a;color:#713f12;border:1px solid #facc15;border-radius:6px;padding:1px 6px;font-size:10px;font-weight:900;margin-inline-start:4px">🆕 ${ni.kind === 'new' ? 'جديد' : 'زاد +' + ni.delta}</span>` : '';
+    const expB = _tmxExpHtml(it, d);
     return `<tr style="${ni ? 'background:#fefce8;box-shadow:inset 4px 0 0 #facc15' : ''}">
       <td style="width:44px">${it.image_url ? `<img src="${escapeHtml(it.image_url)}" loading="lazy" style="width:40px;height:40px;object-fit:cover;border-radius:6px">` : ''}</td>
       <td><div style="font-weight:700;font-size:12px">${escapeHtml(it.title)}${it.variant_title && it.variant_title !== 'Default Title' ? ` <span style="color:var(--muted);font-weight:400">${escapeHtml(it.variant_title)}</span>` : ''}</div>
-        <div style="font-size:10px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(it.sku || it.barcode || '')}</div>${src}${talBadge}${niBadge}</td>
+        <div style="font-size:10px;color:var(--muted);font-family:Roboto,sans-serif">${escapeHtml(it.sku || it.barcode || '')}</div>${src}${talBadge}${niBadge}${expB}</td>
       <td style="text-align:center;font-family:Roboto,sans-serif"><b style="font-size:15px">${_tmxTot(it)}</b>
         <div style="font-size:10px;color:var(--muted)">رصيد ${it.from_stock}${it.po?.incoming ? ' + جاي ' + it.po.incoming : ''}</div></td>
       <td style="text-align:center;font-family:Roboto,sans-serif">${d.to.map(w => { const s = it.wh[w.id]?.suggest || 0, nd = it.wh[w.id]?.need || 0;
