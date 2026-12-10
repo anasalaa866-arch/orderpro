@@ -12983,7 +12983,7 @@ const PAGE_T={'gameyat':'🤝 جمعياتي','customers':'🧑‍🤝‍🧑 ع
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1206';
+const UI_BUILD = 'v1207';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -46977,7 +46977,7 @@ function waiRenderList(){
 }
 
 async function waiOpen(waId){
-  _wai.cur = waId; _wai.msgs = []; _wai.lastId = 0; _wai.replyTo = null;
+  _wai.cur = waId; _wai.msgs = []; _wai.lastId = 0; _wai.replyTo = null; _wai.forceSug = false;
   $('wai')?.classList.add('open'); waiSideToggle(false);
   waiRenderList();
   $('wai-chat').innerHTML = '<div style="margin:auto;color:#667781">⏳</div>';
@@ -48959,7 +48959,12 @@ async function waiLearnKb(id){
   if(!r || r.error) return toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل')));
   toast(`✅ اتضافت (${r.length}/${r.max} حرف)`); waiLearnLoad();
 }
-function _waiNeedsReply(){ const l = _wai.msgs[_wai.msgs.length - 1]; return !!l && l.dir === 'in'; }
+// 💡 v1207: الردود الأوتوماتيك (الترحيب/«هيرد عليك حد») مش بتتحسب رد مننا — والزرار يظهر استثنائي لو طلبته
+function _waiNeedsReply(){
+  const M = _wai.msgs || [];
+  for(let i = M.length - 1; i >= 0; i--){ const m = M[i]; if(m.dir === 'in') return true; if(m.sent_by) return !!_wai.forceSug; }
+  return !!_wai.forceSug;
+}
 function _waiAiRender(){
   const a = _wai.ai || {};
   const sb = $('wai-aisum');
@@ -48986,7 +48991,8 @@ ${a.sumBusy ? '' : `<div style="display:flex;gap:6px;margin-top:4px;white-space:
     ${a.sign ? `<label style="margin-inline-start:auto;display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#15803d;cursor:pointer" title="يتضاف آخر الرد: ${escapeHtml(a.sign)}"><input type="checkbox" ${_waiSignOn() ? 'checked' : ''} onchange="_waiSignSet(this.checked)" style="width:14px;height:14px;margin:0"> توقيع ${escapeHtml(String(a.sign).replace(/^[—\-\s]+/, ''))}</label>` : ''}</div>
     <div style="display:flex;gap:5px;margin-top:6px"><input id="wai-hint" class="form-input" style="flex:1;padding:4px 8px;font-size:12px" placeholder="🗣️ قول للـ AI: «خليه أقصر» · «قوله إن التوصيل بكرة» · «رد بالإنجليزي»…"
       onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();waiAiHint()}"><button class="btn btn-ghost btn-sm" style="padding:2px 10px" onclick="waiAiHint()">↻ عدّل</button></div></div>`;
-  else box.innerHTML = _waiNeedsReply() ? `<div style="margin-bottom:5px"><button class="btn btn-ghost btn-sm" style="padding:1px 10px;font-size:11.5px;color:#15803d" onclick="waiAi('suggest',${s && !s.used ? 'true' : 'false'})">💡 اقترح رد</button></div>` : '';
+  else box.innerHTML = _waiNeedsReply() ? `<div style="margin-bottom:5px"><button class="btn btn-ghost btn-sm" style="padding:1px 10px;font-size:11.5px;color:#15803d" onclick="waiAi('suggest',${s && !s.used ? 'true' : 'false'})">💡 اقترح رد</button></div>`
+    : (_wai.msgs || []).some(m => m.dir === 'in') ? `<div style="margin-bottom:5px"><button class="btn btn-ghost btn-sm" style="padding:1px 10px;font-size:11px;color:var(--muted)" title="آخر رد مننا — بس عايز اقتراح برضه" onclick="_wai.forceSug=true;waiAi('suggest',true)">💡 اقترح رد برضه</button></div>` : '';
 }
 // 🗣️ v1057: توجيه الـ AI — الموظف يقوله «قول كذا / غيّر كذا» ويرجع برد جديد
 function waiAiHint(){
@@ -49190,6 +49196,7 @@ function waiPickFile(inp){
 }
 async function waiSend(force){
   if(_wai.busy) return;
+  _wai.forceSug = false;
   const ta = $('wai-text'); const text = (ta?.value || '').trim();
   if(!text && !_waiFile) return;
   _wai.busy = true; const btn = $('wai-sendbtn'); if(btn) btn.disabled = true;
