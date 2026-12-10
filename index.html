@@ -2230,6 +2230,7 @@ tr:hover td{background:#fafbff}
     <button class="btn btn-primary" onclick="openM('m-order')">＋ طلب جديد</button>
     <div class="desktop-only" style="display:flex;align-items:center;gap:8px;margin-right:8px;border-right:1px solid var(--border);padding-right:12px">
       <span id="user-badge" style="font-size:12px;color:var(--muted);font-family:Roboto,sans-serif">👤</span>
+      <button class="btn btn-ghost btn-sm" onclick="myPwOpen()" title="غيّر الباسورد بتاعك">🔑</button>
       <button class="btn btn-ghost btn-sm" onclick="doLogout()" title="تسجيل الخروج" style="color:var(--danger)">خروج ↩</button>
     </div>
   </div>
@@ -12995,7 +12996,7 @@ const PAGE_T={'tr-ar':'🌐 النسخة العربي','gameyat':'🤝 جمعي�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1208';
+const UI_BUILD = 'v1209';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -48970,6 +48971,34 @@ async function waiLearnKb(id){
   const r = await apiFetch('/api/wa/ai/feedback/' + id + '/kb', 'POST', { text:t.trim() });
   if(!r || r.error) return toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل')));
   toast(`✅ اتضافت (${r.length}/${r.max} حرف)`); waiLearnLoad();
+}
+
+
+// 🔑 v1209: أي مستخدم يغيّر باسورده
+function myPwOpen(){
+  let m = document.getElementById('m-my-pw');
+  if(!m){
+    m = document.createElement('div'); m.id = 'm-my-pw'; m.className = 'modal-overlay'; m.style.display = 'none';
+    m.innerHTML = `<div class="modal" style="max-width:380px"><div class="modal-header"><h3>🔑 غيّر الباسورد بتاعك</h3><button class="modal-close" onclick="closeM('m-my-pw')">×</button></div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
+        <input id="mpw-old" type="password" class="form-input" placeholder="الباسورد الحالي" autocomplete="current-password">
+        <input id="mpw-new" type="password" class="form-input" placeholder="الباسورد الجديد (6 حروف على الأقل)" autocomplete="new-password">
+        <input id="mpw-new2" type="password" class="form-input" placeholder="اكتب الجديد تاني" autocomplete="new-password" onkeydown="if(event.key==='Enter')myPwSave()">
+        <div style="font-size:11px;color:var(--muted)">بعد التغيير أي جهاز تاني فاتح بحسابك هيتطلب منه يدخل تاني.</div>
+        <button class="btn btn-primary" onclick="myPwSave()">💾 احفظ</button></div></div>`;
+    document.body.appendChild(m);
+  }
+  ['mpw-old','mpw-new','mpw-new2'].forEach(id => $(id).value = '');
+  openM('m-my-pw'); setTimeout(() => $('mpw-old').focus(), 50);
+}
+async function myPwSave(){
+  const o = $('mpw-old').value, n = $('mpw-new').value, n2 = $('mpw-new2').value;
+  if(!o || !n) return toast('❌ اكتب الباسوردين');
+  if(n.length < 6) return toast('❌ الباسورد الجديد لازم 6 حروف على الأقل');
+  if(n !== n2) return toast('❌ الباسورد الجديد مش متطابق');
+  const r = await apiFetch('/api/me/password', 'POST', { oldHash: await _sha256Hash(o), newHash: await _sha256Hash(n) });
+  if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل'));
+  closeM('m-my-pw'); toast('✅ اتغيّر الباسورد' + (r.killed ? ' — واتقفل ' + r.killed + ' جهاز تاني' : ''));
 }
 
 // 🌐 v1208: النسخة العربي — حالة الترجمة + مراجعة وتعديل يدوي
