@@ -11297,6 +11297,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
   <h2 style="margin:0 0 4px">💳 رصيد كافيلاكس — برنامج الولاء</h2>
   <div style="font-size:12px;color:var(--muted);margin-bottom:12px">العميل المشترك بياخد نسبة من كل طلب يتسلّم بعد اشتراكه (أونلاين أو المحل) كرصيد بالجنيه، وبيطلّع بيه كود يستخدمه مرة واحدة. النسب والصلاحية من ⚙️ الإعدادات ← الولاء.</div>
   <div id="loy-sum" class="card" style="padding:12px;margin-bottom:12px">⏳</div>
+  <div id="loy-wal" class="card" style="padding:12px;margin-bottom:12px"></div>
   <div class="card" style="padding:12px;margin-bottom:12px">
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <input id="loy-ph" class="form-input" style="width:200px;font-family:Roboto,sans-serif" placeholder="📱 رقم الموبايل" onkeydown="if(event.key==='Enter')loyCust()">
@@ -13018,7 +13019,7 @@ const PAGE_T={'loyalty':'💳 رصيد كافيلاكس','tr-ar':'🌐 النس�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1218';
+const UI_BUILD = 'v1219';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -49082,10 +49083,53 @@ async function loySum(){
   apiFetch('/api/loy/templates').then(tp => { const st = tp?.status || {}; const L = { otp:'كود التحقق', welcome:'ترحيب', earned:'رصيد نزل', expiring:'قبل الانتهاء', code:'الكود' };
     const html = Object.entries(L).map(([k, l]) => { const v = String(st[k] || '—'); const c = v === 'APPROVED' ? '#16a34a' : /ERROR|REJECTED/.test(v) ? '#dc2626' : '#b45309'; return `<span style="color:${c}">${l}: ${_lx(v)}</span>`; }).join(' · ');
     const d = document.createElement('div'); d.style.cssText = 'font-size:11px;margin-top:8px'; d.innerHTML = '📲 قوالب واتساب: ' + (tp?.error ? _lx(tp.error) : html); el.appendChild(d); }).catch(() => {});
+  walStatus();
   const rc = $('loy-recent');
   if(rc) rc.innerHTML = `<div style="font-weight:700;margin-bottom:6px">🕘 آخر الحركات</div>` + ((r.recent || []).length ? `<table class="tbl" style="width:100%;font-size:12px"><tr><th>الوقت</th><th>الموبايل</th><th>الحركة</th><th>المبلغ</th><th>تفاصيل</th></tr>` +
     r.recent.map(x => `<tr><td style="font-family:Roboto">${_loyD(x.created_at)}</td><td><a href="#" style="font-family:Roboto" onclick="event.preventDefault();$('loy-ph').value='${_lx(x.phone)}';loyCust()">${_lx(x.phone)}</a></td><td>${_loyK[x.kind] || _lx(x.kind)}</td><td style="font-family:Roboto;color:${x.amount >= 0 ? '#16a34a' : '#dc2626'}">${_loyE(x.amount)}</td><td>${_lx(x.note || '')}</td></tr>`).join('') + '</table>' : '<div style="color:var(--muted);font-size:12px">لسه مفيش حركات</div>');
 }
+// 📱 v1219: Apple / Google Wallet
+async function walStatus(){
+  const el = $('loy-wal'); if(!el) return;
+  const r = await apiFetch('/api/wallet/status'); if(!r || r.error){ el.innerHTML = '📱 Wallet: ❌ ' + _lx(r?.error || 'مش عارف أحمّل'); return; }
+  const a = r.apple, g = r.google, pc = Object.fromEntries((r.passes || []).map(x => [x.kind, x]));
+  const ok = b => b ? '<span style="color:#16a34a">🟢 جاهز</span>' : '<span style="color:#b45309">🟠 مش جاهز</span>';
+  el.innerHTML = `<div style="font-weight:700;margin-bottom:8px">📱 كارت النقط في Apple / Google Wallet</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+   <div style="border:1px solid var(--border);border-radius:8px;padding:10px">
+     <div style="font-weight:700"> Apple Wallet ${ok(a.ready)}</div>
+     <div style="font-size:12px;color:var(--muted);margin:4px 0 8px">${a.ready ? `Pass Type: <b style="font-family:Roboto">${_lx(a.passType)}</b> · Team: <b style="font-family:Roboto">${_lx(a.team)}</b> · الشهادة لحد <b style="font-family:Roboto">${_loyD(a.expires)}</b>` : '1) نزّل الـ CSR · 2) على developer.apple.com اعمل Pass Type ID وبعدين Pass Type ID Certificate وارفع الـ CSR · 3) نزّل الـ .cer وارفعه هنا'}</div>
+     <div style="display:flex;gap:6px;flex-wrap:wrap">
+       <button class="btn btn-ghost btn-sm" onclick="walCsr(${a.ready ? 'true' : 'false'})">⬇️ ${a.ready ? 'CSR جديد (تجديد)' : 'نزّل الـ CSR'}</button>
+       <label class="btn btn-primary btn-sm" style="cursor:pointer">⬆️ ارفع الـ .cer<input type="file" accept=".cer,.pem,.crt" style="display:none" onchange="walCer(this)"></label>
+     </div>
+     <div style="font-size:12px;margin-top:6px">كروت: <b style="font-family:Roboto">${pc.apple?.n || 0}</b> · أجهزة: <b style="font-family:Roboto">${a.devices || 0}</b>${pc.apple?.err ? ` · <span style="color:#dc2626">أخطاء ${pc.apple.err}</span>` : ''}</div>
+   </div>
+   <div style="border:1px solid var(--border);border-radius:8px;padding:10px">
+     <div style="font-weight:700">Google Wallet ${ok(g.ready)}</div>
+     <div style="font-size:12px;color:var(--muted);margin:4px 0 8px">${g.sa ? 'Service account: <b style="font-family:Roboto">' + _lx(g.sa) + '</b>' : 'ارفع ملف الـ service account (JSON) من Google Cloud'}${g.classId ? ' · Class: <b style="font-family:Roboto">' + _lx(g.classId) + '</b>' : ''}</div>
+     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+       <input id="wal-iss" class="form-input" style="width:170px;font-family:Roboto,sans-serif" placeholder="Issuer ID" value="${_lx(g.issuer || '')}">
+       <button class="btn btn-ghost btn-sm" onclick="walIssuer()">💾 حفظ</button>
+       <label class="btn btn-primary btn-sm" style="cursor:pointer">⬆️ ارفع JSON<input type="file" accept=".json" style="display:none" onchange="walGkey(this)"></label>
+     </div>
+     <div style="font-size:12px;margin-top:6px">كروت: <b style="font-family:Roboto">${pc.google?.n || 0}</b>${pc.google?.err ? ` · <span style="color:#dc2626">أخطاء ${pc.google.err}</span>` : ''}</div>
+   </div>
+  </div>
+  <div style="font-size:11px;color:var(--muted);margin-top:8px">الكروت بتتحدث لوحدها${r.last_sync ? ' · آخر تحديث ' + new Date(r.last_sync.at).toLocaleTimeString('en-GB', { timeZone:'Africa/Cairo', hour:'2-digit', minute:'2-digit' }) : ''} · <a href="#" onclick="event.preventDefault();walSync()">🔄 حدّث دلوقتي</a> · الإشعارات وشكل الكود من ⚙️ الإعدادات ← الولاء</div>`;
+}
+async function walCsr(renew){
+  if(renew && !confirm('ده هيعمل مفتاح جديد ويوقف الشهادة الحالية لحد ما ترفع الجديدة. أكمّل؟')) return;
+  const r = await apiFetch('/api/wallet/apple/csr', 'POST', renew ? { force: true } : {}); if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل'));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r.csr], { type: 'application/pkcs10' })); a.download = 'CAFELAX-Wallet.certSigningRequest'; a.click();
+  toast('✅ اتنزل — ارفعه على أبل'); walStatus();
+}
+function _walRead(inp, bin){ return new Promise((ok, no) => { const f = inp.files?.[0]; if(!f) return no(); const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; bin ? fr.readAsDataURL(f) : fr.readAsText(f); }); }
+async function walCer(inp){ try{ const d = await _walRead(inp, true); const r = await apiFetch('/api/wallet/apple/cert', 'POST', { cer: String(d).replace(/^data:[^,]*,/, '') }); inp.value = ''; if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل')); toast('✅ Apple جاهز: ' + r.passType); walStatus(); }catch(e){ toast('❌ مش قادر أقرا الملف'); } }
+async function walGkey(inp){ try{ const t = await _walRead(inp, false); const r = await apiFetch('/api/wallet/google/key', 'POST', { json: t }); inp.value = ''; if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل')); toast(r.warning ? '⚠️ ' + r.warning : '✅ اترفع'); walStatus(); }catch(e){ toast('❌ مش قادر أقرا الملف'); } }
+async function walIssuer(){ const v = ($('wal-iss')?.value || '').replace(/\D/g, ''); const r = await apiFetch('/api/config', 'POST', { key: 'wallet_google_issuer', value: v }); if(r?.error) return toast('❌ ' + r.error);
+  const c = await apiFetch('/api/wallet/google/class', 'POST', {}); toast(c?.error ? '⚠️ اتحفظ — ' + c.error : '✅ اتحفظ والـ class اتعمل'); walStatus(); }
+async function walSync(){ toast('⏳'); const r = await apiFetch('/api/wallet/sync', 'POST', {}); if(r?.error) return toast('❌ ' + r.error); toast(`✅ اتراجع ${r.checked || 0} · اتحدث ${(r.apple || 0) + (r.google || 0)}`); walStatus(); }
 async function loyCust(){
   const ph = ($('loy-ph')?.value || '').trim(); const el = $('loy-cust'); if(!ph || !el) return;
   el.innerHTML = '⏳'; const r = await apiFetch('/api/loy/customer?phone=' + encodeURIComponent(ph));
