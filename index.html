@@ -13061,7 +13061,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1228';
+const UI_BUILD = 'v1229';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -44906,7 +44906,13 @@ async function cgOnOpen(){
   }catch(e){ box.innerHTML = `<div style="color:var(--danger);font-size:12px">❌ ${escapeHtml(e.message)}</div>`; }
 }
 
-function cgPick(id){ _cgSup = id; cgOnOpen(); }
+function cgPick(id){ if(String(_cgSup) !== String(id)) _cgRep = null; _cgSup = id; cgOnOpen(); }   // 🐞 v1229: التقرير بتاع المورد القديم مايفضلش
+// 🐞 v1229: المورد المختار دلوقتي (مش اللي اتحمّل تقريره قبل كده)
+function _cgCurSup(){
+  const r = _cgRep?.supplier;
+  if(r && (r.id == null || String(r.id) === String(_cgSup))) return r;
+  return (_cgSups || []).find(x => String(x.id) === String(_cgSup)) || { name: '' };
+}
 
 // 🗑️ v895: شيل مورد اتعلّم «تحت البيع» بالغلط. العلامة بتتشال بس —
 //   مفيش حاجة بتتمسح. أصنافه وقطوعاته بتفضل مكانها، ولو رجّعته تاني
@@ -45344,7 +45350,7 @@ async function cgLoadItems(){
     const r = await apiFetch(`/api/consignment/${_cgSup}/items`);
     if(r?.error) throw new Error(r.error);
     _cgItems = r.items || [];
-    const _cgAsOf = (_cgRep?.supplier?.opening_as_of) || r.openingAsOf || null;
+    const _cgAsOf = (_cgCurSup()?.opening_as_of) || r.openingAsOf || null;
     // 🔒 v892: عدّاد المقفول والمفتوح — الزرار بيفضل شغّال للأصناف الجديدة
     const _cgLocked = _cgItems.filter(x => x.opening_locked).length;
     const _cgOpen   = _cgItems.length - _cgLocked;
@@ -45450,7 +45456,7 @@ function cgPrintOpening(){
   const items = (_cgItems || []).slice()
     .sort((a,b) => String(a.product_title||'').localeCompare(String(b.product_title||''),'ar'));
   if(!items.length) return toast('مفيش أصناف');
-  const sup = _cgRep?.supplier || { name: '' };
+  const sup = _cgCurSup();
   const locked = items.filter(x => x.opening_locked).length;
   const rows = items.map((x,i) => `<tr>
       <td class="n">${_cgN(i+1)}</td>
