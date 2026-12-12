@@ -188,7 +188,7 @@ body.chat-open #main{display:flex}
       <div class="cmp" id="cmp">
         <button class="ic" id="b-bot" hidden onclick="botToggle()" aria-label="Lax Bot" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73A2 2 0 0 1 12 2zM7.5 13a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm9 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg></button>
         <button class="ic" id="b-att" onclick="$('file').click()" aria-label="مرفق" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg></button>
-        <input type="file" id="file" accept="image/*,application/pdf" hidden onchange="sendFile(this)">
+        <input type="file" id="file" accept="image/*,video/*,application/pdf" hidden onchange="sendFile(this)">
         <textarea id="txt" rows="1" placeholder="اكتب رسالة" onfocus="botHideOnType()" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&matchMedia('(pointer:fine)').matches){event.preventDefault();sendText()}" oninput="autoH(this);sendIcon()"></textarea>
         <div class="recbar" id="recbar" hidden><span class="dot"></span><span id="rec-t" style="font-variant-numeric:tabular-nums;direction:ltr">0:00</span><span class="hint" id="rec-h">‹ اسحب لبره عشان تلغي</span></div>
         <button class="send" id="snd" aria-label="إرسال"></button>
@@ -496,11 +496,12 @@ async function sendMedia(blob, mime, filename, extra){
 }
 async function sendFile(inp){
   const f = inp.files[0]; inp.value = ''; if(!f || !S.cur) return;
-  if(f.size > 15 * 1048576){ toast('الملف أكبر من 15 ميجا'); return; }
+  const isV = /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp)$/i.test(f.name);   // 🎬 فيديو — بيتضغط على السيرفر
+  if(f.size > (isV ? 65 : 15) * 1048576){ toast((isV ? 'الفيديو' : 'الملف') + ' أكبر من ' + (isV ? 65 : 15) + ' ميجا'); return; }
   let blob = f, mime = f.type || 'application/octet-stream';
   if(/^image\//.test(mime) && (!/^image\/(jpeg|png)$/.test(mime) || f.size > 1.5 * 1048576)){ try{ blob = await shrink(f); mime = 'image/jpeg'; }catch(_){} }
   const cap = $('txt').value.trim(); $('txt').value = ''; autoH($('txt')); sendIcon();
-  toast('⏳ بيتبعت…', 9000);
+  toast(isV ? '🎬 الفيديو بيتجهّز ويتبعت… (ممكن ياخد دقيقة)' : '⏳ بيتبعت…', isV ? 60000 : 9000);
   try{ await sendMedia(blob, mime, f.name, { text:cap }); toast('اتبعت ✓'); }catch(e){ toast(e.message, 4000); }
 }
 function shrink(f){ return new Promise((ok, no) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = img.width * k; cv.height = img.height * k; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); cv.toBlob(b => b ? ok(b) : no(), 'image/jpeg', .85); URL.revokeObjectURL(img.src); }; img.onerror = no; img.src = URL.createObjectURL(f); }); }
