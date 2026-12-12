@@ -13061,7 +13061,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1227';
+const UI_BUILD = 'v1228';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -48483,6 +48483,9 @@ function wfSide(){
     const t = d.trigger || {};
     if(t.replaces) h += `<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px">🔁 الفلو ده بديل لأوتوماتيك السيستم (<b>${({ wa_pickup_on:'الاستلام من المحل', wa_instapay_on:'InstaPay', wa_store_on:'فاتورة المحل', wa_tal_on:'فاتورة طلبات Talabat' })[t.replaces] || escapeHtml(t.replaces)}</b>).<br>لما تنشره ← القديم بيتقفل لوحده. لو وقّفته ← القديم بيرجع زي ما كان.</div>`;
     h += `<label>الفلو يبدأ لما…</label><select class="form-input" onchange="_wfSet('data.trigger.type', this.value);wfSide()">${Object.entries(WF_TRIG).map(([k, v]) => `<option value="${k}" ${t.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+    // 🎁 v1228: هدف الفلو — بيحدد «النتيجة» في شاشة الأداء
+    h += `<label>🎯 هدف الفلو (للنتيجة في «الأداء»)</label><select class="form-input" onchange="_wfSet('data.goal', this.value);wfSide()"><option value="order" ${d.goal !== 'loy_join' ? 'selected' : ''}>🛒 العميل يطلب</option><option value="loy_join" ${d.goal === 'loy_join' ? 'selected' : ''}>🎁 العميل يشترك في CAFELAX Rewards</option></select>`
+      + (d.goal === 'loy_join' ? `<label>بنحسب الاشتراك خلال كام يوم من الرسالة</label><input type="number" class="form-input" min="1" max="90" value="${d.goal_days ?? 7}" style="width:110px" oninput="_wfSet('data.goal_days', Number(this.value) || 7)">` : '');
     if(t.type === 'wa_first') h += `<label>يعتبر «راجع» لو ما كلّمناش بقاله كام يوم</label><input type="number" class="form-input" min="1" value="${t.days ?? 30}" style="width:110px" oninput="_wfSet('data.trigger.days', Number(this.value)||30)">
       <div style="font-size:11px;color:var(--muted);margin-top:6px">العميل الجديد خالص بيدخل على طول. لو فيه أكتر من فلو ترحيب منشور، أقدم واحد بس اللي بيشتغل.</div>`;
     else if(t.type === 'order_ofd') h += `<div style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.8">بيبدأ لما المندوب يبعت من Stars (هو اللي بيختار: مع ورقة التوصيل، أو طلب/كذا طلب/منطقة).<br>المتاح: {courier_name} {courier_phone} = اسم ورقم المندوب من «بياناتي» · {eta} الوصول المتوقع · {cod} المطلوب بالرقم · زرار InstaPay ← «💳 InstaPay بتاع المندوب».<br>زرار «أضف تعليمات توصيل للمندوب» بيتعامل لوحده (التعليمات بتوصل للمندوب).<br>لو مفيش فلو منشور بالتريجر ده، الرسالة بتتبعت بالقالب الافتراضي.</div>`;
@@ -48747,11 +48750,22 @@ async function wfPerfOpen(days){
   }
   // النتيجة
   const o = r.orders || {};
-  h += `<div style="font-weight:800;margin:14px 0 6px">🎯 النتيجة</div><div style="display:flex;gap:8px;flex-wrap:wrap">`
+  // 🎁 v1228: هدف «اشترك في Rewards»
+  if(r.goal === 'loy_join' && r.loy){ const L = r.loy.sent || {}, LH = r.loy.holdout || {};
+    const card = (k, v, sub) => `<div style="border:1px solid var(--border);border-radius:10px;padding:8px 12px;min-width:150px"><div style="font-size:11.5px;color:var(--muted)">${k}</div><div style="font-weight:800;font-family:Roboto">${v}</div>${sub ? `<div style="font-size:11px;color:var(--muted)">${sub}</div>` : ''}</div>`;
+    h += `<div style="font-weight:800;margin:14px 0 6px">🎯 النتيجة — الاشتراك في CAFELAX Rewards</div><div style="display:flex;gap:8px;flex-wrap:wrap">`
+      + card(`🎁 اشتركوا خلال ${r.loy.days} يوم`, `${fmt(L.joined || 0)} · ${pc(L.joined || 0, L.people || 0)}`, `من ${fmt(L.people || 0)} وصلتهم الرسالة`)
+      + card('📱 ضافوا الكارت للـ Wallet', fmt(L.wallet || 0), L.joined ? pc(L.wallet || 0, L.joined) + ' من المشتركين' : '')
+      + card('🛒 طلبوا بعد ما اشتركوا', fmt(L.buyers || 0), fmt(Math.round(L.revenue || 0)) + ' ج')
+      + (n0(r.sms) ? card('📱 SMS', fmt(r.sms)) : '') + `</div>`
+      + (LH.people ? `<div style="font-size:13px;line-height:1.9;background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-top:8px">🙈 مجموعة المقارنة (ماتبعتلهمش): <b style="font-family:Roboto">${fmt(LH.people)}</b> · اشتركوا <b style="font-family:Roboto">${pc(LH.joined || 0, LH.people)}</b>
+          ${L.people ? `<br><b>الأثر الحقيقي: ${(((L.joined || 0) / L.people - (LH.joined || 0) / LH.people) * 100).toFixed(1)} نقطة</b>` : ''}</div>` : '');
+  } else {
     + [[`🧑‍💼 اتحوّلوا لموظف`, fmt(r.human)], [`🛒 طلبوا خلال ${r.attr_days} يوم`, o.buyers == null ? '—' : `${fmt(o.buyers)} عميل · ${pc(o.buyers, P)}`], ['💰 مبيعاتهم', o.revenue == null ? '—' : fmt(Math.round(o.revenue)) + ' ج'],
        ...(n0(r.sms) ? [['📱 SMS', fmt(r.sms)]] : []), ...(n0(r.waits) ? [['⏳ استنّوا (وقت/سكوت)', fmt(r.waits)]] : [])]
       .map(([k, v]) => { const buy = /^🛒/.test(k) && o.buyers > 0;
         return `<div ${buy ? 'onclick="wfPerfBuyers()" title="دوس تشوف العملاء وطلباتهم"' : ''} style="border:1px solid ${buy ? '#22c55e' : 'var(--border)'};border-radius:10px;padding:8px 12px;min-width:150px;${buy ? 'cursor:pointer;background:#f0fdf4' : ''}"><div style="font-size:11.5px;color:var(--muted)">${k}${buy ? ' 👈' : ''}</div><div style="font-weight:800;font-family:Roboto">${v}</div></div>`; }).join('') + '</div>';
+  }
   // 🎯 v1194: مجموعة المقارنة — الأثر الحقيقي للفلو
   { const H = r.holdout || {}, hp = Number(H.pct || 0), hr = H.people ? H.buyers / H.people : null, sr = P ? (o.buyers || 0) / P : null;
     h += `<div style="font-weight:800;margin:14px 0 6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">🎯 مجموعة المقارنة
