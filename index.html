@@ -7264,7 +7264,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
   </div>
 
   <div class="card">
-    <div class="card-header"><h3 style="margin:0">📋 المرتجعات</h3></div>
+    <div class="card-header" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;flex:1">📋 المرتجعات</h3>
+      <input id="pr-q" type="search" class="form-input" style="width:280px;font-size:13px" placeholder="🔍 رقم المرتجع · المورد · صنف / SKU · ملاحظة" onkeydown="if(event.key==='Enter')loadPurchaseReturnsPage()" oninput="clearTimeout(window._prQT);window._prQT=setTimeout(loadPurchaseReturnsPage,400)"></div>
     <div id="pr-list" style="padding:14px"></div>
   </div>
 </div>
@@ -13061,7 +13062,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1229';
+const UI_BUILD = 'v1230';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -44815,8 +44816,10 @@ async function loadPurchaseReturnsPage(){
   if(!box) return;
   box.innerHTML = '<div style="text-align:center;padding:20px;color:var(--muted)">⏳ جاري التحميل...</div>';
   try{
-    const r = await apiFetch('/api/purchase-returns');
+    const q = (document.getElementById('pr-q')?.value || '').trim();
+    const r = await apiFetch('/api/purchase-returns' + (q ? '?q=' + encodeURIComponent(q) : ''));
     const list = r?.returns || [];
+    if(!list.length && q){ box.innerHTML = '<div style="text-align:center;padding:30px;color:var(--muted)">مفيش نتايج لـ «' + escapeHtml(q) + '»</div>'; return; }
     if(!list.length){
       box.innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)"><div style="font-size:46px;opacity:.3">↩️</div><div>مفيش مرتجعات</div></div>';
       return;
@@ -46368,13 +46371,18 @@ function _pretBtns(ed, locked){
   if(locked) return '';
   const zeros = (_pretCur?.items || []).filter(i => !(parseFloat(i.unit_cost) > 0)).length;
   return ed
-    ? `<button class="btn btn-primary btn-sm" onclick="pretSave()" style="font-weight:700">💾 احفظ الأسعار</button>
+    ? `<button class="btn btn-primary btn-sm" onclick="pretSave()" style="font-weight:700">💾 احفظ</button>
        <button class="btn btn-secondary btn-sm" onclick="_pretEdit=false;pretRender()">إلغاء</button>`
-    : `<button class="btn btn-sm" onclick="_pretEdit=true;pretRender()"
-         style="background:#f59e0b;border-color:#f59e0b;color:#fff;font-weight:700">✏️ عدّل الأسعار${
+    : `<button class="btn btn-sm" onclick="pretEditOn()"
+         style="background:#f59e0b;border-color:#f59e0b;color:#fff;font-weight:700">✏️ تعديل (المورد · الأسعار · الملاحظة)${
          zeros ? ` <span style="background:#fff;color:#b45309;border-radius:99px;padding:0 6px;font-size:10px">${zeros}</span>` : ''}</button>`;
 }
 
+// 🏭 v1230: التعديل بيحمّل الموردين عشان تغيير المورد
+async function pretEditOn(){
+  if(!_suppliers.length){ try{ const r = await apiFetch('/api/suppliers'); _suppliers = r?.suppliers || []; }catch(e){} }
+  _pretEdit = true; pretRender();
+}
 function pretRender(){
   const body = document.getElementById('pret-body');
   if(!body || !_pretCur) return;
@@ -46421,7 +46429,9 @@ function pretRender(){
     ${x.zoho_error && !zhOk ? `<div style="background:#fef2f2;border:1px solid #ef4444;border-radius:8px;padding:8px 11px;margin-bottom:10px;font-size:11px;color:#991b1b">🧾 ${escapeHtml(x.zoho_error)}</div>` : ''}
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px;font-size:13px">
-      <div><div style="color:var(--muted);font-size:11px">المورد</div><div style="font-weight:700">🏭 ${escapeHtml(x.supplier_name || '-')}</div></div>
+      <div><div style="color:var(--muted);font-size:11px">المورد</div>${ed
+        ? `<select id="pret-sup" class="form-input" style="font-size:13px;padding:5px">${(_suppliers || []).map(s => `<option value="${s.id}" ${String(s.id) === String(x.supplier_id) ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}${(_suppliers || []).some(s => String(s.id) === String(x.supplier_id)) ? '' : `<option value="${x.supplier_id || ''}" selected>${escapeHtml(x.supplier_name || '-')}</option>`}</select>`
+        : `<div style="font-weight:700">🏭 ${escapeHtml(x.supplier_name || '-')}</div>`}</div>
       <div><div style="color:var(--muted);font-size:11px">المخزن</div><div style="font-weight:700">🏬 ${escapeHtml(x.warehouse_name || '-')}</div></div>
       <div><div style="color:var(--muted);font-size:11px">التاريخ</div><div style="font-weight:700">${new Date(x.created_at).toLocaleString('ar-EG-u-nu-latn',{dateStyle:'short',timeStyle:'short'})}</div></div>
       <div><div style="color:var(--muted);font-size:11px">سجّله</div><div style="font-weight:700">👤 ${escapeHtml(x.created_by || '-')}</div></div>
@@ -46501,8 +46511,10 @@ async function pretSave(){
   if(bad){ toast('❌ فيه سعر مش مظبوط'); bad.focus(); return; }
   const notesEl = document.getElementById('pret-notes');
   try{
+    const supEl = document.getElementById('pret-sup');
     const r = await apiFetch('/api/purchase-returns/' + _pretCur.return.id, 'PUT', {
-      costs, notes: notesEl ? notesEl.value : undefined
+      costs, notes: notesEl ? notesEl.value : undefined,
+      supplier_id: supEl && supEl.value && String(supEl.value) !== String(_pretCur.return.supplier_id) ? Number(supEl.value) : undefined   // 🏭 v1230
     });
     if(r?.error){ toast('❌ ' + r.error); return; }
     _pretCur = { return: r.return, items: r.items || [] };
