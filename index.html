@@ -3078,6 +3078,20 @@ tr:hover td{background:#fafbff}
         <button class="chip on" id="bosta-filter-sent" onclick="bostaSetFilter('sent',this)">✅ مرفوعة على بوسطة</button>
         <button class="chip" id="bosta-filter-pending" onclick="bostaSetFilter('pending',this)">📋 كل الطلبات المتاحة للرفع</button>
       </div>
+      <!-- 🔎 v1235: بحث وفلاتر -->
+      <div id="bosta-flt" style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="bf-q" type="search" class="form-input" style="width:260px;font-size:13px" placeholder="🔍 رقم الطلب · العميل · التليفون · البوليصة · العنوان" oninput="clearTimeout(window._bfT);window._bfT=setTimeout(bfApply,250)">
+        <select id="bf-st" class="form-input" style="width:auto;font-size:12px" onchange="bfApply()"><option value="">كل حالات بوسطة</option></select>
+        <select id="bf-gov" class="form-input" style="width:auto;font-size:12px;max-width:200px" onchange="bfApply()"><option value="">كل المحافظات</option></select>
+        <select id="bf-pay" class="form-input" style="width:auto;font-size:12px" onchange="bfApply()"><option value="">الدفع: الكل</option><option value="cod">COD</option><option value="paid">مدفوع</option></select>
+        <select id="bf-type" class="form-input" style="width:auto;font-size:12px" onchange="bfApply()"><option value="">كل الأنواع</option></select>
+        <select id="bf-date" class="form-input" style="width:auto;font-size:12px" onchange="bfDateMode();bfApply()"><option value="">كل التواريخ</option><option value="today">النهارده</option><option value="yday">امبارح</option><option value="7">آخر 7 أيام</option><option value="30">آخر 30 يوم</option><option value="range">من … لـ …</option></select>
+        <span id="bf-range" style="display:none;gap:4px;align-items:center"><input id="bf-from" type="date" class="form-input" style="width:auto;font-size:12px" onchange="bfApply()"><span>←</span><input id="bf-to" type="date" class="form-input" style="width:auto;font-size:12px" onchange="bfApply()"></span>
+        <input id="bf-min" type="number" class="form-input" style="width:90px;font-size:12px;font-family:Roboto" placeholder="COD من" oninput="clearTimeout(window._bfT);window._bfT=setTimeout(bfApply,300)">
+        <input id="bf-max" type="number" class="form-input" style="width:90px;font-size:12px;font-family:Roboto" placeholder="COD لحد" oninput="clearTimeout(window._bfT);window._bfT=setTimeout(bfApply,300)">
+        <button class="btn btn-ghost btn-sm" onclick="bfClear()">✖ مسح الفلاتر</button>
+        <span style="font-size:11px;color:var(--muted)">التاريخ = يوم الرفع على بوسطة (القديم: يوم الطلب)</span>
+      </div>
       <div class="tw">
         <table>
           <thead><tr>
@@ -13062,7 +13076,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1234';
+const UI_BUILD = 'v1235';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -20331,9 +20345,12 @@ function renderBostaPage(){
   if($('nb-bosta'))$('nb-bosta').textContent=bostaOrders.length||'';
 
   const bFilter = window.bostaFilter||'sent';
-  const displayOrders = bFilter==='pending' ? allOrders
+  const baseOrders = bFilter==='pending' ? allOrders
     : bFilter==='exported' ? exportedOrders
     : bostaOrders;
+  bfOptions(baseOrders);                       // 🔎 v1235
+  const displayOrders = bfFilter(baseOrders);
+  if(displayOrders.length !== baseOrders.length) $('bosta-count').textContent = displayOrders.length.toLocaleString('en-US') + ' طلب من ' + baseOrders.length.toLocaleString('en-US');
 
   $('bosta-tbody').innerHTML=displayOrders.length?displayOrders.filter(o=>o).map(o=>{
     const statusBadge=o.bostaId
@@ -20359,6 +20376,62 @@ function renderBostaPage(){
       </td>
     </tr>`;
   }).join(''):`<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--muted)">${bFilter==='pending'?'كل الطلبات مرفوعة ✅':bFilter==='sent'?'لا توجد طلبات مرفوعة بعد':'لا توجد طلبات محافظات'}</td></tr>`;
+}
+
+// 🔎 v1235: بحث وفلاتر صفحة بوسطة (محفوظة في المتصفح)
+const _BF_KEYS = ['q','st','gov','pay','type','date','from','to','min','max'];
+const _BF_STL = { 'created':'✅ مرفوعة', 'pickup requested':'📦 طلب استلام', 'picked up':'📦 بوسطة استلمته', 'picked-up':'📦 بوسطة استلمته', 'in-progress':'🚚 في الطريق', 'in transit':'🚚 في الطريق',
+  'received at warehouse':'🏬 في مخزن بوسطة', 'out for delivery':'🛵 خرج للتوصيل', 'delivered':'🎉 اتسلّم', 'returned':'↩️ مرتجع', 'returned to business':'↩️ رجع لينا',
+  'exception':'⚠️ مشكلة', 'delivery failed':'❌ فشل التوصيل', 'cancelled':'🚫 ملغي', 'terminated':'🚫 اتقفل', 'lost':'❓ مفقود', 'damaged':'💥 تالف', 'لم ترفع':'⏳ لم ترفع' };
+function bfGov(o){ return String(o.province || String(o.area || '').split(/\s+-\s+/)[0] || '').trim(); }
+function bfType(o){ if(o && o.orderTypeId && Array.isArray(_orderTypes)){ const t = _orderTypes.find(x => x.id == o.orderTypeId); if(t) return t.name; } return o.deliveryType === 'express' ? 'Express' : 'عادي'; }
+function bfSt(o){ return o.bostaId ? (String(o.bostaStatus || 'created').trim() || 'created') : 'لم ترفع'; }
+function bfDay(d){ return d ? new Date(d).toLocaleDateString('en-CA', { timeZone:'Africa/Cairo' }) : ''; }
+let _bfRestored = false;
+function bfRestore(){
+  if(_bfRestored) return; _bfRestored = true;
+  try{ const v = JSON.parse(localStorage.getItem('bosta_flt') || '{}'); _BF_KEYS.forEach(k => { const el = $('bf-' + k); if(el && v[k] != null) el.value = v[k]; }); window._bfPending = v; }catch(e){}
+  bfDateMode();
+}
+function bfDateMode(){ const r = $('bf-range'); if(r) r.style.display = $('bf-date')?.value === 'range' ? 'inline-flex' : 'none'; }
+function bfVals(){ const v = {}; _BF_KEYS.forEach(k => { const el = $('bf-' + k); v[k] = el ? el.value : ''; }); return v; }
+function bfApply(){ try{ localStorage.setItem('bosta_flt', JSON.stringify(bfVals())); }catch(e){} renderBostaPage(); }
+function bfClear(){ _BF_KEYS.forEach(k => { const el = $('bf-' + k); if(el) el.value = ''; }); bfDateMode(); bfApply(); }
+function bfOptions(list){
+  bfRestore();
+  const fill = (id, label, map) => { const el = $(id); if(!el) return; const cur = el.value || (window._bfPending || {})[id.slice(3)] || '';
+    const opts = [...map.entries()].sort((a, b) => b[1] - a[1]);
+    const L = id === 'bf-st' ? (k => _BF_STL[String(k).toLowerCase()] || k) : (k => k);
+    el.innerHTML = `<option value="">${label}</option>` + opts.map(([k, n]) => `<option value="${escapeHtml(k)}">${escapeHtml(L(k))} (${n.toLocaleString('en-US')})</option>`).join('')
+      + (cur && !map.has(cur) ? `<option value="${escapeHtml(cur)}">${escapeHtml(cur)} (0)</option>` : '');
+    el.value = cur; };
+  const cnt = f => { const m = new Map(); list.forEach(o => { if(!o) return; const k = f(o); if(k) m.set(k, (m.get(k) || 0) + 1); }); return m; };
+  fill('bf-st', 'كل حالات بوسطة', cnt(bfSt)); fill('bf-gov', 'كل المحافظات', cnt(bfGov)); fill('bf-type', 'كل الأنواع', cnt(bfType));
+  window._bfPending = null;
+}
+function bfFilter(list){
+  const v = bfVals(), q = v.q.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const today = bfDay(new Date()), yday = bfDay(Date.now() - 864e5);
+  const since = /^\d+$/.test(v.date) ? bfDay(Date.now() - (Number(v.date) - 1) * 864e5) : null;
+  const mn = v.min === '' ? null : Number(v.min), mx = v.max === '' ? null : Number(v.max);
+  return list.filter(o => {
+    if(!o) return false;
+    if(q){ const hay = [o.id, o.name, o.phone, o.bostaTrackingNo, o.bostaId, o.addr, o.area, o.province].join(' ').toLowerCase();
+      if(!hay.includes(q) && !(qd.length >= 4 && String(o.phone || '').replace(/\D/g, '').includes(qd.replace(/^20/, '').replace(/^0/, '')))) return false; }
+    if(v.st && bfSt(o) !== v.st) return false;
+    if(v.gov && bfGov(o) !== v.gov) return false;
+    if(v.pay === 'cod' && !(codOf(o) > 0)) return false;
+    if(v.pay === 'paid' && codOf(o) > 0) return false;
+    if(v.type && bfType(o) !== v.type) return false;
+    if(v.date){ const d = bfDay(o.bostaSentAt || o.createdAt);
+      if(v.date === 'today' && d !== today) return false;
+      if(v.date === 'yday' && d !== yday) return false;
+      if(since && d < since) return false;
+      if(v.date === 'range'){ if(v.from && d < v.from) return false; if(v.to && d > v.to) return false; } }
+    if(mn != null && codOf(o) < mn) return false;
+    if(mx != null && codOf(o) > mx) return false;
+    return true;
+  });
 }
 
 function updateBostaBulkBtn(){
