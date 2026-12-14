@@ -11406,10 +11406,14 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
 <div class="page" id="page-loyalty">
   <h2 style="margin:0 0 4px">💳 رصيد كافيلاكس — برنامج الولاء</h2>
   <div style="font-size:12px;color:var(--muted);margin-bottom:12px">العميل المشترك بياخد نسبة من كل طلب يتسلّم بعد اشتراكه (أونلاين أو المحل) كرصيد بالجنيه، وبيطلّع بيه كود يستخدمه مرة واحدة. النسب والصلاحية من ⚙️ الإعدادات ← الولاء.</div>
-  <div id="loy-sum" class="card" style="padding:12px;margin-bottom:12px">⏳</div>
-  <div id="loy-mem" class="card" style="padding:12px;margin-bottom:12px">⏳</div>
-  <div id="loy-wal" class="card" style="padding:12px;margin-bottom:12px"></div>
-  <div class="card" style="padding:12px;margin-bottom:12px">
+  <div id="loy-tabs" style="display:flex;gap:6px;margin-bottom:12px">
+    <button class="btn btn-sm btn-primary" data-t="main" onclick="loyTab('main')">📊 الملخص</button>
+    <button class="btn btn-sm btn-ghost" data-t="mem" onclick="loyTab('mem')">👥 المشتركين</button>
+  </div>
+  <div id="loy-mem" class="card loy-t-mem" style="padding:12px;margin-bottom:12px;display:none">⏳</div>
+  <div id="loy-sum" class="card loy-t-main" style="padding:12px;margin-bottom:12px">⏳</div>
+  <div id="loy-wal" class="card loy-t-main" style="padding:12px;margin-bottom:12px"></div>
+  <div class="card loy-t-main" style="padding:12px;margin-bottom:12px">
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <input id="loy-ph" class="form-input" style="width:200px;font-family:Roboto,sans-serif" placeholder="📱 رقم الموبايل" onkeydown="if(event.key==='Enter')loyCust()">
       <button class="btn btn-primary btn-sm" onclick="loyCust()">🔍 عرض</button>
@@ -11417,7 +11421,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
     </div>
     <div id="loy-cust" style="margin-top:12px"></div>
   </div>
-  <div id="loy-recent" class="card" style="padding:12px"></div>
+  <div id="loy-recent" class="card loy-t-main" style="padding:12px"></div>
 </div>
 <div class="page" id="page-tr-ar">
   <h2 style="margin:0 0 4px">🌐 النسخة العربي من الموقع</h2>
@@ -13130,7 +13134,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1240';
+const UI_BUILD = 'v1241';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -49302,7 +49306,7 @@ async function loySum(){
   apiFetch('/api/loy/templates').then(tp => { const st = tp?.status || {}; const L = { otp:'كود التحقق', welcome:'ترحيب', earned:'رصيد نزل', expiring:'قبل الانتهاء', code:'الكود' };
     const html = Object.entries(L).map(([k, l]) => { const v = String(st[k] || '—'); const c = v === 'APPROVED' ? '#16a34a' : /ERROR|REJECTED/.test(v) ? '#dc2626' : '#b45309'; return `<span style="color:${c}">${l}: ${_lx(v)}</span>`; }).join(' · ');
     const d = document.createElement('div'); d.style.cssText = 'font-size:11px;margin-top:8px'; d.innerHTML = '📲 قوالب واتساب: ' + (tp?.error ? _lx(tp.error) : html); el.appendChild(d); }).catch(() => {});
-  walStatus(); loyMembers();
+  walStatus();
   const rc = $('loy-recent');
   if(rc) rc.innerHTML = `<div style="font-weight:700;margin-bottom:6px">🕘 آخر الحركات</div>` + ((r.recent || []).length ? `<table class="tbl" style="width:100%;font-size:12px"><tr><th>الوقت</th><th>الموبايل</th><th>الحركة</th><th>المبلغ</th><th>تفاصيل</th></tr>` +
     r.recent.map(x => `<tr><td style="font-family:Roboto">${_loyD(x.created_at)}</td><td><a href="#" style="font-family:Roboto" onclick="event.preventDefault();$('loy-ph').value='${_lx(x.phone)}';loyCust()">${_lx(x.phone)}</a></td><td>${_loyK[x.kind] || _lx(x.kind)}</td><td style="font-family:Roboto;color:${x.amount >= 0 ? '#16a34a' : '#dc2626'}">${_loyE(x.amount)}</td><td>${_lx(x.note || '')}</td></tr>`).join('') + '</table>' : '<div style="color:var(--muted);font-size:12px">لسه مفيش حركات</div>');
@@ -49316,27 +49320,34 @@ async function loyMembers(){
   if(r.ppe) window._loyPPE = r.ppe;
   _loyMem = r.members || []; loyMemPaint();
 }
+function loyTab(t){
+  document.querySelectorAll('#page-loyalty .loy-t-main').forEach(e => e.style.display = t === 'main' ? '' : 'none');
+  document.querySelectorAll('#page-loyalty .loy-t-mem').forEach(e => e.style.display = t === 'mem' ? '' : 'none');
+  document.querySelectorAll('#loy-tabs [data-t]').forEach(b => b.className = 'btn btn-sm ' + (b.dataset.t === t ? 'btn-primary' : 'btn-ghost'));
+  if(t === 'mem') loyMembers();
+}
 function loyMemPaint(){
   const el = $('loy-mem'); if(!el) return;
   const q = String($('loy-mem-q')?.value || '').trim().toLowerCase();
   const M = _loyMem, n = f => M.filter(f).length;
-  const F = { all:['الكل', () => true], card:['ضايفين الكارت', x => x.apple || x.google], nocard:['من غير كارت', x => !x.apple && !x.google], bday:['عيد ميلاد متسجّل', x => x.birthday], bal:['معاهم رصيد', x => x.balance > 0] };
-  const rows = M.filter(F[_loyMemF][1]).filter(x => !q || String(x.name || '').toLowerCase().includes(q) || String(x.phone).includes(q.replace(/\D/g, '') || '§'));
+  const F = { all:['الكل', () => true], cust:['عملاء عندنا', x => x.customer], new:['أول مرة', x => !x.customer], card:['ضايفين الكارت', x => x.apple || x.google], nocard:['من غير كارت', x => !x.apple && !x.google], bday:['عيد ميلاد متسجّل', x => x.birthday], bal:['معاهم رصيد', x => x.balance > 0] };
+  const qd = q.replace(/\D/g, '');
+  const rows = M.filter(F[_loyMemF][1]).filter(x => !q || String(x.name2 || '').toLowerCase().includes(q) || String(x.email || '').toLowerCase().includes(q) || (qd && String(x.phone).includes(qd)));
   const bd = b => b ? `${String(b.d).padStart(2, '0')}/${String(b.m).padStart(2, '0')}${b.y ? '/' + b.y : ''}` : '<span style="color:var(--muted)">—</span>';
   const keep = $('loy-mem-q')?.value || '';
   el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
       <div style="font-weight:700">👥 المشتركين <span style="font-family:Roboto">(${M.length})</span></div>
-      <input id="loy-mem-q" class="form-input" placeholder="🔍 اسم أو موبايل" oninput="loyMemPaint()" style="max-width:220px;padding:5px 9px;font-size:12px"></div>
+      <input id="loy-mem-q" class="form-input" placeholder="🔍 اسم أو موبايل أو إيميل" oninput="loyMemPaint()" style="max-width:240px;padding:5px 9px;font-size:12px"></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;font-size:12px">${Object.entries(F).map(([k, [l, f]]) =>
       `<span onclick="_loyMemF='${k}';loyMemPaint()" style="cursor:pointer;padding:3px 9px;border-radius:12px;${_loyMemF === k ? 'background:var(--accent,#7c3aed);color:#fff' : 'background:var(--bg2,#f1f5f9)'}">${l} <b style="font-family:Roboto">${n(f)}</b></span>`).join('')}</div>
-    ${rows.length ? `<div style="overflow:auto"><table class="tbl" style="width:100%;font-size:12px"><tr><th>العميل</th><th>اشترك</th><th>الرصيد</th><th>معلّق</th><th>عيد الميلاد</th><th>الكارت</th><th>أكواد</th></tr>` +
-      rows.map(x => `<tr><td><div style="font-weight:600">${_lx(x.name || '—')}</div><a href="#" style="font-family:Roboto;font-size:11px" onclick="event.preventDefault();$('loy-ph').value='${_lx(x.phone)}';loyCust()">${_lx(x.phone)}</a></td>
+    ${rows.length ? `<div style="overflow:auto"><table class="tbl" style="width:100%;font-size:12px"><tr><th>العميل</th><th>عميل عندنا؟</th><th>اشترك</th><th>الرصيد</th><th>معلّق</th><th>عيد الميلاد</th><th>الكارت</th></tr>` +
+      rows.map(x => `<tr><td><div style="font-weight:600">${_lx(x.name2 || '—')}</div><a href="#" style="font-family:Roboto;font-size:11px" onclick="event.preventDefault();loyTab('main');$('loy-ph').value='${_lx(x.phone)}';loyCust()">${_lx(x.phone)}</a>${x.email ? `<div style="font-size:11px;color:var(--muted);font-family:Roboto;direction:ltr;text-align:right">${_lx(x.email)}</div>` : ''}</td>
+        <td style="white-space:nowrap">${x.customer ? `<span style="color:#16a34a;font-weight:700">✓ عميل</span><div style="font-size:11px;color:var(--muted)"><b style="font-family:Roboto;color:inherit">${x.orders}</b> طلب</div>` : `<span style="color:#d97706;font-weight:700">🆕 أول مرة</span>${x.shop_checked ? '' : '<div style="font-size:10.5px;color:var(--muted)">بيتأكد من شوبيفاي…</div>'}`}</td>
         <td style="font-family:Roboto">${_loyD(x.joined_at)}<div style="font-size:10.5px;color:var(--muted)">${_lx(x.source || '')}</div></td>
         <td style="font-family:Roboto;white-space:nowrap">${x.balance ? _loyEP(x.balance) : '<span style="color:var(--muted)">0</span>'}</td>
         <td style="font-family:Roboto;white-space:nowrap;color:#b45309">${x.pending ? _loyEP(x.pending) : '<span style="color:var(--muted)">—</span>'}</td>
         <td style="font-family:Roboto">${bd(x.birthday)}</td>
-        <td style="white-space:nowrap">${x.apple ? '🍎 Apple ✓' : ''}${x.apple && x.google ? '<br>' : ''}${x.google ? '🤖 Google ✓' : ''}${!x.apple && !x.google ? '<span style="color:#dc2626">✗ لأ</span>' : ''}</td>
-        <td style="font-family:Roboto">${x.codes || '—'}</td></tr>`).join('') + '</table></div>' : '<div style="color:var(--muted);font-size:12px">مفيش مشتركين بالفلتر ده</div>'}`;
+        <td style="white-space:nowrap">${x.apple ? '🍎 Apple ✓' : ''}${x.apple && x.google ? '<br>' : ''}${x.google ? '🤖 Google ✓' : ''}${!x.apple && !x.google ? '<span style="color:#dc2626">✗ لأ</span>' : ''}</td></tr>`).join('') + '</table></div>' : '<div style="color:var(--muted);font-size:12px">مفيش مشتركين بالفلتر ده</div>'}`;
   const qi = $('loy-mem-q'); if(qi){ qi.value = keep; if(keep){ qi.focus(); qi.setSelectionRange(keep.length, keep.length); } }
 }
 // ✍️ v1224: وصف المنتجات بالـ AI
