@@ -13126,7 +13126,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1238';
+const UI_BUILD = 'v1239';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -57026,19 +57026,26 @@ async function returnsCancelOrder(){
     returnsLookup(); returnsHistory();
   }catch(e){ toast('❌ '+e.message); }
 }
-async function returnsHistory(){
+let _retPaidF='';   // 💳 v1239: فلتر مدفوع / مش مدفوع
+async function returnsHistory(f){
   const box=$('ret-history'); if(!box) return;
+  if(f!==undefined) _retPaidF=f;
   try{
-    const r=await apiFetch('/api/returns/history?limit=50','GET');
+    const r=await apiFetch('/api/returns/history?limit='+(_retPaidF?200:50)+'&paid='+_retPaidF,'GET');
     const list=(r&&r.returns)||[];
-    if(!list.length){ box.innerHTML=''; return; }
+    const chips=[['','الكل'],['paid','💳 مدفوع'],['partial','🟡 مدفوع جزئي'],['unpaid','💵 مش مدفوع']].map(([k,l])=>
+      `<span onclick="returnsHistory('${k}')" style="cursor:pointer;font-size:12px;padding:4px 10px;border-radius:99px;${_retPaidF===k?'background:var(--accent,#6366f1);color:#fff':'background:var(--bg2,#f1f5f9)'}">${l}</span>`).join('');
+    const PB={paid:['💳 مدفوع','#dcfce7','#166534'],partial:['🟡 جزئي','#fef9c3','#854d0e'],unpaid:['💵 مش مدفوع','#f1f5f9','#334155']};
+    if(!list.length){ box.innerHTML=_retPaidF?`<div class="card"><div style="padding:12px 14px;font-weight:800;border-bottom:1px solid var(--border)">📜 سجل المرتجعات</div><div style="padding:10px 14px;display:flex;gap:6px;flex-wrap:wrap">${chips}</div><div style="padding:6px 14px 14px;color:var(--muted);font-size:12px">مفيش مرتجعات بالفلتر ده</div></div>`:''; return; }
     const rows=list.map(x=>{
       let items=[]; try{ items=JSON.parse(x.items_json||'[]'); }catch(e){}
       const names=(x.kind==='cancel'?'<span style="font-size:10px;background:#fee2e2;color:#991b1b;padding:1px 6px;border-radius:99px;margin-inline-end:4px">❌ إلغاء — مااستلمش</span>':'')
         + items.map(i=>`${escapeHtml(i.title||'')} ×${i.returnedQuantity}`).join('، ');
-      return `<tr><td style="font-size:12px;font-weight:700">${escapeHtml(x.order_name||('SH-'+x.shopify_id))}</td><td style="font-size:12px">${names}</td><td style="text-align:center">${x.qty_total}</td><td style="font-size:11px;color:var(--muted)">${escapeHtml(x.returned_by||'')}</td><td style="font-size:11px;color:var(--muted);white-space:nowrap">${_retDate(x.created_at)}</td></tr>`;
+      const pb=PB[x.paid_state];
+      const pbH=pb?`<div style="margin-top:3px"><span style="font-size:10px;background:${pb[1]};color:${pb[2]};padding:1px 6px;border-radius:99px;white-space:nowrap;font-weight:600">${pb[0]}${x.paid_state!=='unpaid'&&Number(x.prepaid)>0?' <span style="font-family:Roboto">'+Number(x.prepaid).toLocaleString('en-US')+'</span>':''}</span></div>`:'';
+      return `<tr><td style="font-size:12px;font-weight:700">${escapeHtml(x.order_name||('SH-'+x.shopify_id))}${pbH}</td><td style="font-size:12px">${names}</td><td style="text-align:center">${x.qty_total}</td><td style="font-size:11px;color:var(--muted)">${escapeHtml(x.returned_by||'')}</td><td style="font-size:11px;color:var(--muted);white-space:nowrap">${_retDate(x.created_at)}</td></tr>`;
     }).join('');
-    box.innerHTML=`<div class="card"><div style="padding:12px 14px;font-weight:800;border-bottom:1px solid var(--border)">📜 سجل المرتجعات</div><div style="padding:6px 14px;overflow-x:auto"><table style="width:100%;font-size:13px"><thead><tr><th style="text-align:right">الأوردر</th><th style="text-align:right">الأصناف</th><th>قطع</th><th>بواسطة</th><th>التاريخ</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    box.innerHTML=`<div class="card"><div style="padding:12px 14px;font-weight:800;border-bottom:1px solid var(--border)">📜 سجل المرتجعات</div><div style="padding:10px 14px 0;display:flex;gap:6px;flex-wrap:wrap">${chips}</div><div style="padding:6px 14px;overflow-x:auto"><table style="width:100%;font-size:13px"><thead><tr><th style="text-align:right">الأوردر</th><th style="text-align:right">الأصناف</th><th>قطع</th><th>بواسطة</th><th>التاريخ</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   }catch(e){ /* silent */ }
 }
 
