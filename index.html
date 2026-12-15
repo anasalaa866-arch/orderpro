@@ -13145,7 +13145,7 @@ const PAGE_T={'seo':'🔎 SEO المنتجات','loyalty':'💳 رصيد كاف�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1247';
+const UI_BUILD = 'v1248';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47239,7 +47239,7 @@ function waiRenderList(){
 }
 
 async function waiOpen(waId){
-  _wai.cur = waId; _wai.msgs = []; _wai.lastId = 0; _wai.replyTo = null; _wai.forceSug = false;
+  _wai.cur = waId; _wai.msgs = []; _wai.events = []; _wai.lastId = 0; _wai.replyTo = null; _wai.forceSug = false;
   $('wai')?.classList.add('open'); waiSideToggle(false);
   waiRenderList();
   $('wai-chat').innerHTML = '<div style="margin:auto;color:#667781">⏳</div>';
@@ -47247,7 +47247,7 @@ async function waiOpen(waId){
     const r = await apiFetch('/api/wa/conversations/' + waId + '/messages', 'GET');
     if(!r || r.error) throw new Error(r?.error || _errText(_apiLastErr, 'فشل'));
     if(_wai.cur !== waId) return;
-    _wai.contact = r.contact; _wai.msgs = r.messages || []; _wai.proofs = r.proofs || {}; _wai.ai = { ...(r.ai || {}), showSum:false }; _wai.ready = r.ready || null; _wai.readySend = false; _wai.lastId = _wai.msgs.length ? _wai.msgs[_wai.msgs.length-1].id : 0;
+    _wai.contact = r.contact; _wai.msgs = r.messages || []; _wai.events = r.events || []; _wai.proofs = r.proofs || {}; _wai.ai = { ...(r.ai || {}), showSum:false }; _wai.ready = r.ready || null; _wai.readySend = false; _wai.lastId = _wai.msgs.length ? _wai.msgs[_wai.msgs.length-1].id : 0;
     _wai.orders = r.orders || []; _wai.carts = r.carts || [];
     waiRenderChat(true); waiRenderSide(r.orders || []); _waiAiAuto();
     if(r.contact?.unread > 0){ apiFetch('/api/wa/conversations/' + waId + '/read', 'POST', {}).catch(()=>{});
@@ -47278,6 +47278,18 @@ function _waiLink(waId){ return new URL('wa/' + (waId ? '?c=' + encodeURICompone
 function _waiCopy(t){ (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('🔗 اتنسخ: ' + t), () => prompt('انسخ اللينك:', t)); }
 
 function _waiTick(s){ return { pending:'🕓', sent:'✓', delivered:'✓✓', read:'<span style="color:#53bdeb">✓✓</span>', failed:'<span style="color:#dc2626">⚠️</span>' }[s] || ''; }
+// 👥 v1341: سطر التوزيع في نص الشات
+function _waiEvHtml(e){
+  const nm = u => ((_wai.meta?.agents || []).find(a => a.username === u)?.name) || u || '';
+  const to = e.to_user ? nm(e.to_user) : '', fr = e.from_user ? nm(e.from_user) : '', by = String(e.by_user || '');
+  const AUTO = { 'auto:round':'اتوزّعت تلقائي بالدور', 'auto:flow':'الفلو وزّع المحادثة', 'auto:tpl':'اتوزّعت تلقائي مع القالب' };
+  let t;
+  if(AUTO[by]) t = to ? `${AUTO[by]} على ${to}` : AUTO[by];
+  else if(!to) t = `${nm(by) || 'حد'} شال التوزيع${fr ? ' من ' + fr : ''}`;
+  else if(by && by === e.to_user) t = `${to} أخد المحادثة${fr ? ' (كانت مع ' + fr + ')' : ''}`;
+  else t = `${nm(by) || 'حد'} وزّع المحادثة على ${to}${fr ? ' (كانت مع ' + fr + ')' : ''}`;
+  return `<div style="align-self:center;background:#fff7e6;color:#8a5a00;border:1px solid #f5d9a6;border-radius:7px;padding:3px 12px;font-size:12px;margin:6px 0;max-width:85%;text-align:center">👥 ${escapeHtml(t)} · <span style="font-family:Roboto">${_waiTime(e.at)}</span></div>`;
+}
 function _waiBubble(m){
   const q = m.ctx_wamid ? _wai.msgs.find(x => x.wamid === m.ctx_wamid) : null;
   let inner = '';
@@ -47312,7 +47324,8 @@ function waiRenderChat(scroll){
   const agents = m.agents || [];
   const canAssign = m.supervisor || !c.assigned_to || c.assigned_to === me;
   let last = '', rows = '';
-  for(const x of _wai.msgs){ const d = _waiDay(x.ts); if(d !== last){ rows += `<div class="wai-day">${d}</div>`; last = d; } rows += _waiBubble(x); }
+  const _all = [..._wai.msgs.map(x => ({ t:+new Date(x.ts), x })), ...(_wai.events || []).map(e => ({ t:+new Date(e.at), x:{ ...e, _ev:true, ts:e.at } }))].sort((a, b) => a.t - b.t).map(o => o.x);   // 👥 v1341
+  for(const x of _all){ const d = _waiDay(x.ts); if(d !== last){ rows += `<div class="wai-day">${d}</div>`; last = d; } rows += x._ev ? _waiEvHtml(x) : _waiBubble(x); }
   const locked = !c.window_open || !!c.standby;
   // 📜 v1064: نحافظ على مكان السكرول — لو كنت تحت نفضل تحت، لو طالع فوق نرجعك لنفس المكان
   const ob = $('wai-msgs'); const prevTop = ob ? ob.scrollTop : 0;
@@ -49979,6 +49992,7 @@ async function waiTick(){
       if(r && !r.error && _wai.cur){
         let changed = false;
         for(const u of r.status_updates || []){ const m = _wai.msgs.find(x => x.id === u.id); if(m && (m.status !== u.status || m.error !== u.error)){ m.status = u.status; m.error = u.error; changed = true; } }
+        if(r.events && JSON.stringify((r.events || []).map(e => e.id)) !== JSON.stringify((_wai.events || []).map(e => e.id))){ _wai.events = r.events; changed = true; }   // 👥 v1341
         for(const v of r.revokes || []){ const m = _wai.msgs.find(x => x.id === v.id); if(m && !m.revoked_at){ m.revoked_at = v.revoked_at; changed = true; } }   // 🚫 v1340
         if(r.proofs && Object.keys(r.proofs).length){ for(const [k, v] of Object.entries(r.proofs)) if(JSON.stringify(_wai.proofs[k]) !== JSON.stringify(v)){ _wai.proofs[k] = v; changed = true; } }
         const fresh = (r.messages || []).filter(m => !_wai.msgs.find(x => x.id === m.id));
