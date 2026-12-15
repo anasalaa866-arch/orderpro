@@ -141,6 +141,11 @@ body.chat-open #main{display:flex}
 .zoom img{max-width:100%;max-height:100%}
 .rev{margin-top:6px;padding:3px 8px;border-radius:6px;background:#fef2f2;color:#b91c1c;font-size:12px;font-weight:600;white-space:normal;display:block}
 .ev{display:flex;justify-content:center;margin:8px 0}.ev span{background:#fff7e6;color:#8a5a00;border:1px solid #f5d9a6;font-size:12px;padding:4px 12px;border-radius:7.5px;max-width:85%;text-align:center}
+.rq{display:block;border-inline-start:4px solid #06cf9c;background:rgba(0,0,0,.05);border-radius:6px;padding:4px 8px;margin:0 0 4px;cursor:pointer;max-width:100%;overflow:hidden}
+.rq.o{border-inline-start-color:#53bdeb}.rq b{display:block;font-size:12px;color:#06a77d}.rq.o b{color:#2a8bc0}
+.rq span{display:block;font-size:12.5px;color:#54656f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rbar{display:flex;align-items:center;gap:6px;padding:6px 8px 0;background:#f0f2f5}.rbar .rq{flex:1;margin:0;background:#fff}
+.ln.flash .m{animation:lnflash 1.4s}@keyframes lnflash{0%,60%{box-shadow:0 0 0 3px #ffd54f}100%{box-shadow:none}}
 </style>
 </head>
 <body>
@@ -192,6 +197,7 @@ body.chat-open #main{display:flex}
       <div class="botp" id="readyp" hidden></div>
       <div class="botp" id="botp" hidden></div>
       <div class="qr" id="qr"></div>
+      <div class="rbar" id="rbar" hidden></div>
       <div class="cmp" id="cmp">
         <button class="ic" id="b-bot" hidden onclick="botToggle()" aria-label="Lax Bot" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73A2 2 0 0 1 12 2zM7.5 13a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm9 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg></button>
         <button class="ic" id="b-att" onclick="$('file').click()" aria-label="مرفق" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg></button>
@@ -335,7 +341,7 @@ function renderList(){
 
 async function openChat(id, fromPop){
   if(S.rec) recStop(true);
-  S.cur = String(id); S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true;
+  S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true;
   $('msgs').innerHTML = '<div class="empty">⏳</div>'; $('c-name').textContent = ''; $('c-sub').textContent = ''; $('c-ord').hidden = true; $('c-bars').innerHTML = ''; $('qr').innerHTML = ''; $('botp').hidden = true; $('b-bot').hidden = true;
   const li = S.list.find(x => x.wa_id === S.cur); if(li){ $('c-name').textContent = chIco(li.channel) + nameOf(li); li.unread = 0; }
   view('chat'); renderList();
@@ -414,6 +420,59 @@ function useQuick(i){ const t = $('txt'); t.value = S.quick[i]; autoH(t); sendIc
 function mediaUrl(m){ return m.media_url && /^https?:/.test(m.media_url) ? m.media_url : m.media_id ? `${API}/api/wa/media/${encodeURIComponent(m.media_id)}?token=${encodeURIComponent(S.token)}` : ''; }
 function linkify(t){ return esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
 const TICK = { read:'<span class="rd">✓✓</span>', delivered:'✓✓', sent:'✓', failed:'<span style="color:#ea0038">!</span>', pending:'🕓' };
+// ↩️ v1249: الرد على رسالة معينة — اسحب الرسالة أو اضغط عليها مطوّلاً (ودبل كليك على الكمبيوتر)
+function byWamid(w){ if(!w) return null; for(const k in (S.msgs || {})){ if(S.msgs[k].wamid === w) return S.msgs[k]; } return null; }
+function prevText(m){
+  if(!m) return 'رسالة قديمة';
+  const L = { image:'🖼️ صورة', sticker:'🖼️ ستيكر', audio:'🎤 رسالة صوتية', voice:'🎤 رسالة صوتية', video:'🎬 فيديو', document:'📄 ' + (m.filename || 'ملف'), location:'📍 لوكيشن', template:'📋 قالب' };
+  const t = String(m.body || '').split('\n')[0].trim();
+  return (L[m.type] && !t ? L[m.type] : (L[m.type] && m.type !== 'template' ? L[m.type].split(' ')[0] + ' ' : '') + t) || L[m.type] || '…';
+}
+function quoteHtml(w){
+  const o = byWamid(w), who = !o ? '' : o.dir === 'out' ? (o.sent_by && o.sent_by !== S.me ? agName(o.sent_by) : 'إنت') : (S.contact?.name || 'العميل');
+  return `<div class="rq${o && o.dir === 'out' ? ' o' : ''}" onclick="event.stopPropagation();${o ? `jumpTo(${o.id})` : ''}"><b>${esc(who || '↩️')}</b><span>${esc(prevText(o).slice(0, 140))}</span></div>`;
+}
+function jumpTo(id){ const el = document.querySelector(`.ln[data-id="${id}"]`); if(!el) return; el.scrollIntoView({ block:'center', behavior:'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); }
+function setReply(id){
+  const m = (S.msgs || {})[id]; if(!m || !m.wamid){ if(m) toast('الرسالة دي مينفعش يترد عليها'); return; }
+  S.replyTo = m; replyBar(); const t = $('txt'); if(t) t.focus();
+  try{ navigator.vibrate && navigator.vibrate(15); }catch(_){}
+}
+function replyBar(){
+  const b = $('rbar'), m = S.replyTo; if(!b) return;
+  if(!m){ b.hidden = true; b.innerHTML = ''; return; }
+  const who = m.dir === 'out' ? (m.sent_by && m.sent_by !== S.me ? agName(m.sent_by) : 'إنت') : (S.contact?.name || 'العميل');
+  b.hidden = false;
+  b.innerHTML = `<div class="rq${m.dir === 'out' ? ' o' : ''}" onclick="jumpTo(${m.id})"><b>↩️ ${esc(who)}</b><span>${esc(prevText(m).slice(0, 140))}</span></div><button class="ic" onclick="S.replyTo=null;replyBar()" aria-label="إلغاء الرد">✕</button>`;
+}
+// السحب والضغط المطوّل على الرسايل
+(function(){
+  let st = null, lp = null;
+  const box = () => $('msgs');
+  document.addEventListener('touchstart', e => {
+    const ln = e.target.closest && e.target.closest('#msgs .ln'); if(!ln || e.touches.length > 1) return;
+    if(e.target.closest('a,audio,button,.rq,input')) return;
+    st = { x:e.touches[0].clientX, y:e.touches[0].clientY, ln, dx:0, lock:null };
+    clearTimeout(lp); lp = setTimeout(() => { if(st && Math.abs(st.dx) < 10){ const id = +st.ln.dataset.id; st = null; setReply(id); } }, 550);
+  }, { passive:true });
+  document.addEventListener('touchmove', e => {
+    if(!st) return;
+    const dx = e.touches[0].clientX - st.x, dy = e.touches[0].clientY - st.y;
+    if(st.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+    if(Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(lp);
+    if(st.lock !== 'x') return;
+    st.dx = Math.max(-80, Math.min(80, dx));
+    const m = st.ln.querySelector('.m'); if(m){ m.style.transition = 'none'; m.style.transform = `translateX(${st.dx}px)`; }
+  }, { passive:true });
+  const end = () => {
+    clearTimeout(lp); if(!st) return;
+    const s0 = st; st = null;
+    const m = s0.ln.querySelector('.m'); if(m){ m.style.transition = 'transform .18s'; m.style.transform = ''; }
+    if(s0.lock === 'x' && Math.abs(s0.dx) >= 55) setReply(+s0.ln.dataset.id);
+  };
+  document.addEventListener('touchend', end, { passive:true }); document.addEventListener('touchcancel', end, { passive:true });
+  document.addEventListener('dblclick', e => { const ln = e.target.closest && e.target.closest('#msgs .ln'); if(ln && !e.target.closest('a,audio,button,img')) setReply(+ln.dataset.id); });
+})();
 // 🚫 v1340: العميل مسح الرسالة — بنسيبها ونعلّم عليها
 function revTag(m){ return `<div class="rev">🚫 العميل مسح الرسالة دي${m.revoked_at ? ' · ' + hm(m.revoked_at) : ''}</div>`; }
 function msgHtml(m, first){
@@ -427,6 +486,7 @@ function msgHtml(m, first){
   else inner = linkify(body || ({ template:'📋 قالب', button:'🔘 زرار', interactive:'🔘 اختيار', reaction:'👍' })[m.type] || '');
   const out = m.dir === 'out';
   (S.msgs || (S.msgs = {}))[m.id] = m;
+  if(m.reply_to) inner = quoteHtml(m.reply_to) + inner;   // ↩️ v1249
   if(!out && m.type === 'image') inner += proofBox(m);
   if(m.revoked_at) inner += revTag(m);   // 🚫 v1340
   const who = out && first && m.sent_by && m.sent_by !== S.me ? `<span class="who">${esc(agName(m.sent_by))}</span>` : '';
@@ -512,14 +572,16 @@ async function sendText(){
   const t = $('txt'), text = t.value.trim(); if(!text || !S.cur) return;
   t.value = ''; autoH(t); sendIcon(); t.focus();
   const ready = !!(S.readySend && S.ready);
-  try{ const r = await api(`/api/wa/conversations/${S.cur}/send`, { method:'POST', body:{ text, ...(ready ? { ready:true } : {}) } }); if(r.message) addMsgs([r.message], true);
+  const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
+  try{ const r = await api(`/api/wa/conversations/${S.cur}/send`, { method:'POST', body:{ text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) } }); if(r.message) addMsgs([r.message], true);
     if(ready){ S.ready = null; S.readySend = false; readyRender();
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
-  catch(e){ toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
+  catch(e){ toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
 }
 async function sendMedia(blob, mime, filename, extra){
   const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
-  const r = await api(`/api/wa/conversations/${S.cur}/send`, { method:'POST', body:{ text:extra?.text || '', media:{ b64, mime, filename, voice:!!extra?.voice } } });
+  const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
+  const r = await api(`/api/wa/conversations/${S.cur}/send`, { method:'POST', body:{ text:extra?.text || '', ...(rt ? { reply_to:rt } : {}), media:{ b64, mime, filename, voice:!!extra?.voice } } });
   if(r.message) addMsgs([r.message], true);
 }
 async function sendFile(inp){
