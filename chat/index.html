@@ -139,6 +139,7 @@ body.chat-open #main{display:flex}
 .menu-bg{position:fixed;inset:0;z-index:79}
 .zoom{position:fixed;inset:0;background:rgba(11,20,26,.94);z-index:90;display:flex;align-items:center;justify-content:center}
 .zoom img{max-width:100%;max-height:100%}
+.rev{margin-top:6px;padding:3px 8px;border-radius:6px;background:#fef2f2;color:#b91c1c;font-size:12px;font-weight:600;white-space:normal;display:block}
 </style>
 </head>
 <body>
@@ -412,6 +413,8 @@ function useQuick(i){ const t = $('txt'); t.value = S.quick[i]; autoH(t); sendIc
 function mediaUrl(m){ return m.media_url && /^https?:/.test(m.media_url) ? m.media_url : m.media_id ? `${API}/api/wa/media/${encodeURIComponent(m.media_id)}?token=${encodeURIComponent(S.token)}` : ''; }
 function linkify(t){ return esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
 const TICK = { read:'<span class="rd">✓✓</span>', delivered:'✓✓', sent:'✓', failed:'<span style="color:#ea0038">!</span>', pending:'🕓' };
+// 🚫 v1340: العميل مسح الرسالة — بنسيبها ونعلّم عليها
+function revTag(m){ return `<div class="rev">🚫 العميل مسح الرسالة دي${m.revoked_at ? ' · ' + hm(m.revoked_at) : ''}</div>`; }
 function msgHtml(m, first){
   const u = mediaUrl(m), body = m.body || '';
   let inner = '';
@@ -424,6 +427,7 @@ function msgHtml(m, first){
   const out = m.dir === 'out';
   (S.msgs || (S.msgs = {}))[m.id] = m;
   if(!out && m.type === 'image') inner += proofBox(m);
+  if(m.revoked_at) inner += revTag(m);   // 🚫 v1340
   const who = out && first && m.sent_by && m.sent_by !== S.me ? `<span class="who">${esc(agName(m.sent_by))}</span>` : '';
   return `<div class="ln ${out ? 'o' : 'i'} ${first ? 'first' : ''}" data-id="${m.id}"><div class="m">${who}${inner}<span class="meta">${hm(m.ts)}${out ? ` <span data-st="${m.id}">${TICK[m.status] || '🕓'}</span>` : ''}</span>${m.status === 'failed' && m.error ? `<div style="font-size:11.5px;color:#ea0038;clear:both">${esc(m.error)}</div>` : ''}</div></div>`;
 }
@@ -481,6 +485,8 @@ async function pollChat(){
     const ins = (r.messages || []).some(m => m.dir === 'in');
     addMsgs(r.messages || []);
     for(const u of r.status_updates || []){ const e = document.querySelector(`[data-st="${u.id}"]`); if(e) e.innerHTML = TICK[u.status] || ''; }
+    for(const v of r.revokes || []){ const m = (S.msgs || {})[v.id]; if(m && !m.revoked_at){ m.revoked_at = v.revoked_at;
+      const el = document.querySelector(`.ln[data-id="${v.id}"] .m`); if(el && !el.querySelector('.rev')){ const meta = el.querySelector('.meta'); meta ? meta.insertAdjacentHTML('beforebegin', revTag(m)) : el.insertAdjacentHTML('beforeend', revTag(m)); } } }
     if(ins){ markRead(); botAuto(); }
   }catch(_){}
 }
