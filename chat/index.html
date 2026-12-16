@@ -153,6 +153,15 @@ body.chat-open #main{display:flex}
 .adc{display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.05);border-radius:8px;padding:6px;margin:0 0 5px;text-decoration:none;color:inherit;max-width:100%;overflow:hidden}
 .adc img{width:52px;height:52px;object-fit:cover;border-radius:6px;flex:none}.adc .adi{width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:24px;background:#fff;border-radius:6px;flex:none}
 .adc .adt{display:flex;flex-direction:column;min-width:0;font-size:12.5px}.adc b{color:#b45309;font-size:12px}.adc .adt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.adc .ads{color:#667781;font-size:11.5px}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9999;display:flex;align-items:flex-end;justify-content:center}#sheet[hidden]{display:none}
+#sheet .sh{background:#fff;width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:12px 14px calc(14px + env(safe-area-inset-bottom));max-height:75vh;overflow:auto}
+.sh-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.sh-h b{font-size:16px}
+.rx{display:flex;gap:6px;justify-content:space-between;background:#f0f2f5;border-radius:30px;padding:6px 10px;margin-bottom:10px}.rx button{font-size:26px;background:none;border:0;border-radius:50%;width:44px;height:44px;cursor:pointer}.rx button.on{background:#d9fdd3}
+.sh-a{display:flex;gap:10px}.sh-a button{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;background:#f0f2f5;border:0;border-radius:12px;padding:10px 4px;font-size:13px;cursor:pointer;font-family:inherit}.sh-a button span{font-size:22px}
+.fwdl{display:flex;flex-direction:column}.fwdl button{display:flex;flex-direction:column;align-items:flex-start;text-align:start;background:none;border:0;border-bottom:1px solid #eee;padding:10px 4px;cursor:pointer;font-family:inherit}.fwdl span{font-size:12px;color:#667781}
+.m{position:relative}.myr{position:absolute;bottom:-12px;inset-inline-start:8px;background:#fff;border-radius:12px;padding:0 5px;font-size:15px;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.ln:has(.myr){margin-bottom:14px}
+@media (max-width:899px){#msgs .m{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
 </style>
 </head>
 <body>
@@ -468,14 +477,14 @@ function replyBar(){
   document.addEventListener('touchstart', e => {
     const ln = e.target.closest && e.target.closest('#msgs .ln'); if(!ln || e.touches.length > 1) return;
     if(e.target.closest('a,audio,button,.rq,input')) return;
-    st = { x:e.touches[0].clientX, y:e.touches[0].clientY, ln, dx:0, lock:null };
-    clearTimeout(lp); lp = setTimeout(() => { if(st && Math.abs(st.dx) < 10){ const id = +st.ln.dataset.id; st = null; setReply(id); } }, 550);
+    st = { x:e.touches[0].clientX, y:e.touches[0].clientY, ln, dx:0, lock:null, t0:Date.now(), mv:false };
+    clearTimeout(lp); lp = setTimeout(() => { if(st && Math.abs(st.dx) < 10){ const id = +st.ln.dataset.id; st = null; msgMenu(id); } }, 550);
   }, { passive:true });
   document.addEventListener('touchmove', e => {
     if(!st) return;
     const dx = e.touches[0].clientX - st.x, dy = e.touches[0].clientY - st.y;
     if(st.lock === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) st.lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-    if(Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(lp);
+    if(Math.abs(dx) > 10 || Math.abs(dy) > 10){ clearTimeout(lp); st.mv = true; }
     if(st.lock !== 'x') return;
     st.dx = Math.max(-80, Math.min(80, dx));
     const m = st.ln.querySelector('.m'); if(m){ m.style.transition = 'none'; m.style.transform = `translateX(${st.dx}px)`; }
@@ -487,10 +496,69 @@ function replyBar(){
     const s0 = st; st = null;
     const m = s0.ln.querySelector('.m'); if(m){ m.style.transition = 'transform .18s'; m.style.transform = ''; }
     if(s0.lock === 'x' && Math.abs(s0.dx) >= 55) setReply(+s0.ln.dataset.id);
+    else if(!s0.mv && Date.now() - s0.t0 >= 450 && !($('sheet') && !$('sheet').hidden)) msgMenu(+s0.ln.dataset.id);
   };
   document.addEventListener('touchend', end, { passive:true }); document.addEventListener('touchcancel', end, { passive:true });
+  document.addEventListener('contextmenu', e => { const ln = e.target.closest && e.target.closest('#msgs .ln'); if(ln && !e.target.closest('a,audio,video')){ e.preventDefault(); msgMenu(+ln.dataset.id); } });
   document.addEventListener('dblclick', e => { const ln = e.target.closest && e.target.closest('#msgs .ln'); if(ln && !e.target.closest('a,audio,button,img')) setReply(+ln.dataset.id); });
 })();
+// ⋯ v25: خيارات الرسالة (ضغطة طويلة / كليك يمين): نسخ · رد · تفاعل · تحويل
+const RX = ['👍','❤️','😂','😮','😢','🙏'];
+function sheet(html){ let b = $('sheet'); if(!b){ b = document.createElement('div'); b.id = 'sheet'; document.body.appendChild(b); b.addEventListener('click', e => { if(e.target === b && Date.now() - (b._t || 0) > 600) closeSheet(); }); }
+  b.innerHTML = `<div class="sh">${html}</div>`; b.hidden = false; b._t = Date.now(); }
+function closeSheet(){ const b = $('sheet'); if(b){ b.hidden = true; b.innerHTML = ''; } }
+function msgMenu(id){
+  const m = (S.msgs || {})[id]; if(!m) return;
+  try{ navigator.vibrate && navigator.vibrate(15); }catch(_){}
+  const canRx = !!m.wamid && S.contact && S.contact.window_open !== false;
+  const txt = m.body || m.caption || '';
+  sheet(`<div class="sh-h"><b>خيارات الرسالة</b><button class="ic" onclick="closeSheet()">✕</button></div>
+    ${canRx ? `<div class="rx">${RX.map(e => `<button class="${m.my_reaction === e ? 'on' : ''}" onclick="react(${id},'${e}')">${e}</button>`).join('')}${m.my_reaction ? `<button onclick="react(${id},'')" title="شيل التفاعل">✕</button>` : ''}</div>` : ''}
+    <div class="sh-a">
+      ${txt ? `<button onclick="copyMsg(${id})"><span>📋</span>نسخ</button>` : ''}
+      ${m.wamid ? `<button onclick="closeSheet();setReply(${id})"><span>↩️</span>رد</button>` : ''}
+      <button onclick="fwdPick(${id})"><span>↪️</span>تحويل</button>
+    </div>`);
+}
+async function copyMsg(id){ const m = S.msgs[id]; try{ await navigator.clipboard.writeText(m.body || m.caption || ''); toast('اتنسخت'); }catch(_){ toast('النسخ مش متاح'); } closeSheet(); }
+async function react(id, e){
+  closeSheet();
+  try{ await api(`/api/wa/conversations/${S.cur}/react`, { method:'POST', body:{ msg_id:id, emoji:e } });
+    const m = S.msgs[id]; if(m){ m.my_reaction = e || null; const el = document.querySelector(`.ln[data-id="${id}"] .m`);
+      if(el){ el.querySelector('.myr')?.remove(); if(e){ el.insertAdjacentHTML('beforeend', `<span class="myr">${esc(e)}</span>`); } } }
+  }catch(x){ toast(x.message, 3500); }
+}
+function fwdPick(id){
+  const m = S.msgs[id]; if(!m) return;
+  S.fwd = id;
+  sheet(`<div class="sh-h"><b>↪️ تحويل الرسالة لـ…</b><button class="ic" onclick="closeSheet()">✕</button></div>
+    <input id="fwdq" placeholder="دوّر بالاسم أو الرقم" oninput="fwdList()" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;margin:6px 0">
+    <div id="fwdl" class="fwdl"></div>`);
+  fwdList();
+}
+function fwdList(){
+  const q = String($('fwdq')?.value || '').trim().toLowerCase();
+  const L = (S.list || []).filter(c => c.wa_id !== S.cur && (!c.channel || c.channel === 'wa') && (!q || String(c.name || '').toLowerCase().includes(q) || String(c.wa_id).includes(q.replace(/\D/g, '') || '§'))).slice(0, 40);
+  $('fwdl').innerHTML = L.length ? L.map(c => `<button onclick="fwdSend('${c.wa_id}')"><b>${esc(c.name || c.wa_id)}</b><span>${esc(c.wa_id)}${c.window_open === false ? ' · 🔒 عدّى 24 ساعة' : ''}</span></button>`).join('') : '<div style="padding:12px;color:#667781">مفيش محادثات — المحادثة لازم تكون في اللستة</div>';
+}
+async function fwdSend(to){
+  const m = S.msgs[S.fwd]; if(!m) return;
+  closeSheet(); toast('بحوّل…');
+  try{
+    const body = {};
+    const t = m.type === 'text' || !mediaUrl(m) ? (m.body || '') : (m.caption || m.body || '');
+    if(m.type !== 'text' && mediaUrl(m)){
+      const r = await fetch(mediaUrl(m)); if(!r.ok) throw new Error('مقدرتش أجيب الملف');
+      const blob = await r.blob();
+      const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); });
+      body.media = { b64, mime: m.mime || blob.type || 'application/octet-stream', filename: m.filename || ('file.' + ((blob.type || '').split('/')[1] || 'bin')), voice: m.type === 'audio' && /ogg/.test(m.mime || '') };
+      if(t && m.type !== 'audio') body.text = t;
+    } else { if(!t) throw new Error('الرسالة دي مينفعش تتحوّل'); body.text = t; }
+    await api(`/api/wa/conversations/${to}/send`, { method:'POST', body });
+    const c = (S.list || []).find(x => x.wa_id === to);
+    toast('↪️ اتحوّلت لـ ' + (c?.name || to));
+  }catch(x){ toast('التحويل فشل: ' + x.message, 4000); }
+}
 // 🚫 v1340: العميل مسح الرسالة — بنسيبها ونعلّم عليها
 function revTag(m){ return `<div class="rev">🚫 العميل مسح الرسالة دي${m.revoked_at ? ' · ' + hm(m.revoked_at) : ''}</div>`; }
 function msgHtml(m, first){
@@ -508,6 +576,7 @@ function msgHtml(m, first){
   if(m.referral) inner = adCard(m.referral) + inner;   // 📣 v24
   if(!out && m.type === 'image') inner += proofBox(m);
   if(m.revoked_at) inner += revTag(m);   // 🚫 v1340
+  if(m.my_reaction) inner += `<span class="myr" title="تفاعلك">${esc(m.my_reaction)}</span>`;   // 😊 v25
   const who = out && first && m.sent_by && m.sent_by !== S.me ? `<span class="who">${esc(agName(m.sent_by))}</span>` : '';
   return `<div class="ln ${out ? 'o' : 'i'} ${first ? 'first' : ''}" data-id="${m.id}"><div class="m">${who}${inner}<span class="meta">${hm(m.ts)}${out ? ` <span data-st="${m.id}">${TICK[m.status] || '🕓'}</span>` : ''}</span>${m.status === 'failed' && m.error ? `<div style="font-size:11.5px;color:#ea0038;clear:both">${esc(m.error)}</div>` : ''}</div></div>`;
 }
