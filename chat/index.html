@@ -162,6 +162,11 @@ body.chat-open #main{display:flex}
 .m{position:relative}.myr{position:absolute;bottom:-12px;inset-inline-start:8px;background:#fff;border-radius:12px;padding:0 5px;font-size:15px;box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .ln:has(.myr){margin-bottom:14px}
 @media (max-width:899px){#msgs .m{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
+.od{display:flex;flex-direction:column;gap:2px;font-size:13.5px}.od-r{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #f0f2f5}.od-r span{color:#667781;flex:none}.od-r b{font-weight:600;text-align:end}
+.od-tot b{font-size:16px;font-weight:800}.od-n{background:#fff8e1;border-radius:8px;padding:8px;margin:6px 0;font-size:13px}
+.od-items{display:flex;flex-direction:column;gap:6px;margin:8px 0}.od-i{display:flex;gap:8px;align-items:center}.od-i img,.od-ph{width:46px;height:46px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #eee;flex:none;display:flex;align-items:center;justify-content:center}
+.od-t{flex:1;min-width:0;font-size:13px}.od-t small{display:block;color:#667781}.od-q{flex:none;font-size:12.5px;color:#111b21;white-space:nowrap}
+.od-e{margin-top:10px;padding:11px;border:1px solid #d1d7db;background:#fff;border-radius:10px;font-family:inherit;font-size:14px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -376,6 +381,37 @@ async function openChat(id, fromPop){
 function ordEdit(id){
   window.open('../?edit=' + encodeURIComponent(id) + '&solo=1', '_blank');
 }
+// 📦 v26: تفاصيل الطلب جوه لاكس شات (من غير ما يفتح OrderPro)
+async function ordShow(id){
+  sheet(`<div class="sh-h"><b>📦 طلب ${esc(String(id).replace(/^SH-/, ''))}</b><button class="ic" onclick="closeSheet()">✕</button></div><div style="padding:20px;text-align:center;color:#667781">…</div>`);
+  try{
+    const r = await api(`/api/wa/conversations/${S.cur}/order/${encodeURIComponent(id)}`), o = r.order, N = v => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits:2 });
+    const d = o.created_at ? new Date(o.created_at).toLocaleString('en-GB', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+    const row = (k, v) => v ? `<div class="od-r"><span>${k}</span><b>${v}</b></div>` : '';
+    const addr = [o.governorate || o.city, o.area, o.addr, o.addr2].filter(Boolean).map(esc).join(' · ');
+    const ship = o.is_bosta ? `بوسطة${o.bosta_tracking ? ' · <bdi dir="ltr">' + esc(o.bosta_tracking) + '</bdi>' : ''}${o.bosta_status ? ' · ' + esc(o.bosta_status) : ''}` : (o.courier_name ? esc(o.courier_name) : '');
+    sheet(`<div class="sh-h"><b>📦 طلب <bdi dir="ltr">${esc(String(o.id).replace(/^SH-/, ''))}</bdi></b><button class="ic" onclick="closeSheet()">✕</button></div>
+      <div class="od">
+        ${row('الحالة', esc(o.status || '—'))}
+        ${row('التاريخ', `<bdi dir="ltr">${d}</bdi>`)}
+        ${row('الدفع', esc([o.payment_gateway, o.paid ? '✅ مدفوع' : 'مش مدفوع'].filter(Boolean).join(' · ')))}
+        ${row('التوصيل', esc(o.delivery_type || o.shipping_method || ''))}
+        ${row('المندوب / الشحن', ship)}
+        ${row('الاسم', esc(o.name || ''))}
+        ${row('الموبايل', o.phone ? `<bdi dir="ltr">${esc(o.phone)}</bdi>` : '')}
+        ${row('العنوان', addr)}
+        ${o.cancellation_reason ? row('سبب الإلغاء', esc(o.cancellation_reason)) : ''}
+        ${(o.customer_note || o.note) ? `<div class="od-n">📝 ${esc(o.customer_note || o.note)}</div>` : ''}
+        <div class="od-items">${(o.items_list || []).map(i => `<div class="od-i">${i.image ? `<img src="${esc(i.image)}${String(i.image).includes('?') ? '&' : '?'}width=120" loading="lazy">` : '<span class="od-ph">📦</span>'}
+          <span class="od-t">${esc(i.title || '')}${i.variant ? `<small>${esc(i.variant)}</small>` : ''}</span><span class="od-q"><bdi dir="ltr">${N(i.qty)} ×</bdi> ${N(i.price)}</span></div>`).join('') || '<div style="color:#667781;padding:8px">مفيش أصناف</div>'}</div>
+        ${row('المنتجات', N(o.subtotal_price) + ' ج')}
+        ${Number(o.total_discounts) ? row('الخصم', '−' + N(o.total_discounts) + ' ج' + (o.discount_codes ? ' · ' + esc(String(o.discount_codes)) : '')) : ''}
+        ${row('الشحن', N(o.shipping_price ?? o.ship) + ' ج')}
+        <div class="od-r od-tot"><span>الإجمالي</span><b>${N(o.total)} ج</b></div>
+        <button class="od-e" onclick="ordEdit(${JSON.stringify(String(o.id))})">✏️ تعديل الطلب في OrderPro</button>
+      </div>`);
+  }catch(x){ sheet(`<div class="sh-h"><b>📦 طلب</b><button class="ic" onclick="closeSheet()">✕</button></div><div style="padding:16px;color:#ea0038">${esc(x.message)}</div>`); }
+}
 function closeChat(){ S.cur = null; clearInterval(S.ci); if(S.rec) recStop(true); view('list'); loadList().catch(() => {}); }
 function renderHead(r){
   const c = r.contact || {}, nm = c.name || c.handle || ('+' + S.cur);
@@ -385,7 +421,7 @@ function renderHead(r){
   $('c-call').hidden = !!(c.channel && c.channel !== 'wa'); $('c-call').href = 'tel:+' + S.cur;
   const os = r.orders || [];
   $('c-ord').hidden = !os.length;
-  $('c-ord').innerHTML = os.slice(0, 5).map(o => `<span onclick='ordEdit(${JSON.stringify(String(o.id))})' title="تعديل الطلب" style="cursor:pointer">✏️ 📦 <bdi dir="ltr">${esc(String(o.id).replace(/^SH-/, ''))}</bdi> · ${esc(o.status || '')} · ${o.paid ? '✅ مدفوع' : Number(o.total || 0).toLocaleString('en-US') + ' ج'}</span>`).join('');
+  $('c-ord').innerHTML = os.slice(0, 5).map(o => `<span onclick='ordShow(${JSON.stringify(String(o.id))})' title="تفاصيل الطلب" style="cursor:pointer">📦 <bdi dir="ltr">${esc(String(o.id).replace(/^SH-/, ''))}</bdi> · ${esc(o.status || '')} · ${o.paid ? '✅ مدفوع' : Number(o.total || 0).toLocaleString('en-US') + ' ج'}</span>`).join('');
   $('b-bot').hidden = !(S.ai && S.ai.can);
   renderBars();
   $('qr').innerHTML = (S.quick || []).map((q, i) => `<button onclick="useQuick(${i})">${esc(q.length > 30 ? q.slice(0, 30) + '…' : q)}</button>`).join('');
