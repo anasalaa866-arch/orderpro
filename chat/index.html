@@ -150,6 +150,9 @@ body.chat-open #main{display:flex}
 #chat,.chat{overflow-x:clip}
 /* v23: آيفون بيعمل zoom لوحده لما تدوس على خانة كتابة خطها أقل من 16px — وبعدها الشاشة بتفضل متزحلقة */
 @media (max-width:899px){input,textarea,select,.cmp textarea{font-size:16px!important}}
+.adc{display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.05);border-radius:8px;padding:6px;margin:0 0 5px;text-decoration:none;color:inherit;max-width:100%;overflow:hidden}
+.adc img{width:52px;height:52px;object-fit:cover;border-radius:6px;flex:none}.adc .adi{width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:24px;background:#fff;border-radius:6px;flex:none}
+.adc .adt{display:flex;flex-direction:column;min-width:0;font-size:12.5px}.adc b{color:#b45309;font-size:12px}.adc .adt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.adc .ads{color:#667781;font-size:11.5px}
 </style>
 </head>
 <body>
@@ -436,6 +439,15 @@ function quoteHtml(w){
   const o = byWamid(w), who = !o ? '' : o.dir === 'out' ? (o.sent_by && o.sent_by !== S.me ? agName(o.sent_by) : 'إنت') : (S.contact?.name || 'العميل');
   return `<div class="rq${o && o.dir === 'out' ? ' o' : ''}" onclick="event.stopPropagation();${o ? `jumpTo(${o.id})` : ''}"><b>${esc(who || '↩️')}</b><span>${esc(prevText(o).slice(0, 140))}</span></div>`;
 }
+// 📣 v24: العميل جاي من إعلان (Click-to-WhatsApp)
+function adCard(r){
+  const img = r.thumbnail_url || r.image_url || '';
+  const t = r.ad_name || r.headline || 'إعلان';
+  const sub = [r.campaign && r.campaign !== r.ad_name ? r.campaign : '', r.headline && r.headline !== t ? r.headline : ''].filter(Boolean).join(' · ');
+  return `<a class="adc" ${r.source_url ? `href="${esc(r.source_url)}" target="_blank" rel="noopener"` : ''} onclick="event.stopPropagation()">
+    ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="adi">📣</span>`}
+    <span class="adt"><b>📣 جاي من إعلان${r.source_type && r.source_type !== 'ad' ? ' (' + esc(r.source_type) + ')' : ''}</b><span>${esc(t)}</span>${sub ? `<span class="ads">${esc(sub)}</span>` : ''}${r.body ? `<span class="ads">${esc(String(r.body).slice(0, 90))}</span>` : ''}</span></a>`;
+}
 function jumpTo(id){ const el = document.querySelector(`.ln[data-id="${id}"]`); if(!el) return; el.scrollIntoView({ block:'center', behavior:'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1400); }
 function setReply(id){
   const m = (S.msgs || {})[id]; if(!m || !m.wamid){ if(m) toast('الرسالة دي مينفعش يترد عليها'); return; }
@@ -493,6 +505,7 @@ function msgHtml(m, first){
   const out = m.dir === 'out';
   (S.msgs || (S.msgs = {}))[m.id] = m;
   if(m.reply_to) inner = quoteHtml(m.reply_to) + inner;   // ↩️ v1249
+  if(m.referral) inner = adCard(m.referral) + inner;   // 📣 v24
   if(!out && m.type === 'image') inner += proofBox(m);
   if(m.revoked_at) inner += revTag(m);   // 🚫 v1340
   const who = out && first && m.sent_by && m.sent_by !== S.me ? `<span class="who">${esc(agName(m.sent_by))}</span>` : '';
