@@ -3466,6 +3466,7 @@ tr:hover td{background:#fafbff}
       <div style="padding:12px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
         <span id="amzi-st" style="font-size:12px"></span>
         <span style="margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" onclick="amziComp(this)" title="يجيب الـ Buy Box وأسعار المنافسين دلوقتي (قراءة بس)">🏆 حدّث المنافسين</button>
           <button class="btn btn-sm" onclick="amzSyncRun(this,true)" title="يجيب السعر والكمية الحالية من أمازون من غير ما يبعت حاجة">👀 حدّث من أمازون</button>
           <button class="btn btn-sm btn-primary" onclick="amzSyncRun(this,false)">🔁 ابعت التغييرات دلوقتي</button>
         </span>
@@ -3476,6 +3477,7 @@ tr:hover td{background:#fafbff}
         <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="amzi-unm" onchange="amziRender()"> غير المتربط بس</label>
         <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="amzi-pin" onchange="amziRender()"> 📌 سعر مثبّت بس</label>
         <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="amzi-att" onchange="amziRender()"> ⚠️ محتاج تدخل بس</label>
+        <label style="font-size:12px;display:flex;align-items:center;gap:4px;color:#b91c1c;font-weight:700"><input type="checkbox" id="amzi-bb" onchange="amziRender()"> 🏆 خسرنا الـ Buy Box</label>
         <select id="amzi-on" class="form-input" style="width:auto;padding:4px 6px;font-size:12px" onchange="amziRender()">
           <option value="">active: الكل</option><option value="1">✅ شغال</option><option value="0">⏸️ موقوف</option></select>
         <select id="amzi-ch" class="form-input" style="width:auto;padding:4px 6px;font-size:12px" onchange="amziRender()">
@@ -3487,7 +3489,7 @@ tr:hover td{background:#fafbff}
         <select id="amzi-sort" class="form-input" style="width:auto;padding:4px 6px;font-size:12px;font-weight:700" onchange="amziRender()">
           <option value="sales">↓ الأفضل مبيعاً</option><option value="orders">↓ عدد الأوردرات</option><option value="all">↓ المبيعات كلها</option>
           <option value="stock">↓ مخزون العبور</option><option value="diff">↓ فرق السعر عن أمازون</option>
-          <option value="price">↓ السعر النهائي</option><option value="name">أ-ي الاسم</option></select>
+          <option value="price">↓ السعر النهائي</option><option value="bbgap">↓ الفرق عن الـ Buy Box</option><option value="name">أ-ي الاسم</option></select>
         <span id="amzi-sum" style="font-size:12px;color:var(--muted);margin-inline-start:auto"></span>
       </div>
       <div id="amzi-list" style="padding:6px 14px;overflow-x:auto"></div>
@@ -13243,7 +13245,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1263';
+const UI_BUILD = 'v1264';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81074,10 +81076,11 @@ function amziRender(){
   const el = $('amzi-list'); if(!el) return;
   const R = _amzi.rows, M = _amzi.meta, f = n => n == null ? '—' : Number(n).toLocaleString('en-US');
   const q = ($('amzi-q').value || '').trim().toLowerCase(), unm = $('amzi-unm').checked, pin = $('amzi-pin').checked, att = $('amzi-att').checked;
+  const bbF = $('amzi-bb')?.checked;
   const on = $('amzi-on').value, ch = $('amzi-ch').value, stk = $('amzi-stk').value, sal = $('amzi-sales').value, so = $('amzi-sort').value;
   let L = R.filter(x => {
     if(q && !`${x.sku} ${x.asin || ''} ${x.amz_title || ''} ${x.title || ''}`.toLowerCase().includes(q)) return false;
-    if(unm && x.vid) return false; if(pin && x.override == null) return false; if(att && !_amziAtt(x)) return false;
+    if(unm && x.vid) return false; if(pin && x.override == null) return false; if(att && !_amziAtt(x)) return false; if(bbF && x.bb_ours !== false) return false;
     if(on === '1' && !(x.vid && x.sync_on)) return false; if(on === '0' && x.sync_on) return false;
     if(ch && x.l_channel !== ch) return false;
     if(stk === 'in' && !(x.avail > 0)) return false; if(stk === 'out' && x.avail > 0) return false;
@@ -81085,15 +81088,16 @@ function amziRender(){
     if(sal === 'yes' && !x.s_units) return false; if(sal === 'no' && x.s_units) return false;
     return true; });
   const key = { sales:x => x.s_units, orders:x => x.s_orders, all:x => x.s_all, stock:x => x.avail || 0, price:x => x.t_price || 0,
-    diff:x => (x.t_price != null && x.l_price != null) ? Math.abs(x.t_price - x.l_price) : -1 }[so];
+    diff:x => (x.t_price != null && x.l_price != null) ? Math.abs(x.t_price - x.l_price) : -1,
+    bbgap:x => (x.bb_ours === false && x.our_offer != null && x.bb_price != null) ? Number(x.our_offer) - Number(x.bb_price) : -1e9 }[so];
   L.sort(so === 'name' ? (a, b) => String(a.title || a.amz_title || '').localeCompare(String(b.title || b.amz_title || '')) : (a, b) => (key(b) - key(a)) || (b.s_all - a.s_all));
   const mapped = R.filter(x => x.vid).length;
-  $('amzi-sum').innerHTML = `${f(R.length)} صنف · متربط ${f(mapped)} · <b style="color:${R.length - mapped ? '#b91c1c' : 'inherit'}">مش متربط ${f(R.length - mapped)}</b> · شغال ${f(R.filter(x => x.vid && x.sync_on).length)} · 📌 مثبّت ${f(R.filter(x => x.override != null).length)} · ⏳ مستني موافقة ${f(R.filter(x => x.pend_price != null).length)} · ⛔ تحت التكلفة ${f(R.filter(x => x.below).length)} — معروض ${f(L.length)}`;
+  $('amzi-sum').innerHTML = `${f(R.length)} صنف · متربط ${f(mapped)} · <b style="color:${R.length - mapped ? '#b91c1c' : 'inherit'}">مش متربط ${f(R.length - mapped)}</b> · شغال ${f(R.filter(x => x.vid && x.sync_on).length)} · 📌 مثبّت ${f(R.filter(x => x.override != null).length)} · ⏳ مستني موافقة ${f(R.filter(x => x.pend_price != null).length)} · ⛔ تحت التكلفة ${f(R.filter(x => x.below).length)} · 🏆 معانا ${f(R.filter(x => x.bb_ours === true).length)} / <b style="color:#b91c1c">خسرانه ${f(R.filter(x => x.bb_ours === false).length)}</b> — معروض ${f(L.length)}`;
   const mk = Number(M.markup) || 0;
   el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr>
     <th>المنتج على أمازون</th><th>منتجك على الموقع</th><th>SKU أمازون</th><th title="القطعة على أمازون = كام قطعة عندنا">القطع</th>
     <th>🏭 مخزون العبور</th><th>الكمية لأمازون</th><th>مبيعات أمازون<div style="font-size:10px;font-weight:400">آخر ${M.days} يوم</div></th>
-    <th>سعر الموقع</th><th title="السعر اللي يغطي عمولة أمازون ورسومها عشان يوصلك سعر الموقع">${M.cover ? '💸 بعد رسوم أمازون' : 'السعر بالنسبة'}<div style="font-size:10px;font-weight:400">${mk ? (mk > 0 ? '+' : '') + mk + '% ربح زيادة' : M.cover ? 'يوصلك سعر الموقع' : ''}</div></th><th>سعر مثبّت</th><th>السعر النهائي</th><th>active</th></tr></thead><tbody>` +
+    <th>سعر الموقع</th><th title="السعر اللي يغطي عمولة أمازون ورسومها عشان يوصلك سعر الموقع">${M.cover ? '💸 بعد رسوم أمازون' : 'السعر بالنسبة'}<div style="font-size:10px;font-weight:400">${mk ? (mk > 0 ? '+' : '') + mk + '% ربح زيادة' : M.cover ? 'يوصلك سعر الموقع' : ''}</div></th><th>سعر مثبّت</th><th>🏆 Buy Box<div style="font-size:10px;font-weight:400">والمنافسين</div></th><th>السعر النهائي</th><th>active</th></tr></thead><tbody>` +
   (L.length ? L.map(x => {
     const sk = escapeHtml(x.sku).replace(/'/g, '&#39;'), mult = x.mult || 1;
     const amz = `<div style="max-width:260px">${escapeHtml((x.amz_title || '—').slice(0, 80))}</div><div style="font-size:11px;color:var(--muted);font-family:monospace">${escapeHtml(x.asin || '')}${x.l_channel ? ` · ${x.l_channel === 'MFN' ? 'FBM' : 'FBA/Flex'}` : ''}</div>`;
@@ -81122,9 +81126,30 @@ function amziRender(){
       <td>${x.vid ? f(x.site_price) : '—'}${mult > 1 && x.site_price ? `<div style="font-size:11px;color:var(--muted)">× ${mult} = ${f(x.site_price * mult)}</div>` : ''}</td>
       <td>${x.vid ? `<b style="color:#7c3aed">${f(auto)}</b>${feeTxt}` : '—'}</td>
       <td>${x.vid ? `<input type="number" value="${x.override ?? ''}" placeholder="—" style="width:80px;text-align:center" onchange="amzSyncAct('${sk}',{override:this.value===''?null:Number(this.value)})">` : '—'}</td>
+      <td>${_amziBB(x, f)}</td>
       <td>${fin}</td>
       <td>${x.vid ? `<label style="cursor:pointer;font-weight:800;color:${x.sync_on ? '#15803d' : '#b91c1c'}"><input type="checkbox" ${x.sync_on ? 'checked' : ''} onchange="amzSyncAct('${sk}',{sync_on:this.checked})"> ${x.sync_on ? '1' : '0'}</label>` : ''}</td></tr>`;
-  }).join('') : '<tr><td colspan="12" style="text-align:center;color:var(--muted);padding:20px">مفيش أصناف بالفلتر ده</td></tr>') + '</tbody></table>';
+  }).join('') : '<tr><td colspan="13" style="text-align:center;color:var(--muted);padding:20px">مفيش أصناف بالفلتر ده</td></tr>') + '</tbody></table>';
+}
+function _amziBB(x, f){
+  if(!x.vid) return '—';
+  if(x.comp_err && x.bb_ours == null) return `<span style="font-size:11px;color:#b45309" title="${escapeHtml(x.comp_err)}">⚠️ ${escapeHtml(x.comp_err.slice(0, 30))}</span>`;
+  if(x.bb_ours == null && !x.comp_at) return '<span style="font-size:11px;color:var(--muted)">لسه</span>';
+  const tag = x.bb_ours === true ? '<b style="color:#15803d">✅ معانا</b>' : x.bb_ours === false ? '<b style="color:#b91c1c">❌ مع منافس</b>' : '<span style="color:var(--muted)">مفيش Buy Box</span>';
+  let h = `${tag}${x.bb_price != null ? ` <b>${f(x.bb_price)}</b>${x.bb_fba ? ' <span style="font-size:10px;background:#fef3c7;padding:0 4px;border-radius:4px">FBA</span>' : ''}` : ''}`;
+  if(x.low_price != null) h += `<div style="font-size:11px;color:var(--muted)">أرخص منافس ${f(x.low_price)}${x.low_fba ? ' FBA' : ''} · ${f(x.offers_n)} بايع</div>`;
+  if(x.bb_ours === false){
+    if(x.win_price != null) h += `<div style="font-size:11px;color:#1d4ed8">نكسبه بـ ${f(x.win_price)}</div>`;
+    else if(x.floor != null) h += `<div style="font-size:11px;color:#b91c1c">تحت حدّنا (${f(x.floor)})</div>`;
+    if(x.bb_lost_at) h += `<div style="font-size:10px;color:var(--muted)">من ${_amzD(x.bb_lost_at)}</div>`;
+  }
+  return h;
+}
+async function amziComp(b){
+  if(b) b.disabled = true; toast('⏳ بيجيب المنافسين — ممكن ياخد دقيقة');
+  const r = await apiFetch('/api/amz/comp/run', 'POST', {}); if(b) b.disabled = false;
+  if(!r || r.error) return alert(r?.error || 'فشل');
+  toast(`✅ ${r.ok || 0} صنف${r.errors ? ' · أخطاء ' + r.errors : ''}${r.lost?.length ? ' · خسرنا ' + r.lost.length : ''}`); amziLoad();
 }
 async function amzSyncAct(sku, body){
   const r = await apiFetch('/api/amz/skumap/sync', 'POST', { sku, ...body });
