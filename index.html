@@ -13243,7 +13243,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1261';
+const UI_BUILD = 'v1262';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -31189,7 +31189,8 @@ async function doLogin(){
   // 🆕 v206: جرّب السيرفر الأول دائماً (admin أو عادي)
   if(API_URL){
     try{
-      const r = await apiFetch('/api/login','POST',{username, passHash});
+      let r = await apiFetch('/api/login','POST',{username, passHash});
+      if(r && !r.found && (r.mfa || r.setup)) r = await _secLogin(r, username, passHash);   // 🔐 v1262
       if(r && r.found){
         user = r.user;
         serverToken = r.token; // 🆕 v206: token من السيرفر
@@ -49360,31 +49361,107 @@ async function waiLearnKb(id){
 }
 
 
-// 🔑 v1209: أي مستخدم يغيّر باسورده
-function myPwOpen(){
-  let m = document.getElementById('m-my-pw');
-  if(!m){
-    m = document.createElement('div'); m.id = 'm-my-pw'; m.className = 'modal-overlay'; m.style.display = 'none';
-    m.innerHTML = `<div class="modal" style="max-width:380px"><div class="modal-header"><h3>🔑 غيّر الباسورد بتاعك</h3><button class="modal-close" onclick="closeM('m-my-pw')">×</button></div>
-      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px">
+// 🔐 v1262: حسابي — باسورد قوي (بيتفحص على السيرفر) + MFA بتطبيق Authenticator
+const _SEC_RULE = n => `${n || 12} حرف على الأقل، وفيه حرف كبير وحرف صغير ورقم ورمز (زي ! @ #)`;
+function _secPwErr(p, n){ n = n || 12; const e = [];
+  if(p.length < n) e.push(n + ' حرف'); if(!/[a-z]/.test(p)) e.push('حرف صغير'); if(!/[A-Z]/.test(p)) e.push('حرف كبير');
+  if(!/[0-9]/.test(p)) e.push('رقم'); if(!/[^A-Za-z0-9]/.test(p)) e.push('رمز'); return e.length ? 'ناقص: ' + e.join(' · ') : ''; }
+async function myPwOpen(){
+  let m = document.getElementById('m-my-pw'); if(m) m.remove();
+  m = document.createElement('div'); m.id = 'm-my-pw'; m.className = 'modal-overlay'; m.style.display = 'none';
+  m.innerHTML = `<div class="modal" style="max-width:420px"><div class="modal-header"><h3>🔐 حسابي — الأمان</h3><button class="modal-close" onclick="closeM('m-my-pw')">×</button></div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px"><div id="sec-st" style="font-size:13px">...</div>
+      <div style="border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px">
+        <b>🔑 غيّر الباسورد</b>
         <input id="mpw-old" type="password" class="form-input" placeholder="الباسورد الحالي" autocomplete="current-password">
-        <input id="mpw-new" type="password" class="form-input" placeholder="الباسورد الجديد (6 حروف على الأقل)" autocomplete="new-password">
+        <input id="mpw-new" type="password" class="form-input" placeholder="الباسورد الجديد" autocomplete="new-password" oninput="$('mpw-hint').textContent=_secPwErr(this.value,window._secMin)||'✅ قوي'">
         <input id="mpw-new2" type="password" class="form-input" placeholder="اكتب الجديد تاني" autocomplete="new-password" onkeydown="if(event.key==='Enter')myPwSave()">
-        <div style="font-size:11px;color:var(--muted)">بعد التغيير أي جهاز تاني فاتح بحسابك هيتطلب منه يدخل تاني.</div>
-        <button class="btn btn-primary" onclick="myPwSave()">💾 احفظ</button></div></div>`;
-    document.body.appendChild(m);
-  }
-  ['mpw-old','mpw-new','mpw-new2'].forEach(id => $(id).value = '');
-  openM('m-my-pw'); setTimeout(() => $('mpw-old').focus(), 50);
+        <div id="mpw-hint" style="font-size:11px;color:var(--muted)">${_SEC_RULE()}</div>
+        <button class="btn btn-primary" onclick="myPwSave()">💾 احفظ الباسورد</button></div>
+      <div id="sec-mfa" style="border:1px solid var(--border);border-radius:10px;padding:10px"></div></div></div>`;
+  document.body.appendChild(m); openM('m-my-pw');
+  const r = await apiFetch('/api/sec/me'); if(!r || r.error){ $('sec-st').textContent = r?.error || ''; return; }
+  window._secMin = r.min;
+  $('sec-st').innerHTML = `${r.mfa ? '✅ MFA متفعّل' : '⚠️ MFA مش متفعّل'} · ${r.pw_ok ? `✅ الباسورد قوي (يتغيّر بعد ${r.pw_days_left} يوم)` : '⚠️ الباسورد لازم يتغيّر لباسورد قوي'}${r.enforced ? '' : '<div style="font-size:11px;color:var(--muted);margin-top:4px">الإجبار لسه مقفول من الإعدادات</div>'}`;
+  $('mpw-hint').textContent = _SEC_RULE(r.min);
+  $('sec-mfa').innerHTML = r.mfa ? '<b>📱 MFA</b><div style="font-size:12px;color:#15803d;margin-top:4px">متفعّل على حسابك. لو غيّرت الموبايل، المدير يقدر يعيد ضبطه.</div>'
+    : `<b>📱 فعّل MFA</b><div style="font-size:12px;color:var(--muted);margin:4px 0 8px">نزّل Google Authenticator أو Microsoft Authenticator على موبايلك، وبعدين اضغط.</div><button class="btn" onclick="secMfaStart()">ابدأ</button>`;
 }
 async function myPwSave(){
   const o = $('mpw-old').value, n = $('mpw-new').value, n2 = $('mpw-new2').value;
   if(!o || !n) return toast('❌ اكتب الباسوردين');
-  if(n.length < 6) return toast('❌ الباسورد الجديد لازم 6 حروف على الأقل');
+  const e = _secPwErr(n, window._secMin); if(e) return toast('❌ ' + e);
   if(n !== n2) return toast('❌ الباسورد الجديد مش متطابق');
-  const r = await apiFetch('/api/me/password', 'POST', { oldHash: await _sha256Hash(o), newHash: await _sha256Hash(n) });
+  const r = await apiFetch('/api/sec/password', 'POST', { oldHash: await _sha256Hash(o), newPassword: n });
   if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل'));
-  closeM('m-my-pw'); toast('✅ اتغيّر الباسورد' + (r.killed ? ' — واتقفل ' + r.killed + ' جهاز تاني' : ''));
+  toast('✅ اتغيّر الباسورد — أي جهاز تاني هيتطلب منه يدخل تاني'); myPwOpen();
+}
+async function secMfaStart(){
+  const r = await apiFetch('/api/sec/mfa/start', 'POST', {}); if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل'));
+  $('sec-mfa').innerHTML = `<b>📱 امسح الكود ده من التطبيق</b><div style="text-align:center;margin:8px 0">${r.qr ? `<img src="${r.qr}" style="width:200px;height:200px">` : ''}</div>
+    <div style="font-size:11px;color:var(--muted);direction:ltr;text-align:center;font-family:monospace;word-break:break-all">${escapeHtml(r.secret)}</div>
+    <input id="sec-otp" class="form-input" inputmode="numeric" maxlength="7" placeholder="الكود اللي ظاهر في التطبيق (6 أرقام)" style="margin-top:8px;text-align:center;letter-spacing:3px" onkeydown="if(event.key==='Enter')secMfaFinish()">
+    <button class="btn btn-primary" style="margin-top:8px;width:100%" onclick="secMfaFinish()">✅ فعّل</button>`;
+  setTimeout(() => $('sec-otp')?.focus(), 50);
+}
+async function secMfaFinish(){
+  const r = await apiFetch('/api/sec/mfa/finish', 'POST', { otp: $('sec-otp').value }); if(!r || r.error) return toast('❌ ' + (r?.error || 'فشل'));
+  toast('✅ MFA اتفعّل'); myPwOpen();
+}
+// شاشات الدخول: كود MFA · إعداد إجباري (باسورد قوي + Authenticator)
+function _secModal(html){
+  let m = $('m-sec-login'); if(m) m.remove();
+  m = document.createElement('div'); m.id = 'm-sec-login';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:12px';
+  m.innerHTML = `<div style="background:#fff;color:#111;border-radius:14px;padding:18px;width:min(420px,96vw);max-height:94vh;overflow:auto;direction:rtl">${html}</div>`;
+  document.body.appendChild(m); return m;
+}
+function secAskOtp(msg){
+  return new Promise(res => {
+    _secModal(`<div style="font-weight:800;font-size:16px">📱 كود التطبيق</div><div style="font-size:13px;color:#555;margin:6px 0 10px">${escapeHtml(msg || 'افتح تطبيق Authenticator واكتب الكود (6 أرقام)')}</div>
+      <input id="sl-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="7" style="width:100%;font-size:22px;text-align:center;letter-spacing:6px;padding:8px;border:1px solid #ccc;border-radius:8px">
+      <div style="display:flex;gap:8px;margin-top:12px"><button id="sl-ok" class="btn btn-primary" style="flex:1">دخول</button><button id="sl-no" class="btn">إلغاء</button></div>`);
+    const done = v => { $('m-sec-login')?.remove(); res(v); };
+    $('sl-ok').onclick = () => done($('sl-otp').value.trim()); $('sl-no').onclick = () => done(null);
+    $('sl-otp').onkeydown = e => { if(e.key === 'Enter') done($('sl-otp').value.trim()); }; setTimeout(() => $('sl-otp')?.focus(), 50);
+  });
+}
+async function secSetup(tok, msg){
+  const s = await apiFetch('/api/sec/setup/start', 'POST', { setup_token: tok });
+  if(!s || s.error){ toast('❌ ' + (s?.error || 'فشل')); return null; }
+  return new Promise(res => {
+    _secModal(`<div style="font-weight:800;font-size:16px">🔐 ظبط أمان حسابك</div><div style="font-size:13px;color:#b45309;margin:6px 0 10px">${escapeHtml(msg || '')}</div>
+      ${s.need_pw ? `<div style="font-weight:700;margin-bottom:6px">1) باسورد جديد قوي</div>
+        <input id="ss-p1" type="password" autocomplete="new-password" placeholder="الباسورد الجديد" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px" oninput="$('ss-h').textContent=_secPwErr(this.value,${s.min})||'✅ قوي'">
+        <input id="ss-p2" type="password" autocomplete="new-password" placeholder="اكتبه تاني" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-top:6px">
+        <div id="ss-h" style="font-size:11px;color:#666;margin:4px 0 12px">${_SEC_RULE(s.min)}</div>` : ''}
+      ${s.need_otp ? `<div style="font-weight:700">${s.need_pw ? '2' : '1'}) فعّل تطبيق Authenticator</div><div style="font-size:12px;color:#555">نزّل Google Authenticator أو Microsoft Authenticator وامسح الكود:</div>
+        <div style="text-align:center;margin:8px 0">${s.qr ? `<img src="${s.qr}" style="width:190px;height:190px">` : ''}</div>
+        <div style="font-size:11px;color:#666;direction:ltr;text-align:center;font-family:monospace;word-break:break-all">${escapeHtml(s.secret || '')}</div>` : ''}
+      <div style="font-weight:700;margin-top:10px">الكود اللي في التطبيق</div>
+      <input id="ss-otp" inputmode="numeric" maxlength="7" style="width:100%;font-size:20px;text-align:center;letter-spacing:5px;padding:8px;border:1px solid #ccc;border-radius:8px">
+      <div id="ss-err" style="color:#b91c1c;font-size:13px;margin-top:6px"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button id="ss-ok" class="btn btn-primary" style="flex:1">✅ احفظ وادخل</button><button id="ss-no" class="btn">إلغاء</button></div>`);
+    $('ss-no').onclick = () => { $('m-sec-login')?.remove(); res(null); };
+    $('ss-ok').onclick = async () => {
+      const body = { setup_token: tok, otp: $('ss-otp').value.trim() };
+      if(s.need_pw){ const p1 = $('ss-p1').value, e = _secPwErr(p1, s.min); if(e) return $('ss-err').textContent = e;
+        if(p1 !== $('ss-p2').value) return $('ss-err').textContent = 'الباسوردين مش متطابقين'; body.newPassword = p1; }
+      $('ss-ok').disabled = true;
+      const r = await apiFetch('/api/sec/setup/finish', 'POST', body); $('ss-ok').disabled = false;
+      if(!r || r.error || !r.found) return $('ss-err').textContent = r?.error || 'فشل';
+      $('m-sec-login')?.remove(); res(r);
+    };
+  });
+}
+async function _secLogin(r, username, passHash){
+  for(let i = 0; r && !r.found && i < 5; i++){
+    if(r.setup) return await secSetup(r.setup_token, r.msg);
+    if(r.mfa){ const otp = await secAskOtp(r.error ? '❌ ' + r.error + ' — جرّب تاني' : null); if(!otp) return null;
+      r = await apiFetch('/api/login', 'POST', { username, passHash, otp }); continue; }
+    break;
+  }
+  return r;
 }
 
 // 🌐 v1208: النسخة العربي — حالة الترجمة + مراجعة وتعديل يدوي
