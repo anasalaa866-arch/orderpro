@@ -13214,7 +13214,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1255';
+const UI_BUILD = 'v1256';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -13607,7 +13607,7 @@ const nowTime=()=>new Date().toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit
 
 function sBadge(s){const m={جديد:'b-new','في الانتظار':'b-wait','جاري التوصيل':'b-go','تحت التسوية':'b-settle',مكتمل:'b-done',ملغي:'b-cancel',مدمج:'b-cancel'};return'<span class="badge '+(m[s]||'b-wait')+'" style="'+(s==='مدمج'?'background:#e0e7ff;color:#4338ca':'')+'">'+(s==='مدمج'?'🔗 ':'')+s+'</span>';}
 // 💳 v925: الدفع الجزئي — التحصيل = الإجمالي − اللي اتدفع مقدّماً (من شوبيفاي)
-function codOf(o){ if(!o || o.paid) return 0; return Math.max(0, Math.round(((Number(o.total)||0) - (Number(o.prepaidAmount)||0)) * 100) / 100); }
+function codOf(o){ if(!o || o.paid || o.noCod) return 0; return Math.max(0, Math.round(((Number(o.total)||0) - (Number(o.prepaidAmount)||0)) * 100) / 100); }
 function isPartial(o){ return !!o && !o.paid && (Number(o.prepaidAmount)||0) > 0.01; }
 function _partialNote(o){ return isPartial(o) ? ` <span style="font-size:10px;color:#b45309;font-weight:700">(دفع ${(Number(o.prepaidAmount)||0).toLocaleString()} مقدّماً)</span>` : ''; }
 function codCell(o, paidHtml){ return o.paid ? paidHtml : codOf(o).toLocaleString() + ' ج' + _partialNote(o); }
@@ -15098,7 +15098,7 @@ function renderDash(){
       || oByC(c.id,'جاري التوصيل').length || oByC(c.id,'مكتمل').length).map(c=>`<tr><td><strong>${c.name}</strong></td><td><span class="badge b-go">${oByC(c.id,'جاري التوصيل').length}</span></td><td><span class="badge b-done">${oByC(c.id,'مكتمل').length}</span></td></tr>`).join('');
 
   // تحصيلات مع المناديب (COD فقط — غير مدفوع)
-  const activeOrders = orders.filter(o => o.status==='جاري التوصيل' && !o.paid && o.courierId && o.courierId!=='bosta' && !o.isBosta);
+  const activeOrders = orders.filter(o => o.status==='جاري التوصيل' && !o.paid && !o.noCod && o.courierId && o.courierId!=='bosta' && !o.isBosta);
   const totalCOD = activeOrders.reduce((s,o)=>s+o.total,0);
   $('dash-cod-total').textContent = totalCOD.toLocaleString()+' ج';
 
@@ -18602,8 +18602,8 @@ function renderAcc(){
     const done=getPendingSettleOrders(c.id); // يشمل تحت التسوية + مكتمل غير مسوّى
     const activeOnly = oByC(c.id,'جاري التوصيل'); // طلبات شغالة لسه
     const hasActive = activeOnly.length > 0;
-    const codOrders=done.filter(o=>!o.paid);
-    const paidOrders=done.filter(o=>o.paid);
+    const codOrders=done.filter(o=>!o.paid&&!o.noCod);
+    const paidOrders=done.filter(o=>o.paid||o.noCod);
     const cod=codOrders.reduce((a,o)=>a+codOf(o),0);   // 💳 v925
     // 🔧 v238: استخدم getShipCost (اللي بيستخدم courier_ship_rates) بدل o.ship||50
     const ship=done.reduce((a,o)=>a+getShipCost(o,c),0);
@@ -26568,8 +26568,8 @@ try{ shopSettledAt = localStorage.getItem('shop_settled_at'); }catch(e){}
 function openShopSettle(){
   const list = getSaccOrders().filter(o=>!o.shopSettled);
   const total = list.reduce((s,o)=>s+o.total,0);
-  const cod = list.filter(o=>!o.paid);
-  const online = list.filter(o=>o.paid);
+  const cod = list.filter(o=>!o.paid&&!o.noCod);
+  const online = list.filter(o=>o.paid||o.noCod);
   const totalCod = cod.reduce((s,o)=>s+codOf(o),0);   // 💳 v925
   const totalOnline = list.reduce((s,o)=>s+((Number(o.total)||0)-codOf(o)),0);
   const lastSettle = shopSettledAt ? new Date(shopSettledAt).toLocaleDateString('ar-EG-u-nu-latn',{weekday:'long',year:'numeric',month:'long',day:'numeric'}) : 'لم تتم تسوية من قبل';
@@ -26673,8 +26673,8 @@ function getSaccOrders(){
 function renderShopAccounting(){
   const list=getSaccOrders();
   const totalSales=list.reduce((s,o)=>s+o.total,0);
-  const cod=list.filter(o=>!o.paid);
-  const paid=list.filter(o=>o.paid);
+  const cod=list.filter(o=>!o.paid&&!o.noCod);
+  const paid=list.filter(o=>o.paid||o.noCod);
   const totalCod=cod.reduce((s,o)=>s+codOf(o),0);   // 💳 v925
   const totalPaid=list.reduce((s,o)=>s+((Number(o.total)||0)-codOf(o)),0);
 
@@ -32391,7 +32391,7 @@ function _doPrintSettle(c, done, isDraft, settleDate, settlement){
   const adj = s.adj || [];
   const adjTotal = s.adjTotal || adj.reduce((sum,a)=>sum+(parseFloat(a.amount)||0),0);
   const cod = done.reduce((s,o)=>s+codOf(o),0);
-  const paidOrders = done.filter(o=>o.paid);
+  const paidOrders = done.filter(o=>o.paid||o.noCod);
   // 🔧 v238: استخدم getShipCost
   const ship = done.reduce((s,o)=>s+getShipCost(o,c),0);
   const net = cod - ship + adjTotal;
@@ -80855,7 +80855,7 @@ async function amzLoad(){
   el.innerHTML = !r.configured ? `<div style="color:#b45309;font-weight:700">⚠️ مفاتيح أمازون مش متحطوطة في Railway لسه (AMZ_LWA_CLIENT_ID · AMZ_LWA_CLIENT_SECRET · AMZ_REFRESH_TOKEN)</div>`
     : `<div style="display:flex;gap:14px;flex-wrap:wrap">
         <span>📥 ${c.n || 0} أوردر</span><span style="font-weight:800;color:${c.to_ship ? '#b45309' : 'inherit'}">📦 ${c.to_ship || 0} محتاج يتشحن (FBM)</span>
-        <span style="color:${c.unmapped ? '#b91c1c' : 'inherit'}">🔗 ${c.unmapped || 0} SKU مش متربط</span>
+        <span style="color:${c.unmapped ? '#b91c1c' : 'inherit'}">🔗 ${c.unmapped || 0} SKU مش متربط</span>${c.attn ? `<span style="color:#b91c1c;font-weight:800">⚠️ ${c.attn} محتاج تدخل</span>` : ''}${c.ret_wait ? `<span style="color:#b45309;font-weight:800">↩️ ${c.ret_wait} مستني يرجع المخزن</span>` : ''}<span>🛍️ إنشاء أوردرات شوبيفاي: ${r.so_on ? '✅ شغال' : '⏸️ مقفول'}</span>
         <span>🕒 آخر سحب: ${_amzD(s.last_ok)}</span>${r.busy ? '<span>⏳ بيسحب دلوقتي...</span>' : ''}${r.on ? '' : '<span style="color:#b91c1c">⏸️ السحب الأوتوماتيك واقف</span>'}</div>
       ${s.last_error ? `<div style="color:#b91c1c;margin-top:6px">⚠️ آخر خطأ (${_amzD(s.last_error_at)}): ${escapeHtml(s.last_error)}</div>` : ''}`;
   amzOrders(); amzMap(); amzProfit();
@@ -80869,23 +80869,23 @@ async function amzSync(b){
   amzLoad();
 }
 async function amzOrders(){
-  const F = [['', 'open', '📦 محتاج يتشحن'], ['', '', 'الكل'], ['MFN', '', 'FBM (إحنا)'], ['AFN', '', 'FBA / Flex'], ['', 'Canceled', '❌ ملغي']];
+  const F = [['', 'open', '📦 محتاج يتشحن'], ['', 'attn', '⚠️ محتاج تدخل'], ['', 'ret', '↩️ مستني يرجع المخزن'], ['', '', 'الكل'], ['MFN', '', 'FBM (إحنا)'], ['AFN', '', 'FBA / Flex'], ['', 'Canceled', '❌ ملغي']];
   $('amz-f').innerHTML = F.map(([c, s, l]) => `<button class="btn btn-sm${_amz.ch === c && _amz.st === s ? ' btn-primary' : ''}" onclick="_amz.ch='${c}';_amz.st='${s}';amzOrders()">${l}</button>`).join('');
   const q = ($('amz-q')?.value || '').trim();
-  const ch = _amz.st === 'open' ? 'MFN' : _amz.ch;
+  const ch = _amz.ch;
   const r = await apiFetch(`/api/amz/orders?ch=${ch}&status=${_amz.st}&q=${encodeURIComponent(q)}&limit=200`);
   const el = $('amz-list'); if(!r || r.error){ el.innerHTML = escapeHtml(r?.error || ''); return; }
   if(!r.orders.length){ el.innerHTML = '<div style="color:var(--muted);padding:10px">مفيش أوردرات هنا</div>'; return; }
   const now = Date.now();
-  el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>الأوردر</th><th>التاريخ</th><th>النوع</th><th>الحالة</th><th>الأصناف</th><th>الإجمالي</th><th>آخر ميعاد شحن</th></tr></thead><tbody>` +
+  el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>الأوردر</th><th>التاريخ</th><th>النوع</th><th>الحالة</th><th>الأصناف</th><th>الإجمالي</th><th>آخر ميعاد شحن</th><th>شوبيفاي</th></tr></thead><tbody>` +
     r.orders.map(o => {
-      const open = ['Unshipped','PartiallyShipped'].includes(o.status) && o.channel === 'MFN';
+      const open = ['Unshipped','PartiallyShipped'].includes(o.status) && (o.channel === 'MFN' || o.kind === 'FLEX');
       const left = o.latest_ship ? (new Date(o.latest_ship) - now) / 3600000 : null;
       const dl = open && left != null ? `<span style="font-weight:800;color:${left < 0 ? '#b91c1c' : left < 6 ? '#b45309' : 'inherit'}">${_amzD(o.latest_ship)}${left < 0 ? ' — متأخر!' : ` — فاضل ${Math.floor(left)} ساعة`}</span>` : (o.channel === 'MFN' ? _amzD(o.latest_ship) : '—');
       const items = (o.items || []).map(i => `<div style="display:flex;gap:6px;align-items:center;margin:2px 0">${i.img ? `<img src="${escapeHtml(i.img)}" style="width:32px;height:32px;object-fit:contain;border-radius:4px;background:#fff">` : ''}<span>${i.qty}× ${escapeHtml(i.title || i.sku || '')}${i.vid ? '' : ` <span style="color:#b91c1c;font-size:11px">(مش متربط: ${escapeHtml(i.sku || '')})</span>`}</span></div>`).join('') || (o.items_err ? `<span style="color:#b91c1c">${escapeHtml(o.items_err)}</span>` : '<span style="color:var(--muted)">⏳ الأصناف لسه بتتسحب</span>');
       return `<tr><td><a href="https://sellercentral.amazon.eg/orders-v3/order/${encodeURIComponent(o.id)}" target="_blank" style="font-family:monospace">${escapeHtml(o.id)}</a>${o.is_prime ? ' <span title="Prime">⭐</span>' : ''}</td>
-        <td>${_amzD(o.purchase_at)}</td><td>${o.channel === 'MFN' ? 'FBM' + (o.easyship ? '<div style="font-size:11px;color:var(--muted)">Easy Ship: ' + escapeHtml(o.easyship) + '</div>' : '') : 'FBA / Flex'}</td>
-        <td>${_amzST[o.status] || escapeHtml(o.status || '')}</td><td>${items}</td><td>${Number(o.total || 0).toLocaleString('en-US')} ${escapeHtml(o.currency || '')}</td><td>${dl}</td></tr>`;
+        <td>${_amzD(o.purchase_at)}</td><td>${o.channel === 'MFN' ? 'FBM' + (o.easyship ? '<div style="font-size:11px;color:var(--muted)">Easy Ship: ' + escapeHtml(o.easyship) + '</div>' : '') : (o.kind === 'FLEX' ? 'Seller Flex' : o.kind === 'FBA' ? 'FBA' : 'FBA / Flex')}</td>
+        <td>${_amzST[o.status] || escapeHtml(o.status || '')}</td><td>${items}</td><td>${Number(o.total || 0).toLocaleString('en-US')} ${escapeHtml(o.currency || '')}</td><td>${dl}</td><td>${_amzSo(o)}</td></tr>`;
     }).join('') + '</tbody></table>';
 }
 function amzProfitRange(k){
@@ -80928,6 +80928,28 @@ async function amzProfit(){
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:12px">${tiles}</div>
     ${prows ? `<div style="font-weight:800;margin-top:16px">📦 الربح حسب الصنف</div><div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:13px;margin-top:6px"><thead><tr><th>الصنف</th><th>اتباع</th><th>رجع</th><th>صافي أمازون</th><th>التكلفة</th><th>الربح</th><th>هامش</th></tr></thead><tbody>${prows}</tbody></table></div>` : ''}
     ${orows ? `<div style="font-weight:800;margin-top:16px">🧾 الربح حسب الأوردر <span style="font-weight:400;font-size:12px;color:var(--muted)">(الخسرانة فوق)</span></div><div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:13px;margin-top:6px"><thead><tr><th>الأوردر</th><th>النوع</th><th>الأصناف</th><th>البيع</th><th>رسوم وخصومات</th><th>مرتجع</th><th>صافي أمازون</th><th>التكلفة</th><th>الربح</th></tr></thead><tbody>${orows}</tbody></table></div>` : ''}`;
+}
+function _amzSo(o){
+  const id = escapeHtml(o.id), b = (l, f, x = '') => `<button class="btn btn-sm" style="${x}" onclick="${f}">${l}</button>`;
+  let h = '';
+  if(o.so_state === 'created' || o.so_state === 'exists') h = `<span style="color:#15803d;font-weight:700">✅ ${escapeHtml(o.so_name || '')}</span>${o.so_state === 'exists' ? '<div style="font-size:11px;color:var(--muted)">كان متعمل يدوي</div>' : ''}`;
+  else if(o.so_state === 'need_kind') h = `<div style="font-size:12px;margin-bottom:4px">ده FBA ولا Flex؟</div>${b('FBA', `amzKind('${id}','FBA',this)`)} ${b('Flex', `amzKind('${id}','FLEX',this)`)}`;
+  else if(o.so_state === 'need_map') h = `<span style="color:#b91c1c">🔗 ${escapeHtml(o.so_err || 'SKU مش متربط')}</span><div style="margin-top:4px">${b('🔄 جرّب تاني', `amzRetry('${id}',this)`)}</div>`;
+  else if(o.so_state === 'error') h = `<span style="color:#b91c1c">⚠️ ${escapeHtml(o.so_err || 'فشل')}</span><div style="margin-top:4px">${b('🔄 جرّب تاني', `amzRetry('${id}',this)`)}</div>`;
+  else if(o.so_state === 'wait_items') h = '<span style="color:var(--muted)">⏳ مستني الأصناف</span>';
+  else h = '<span style="color:var(--muted)">—</span>';
+  if(o.ret_state === 'wait') h += `<div style="margin-top:6px;padding:6px;border-radius:6px;background:#fff7ed"><b>↩️ ${escapeHtml(o.ret_reason || 'مرتجع')}</b> — مستني يرجع المخزن${o.ret_err ? `<div style="color:#b91c1c;font-size:11px">${escapeHtml(o.ret_err)}</div>` : ''}<div style="margin-top:4px">${b('✅ رجعت المخزن', `amzReturned('${id}',this)`, 'background:#15803d;color:#fff')}</div></div>`;
+  else if(o.ret_state === 'done') h += '<div style="margin-top:4px;color:#15803d;font-size:12px">↩️ رجعت المخزن</div>';
+  return h;
+}
+async function amzKind(id, k, b){ if(b) b.disabled = true; const r = await apiFetch('/api/amz/orders/' + encodeURIComponent(id) + '/kind', 'POST', { kind:k }); if(!r || r.error) alert(r?.error || 'فشل'); setTimeout(amzOrders, 1500); }
+async function amzRetry(id, b){ if(b) b.disabled = true; const r = await apiFetch('/api/amz/orders/' + encodeURIComponent(id) + '/retry', 'POST', {}); if(!r || r.error) alert(r?.error || 'فشل'); amzOrders(); }
+async function amzReturned(id, b){
+  if(!confirm('متأكد إن البضاعة بتاعة الأوردر ده رجعت المخزن فعلاً؟\nهيتلغى/يترجع على شوبيفاي والمخزون يزيد.')) return;
+  if(b) b.disabled = true;
+  const r = await apiFetch('/api/amz/orders/' + encodeURIComponent(id) + '/returned', 'POST', {});
+  if(!r || r.error){ alert(r?.error || 'فشل'); if(b) b.disabled = false; return; }
+  toast('✅ ' + (r.msg || 'تم')); amzLoad();
 }
 async function amzMap(){
   const r = await apiFetch('/api/amz/skumap'); const el = $('amz-map'); if(!el) return;
