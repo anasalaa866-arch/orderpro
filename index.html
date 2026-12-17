@@ -3446,6 +3446,19 @@ tr:hover td{background:#fafbff}
       <div id="amz-list" style="margin-top:12px;overflow-x:auto"></div>
     </div>
     <div class="card" style="padding:14px;margin-top:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="font-weight:800">💹 الفلوس والربح</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <input type="date" id="amz-pf"> <span>→</span> <input type="date" id="amz-pt">
+          <button class="btn btn-sm" onclick="amzProfitRange('m0')">الشهر ده</button><button class="btn btn-sm" onclick="amzProfitRange('m1')">الشهر اللي فات</button>
+          <button class="btn btn-sm btn-primary" onclick="amzProfit()">عرض</button>
+          <button class="btn btn-sm" onclick="amzFinSync(this)">🔄 اسحب الفلوس دلوقتي</button>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">من الحركات المالية الفعلية على أمازون (نفس شيت المعاملات). الربح = صافي اللي نزل من أمازون − تكلفة البضاعة (التكلفة من المخزون). الأوردرات اللي بخسارة بتظهر فوق.</div>
+      <div id="amz-pr" style="margin-top:12px"></div>
+    </div>
+    <div class="card" style="padding:14px;margin-top:12px">
       <div style="font-weight:800">🔗 ربط أصناف أمازون بأصنافنا</div>
       <div style="font-size:12px;color:var(--muted);margin-top:4px">أي SKU على أمازون بيتربط أوتوماتيك لو هو نفس الـ SKU أو الباركود عندنا. اللي ما اتربطش بيظهر هنا فوق — اربطه مرة واحدة.</div>
       <div id="amz-map" style="margin-top:10px;overflow-x:auto"></div>
@@ -13201,7 +13214,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1254';
+const UI_BUILD = 'v1255';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -80845,7 +80858,7 @@ async function amzLoad(){
         <span style="color:${c.unmapped ? '#b91c1c' : 'inherit'}">🔗 ${c.unmapped || 0} SKU مش متربط</span>
         <span>🕒 آخر سحب: ${_amzD(s.last_ok)}</span>${r.busy ? '<span>⏳ بيسحب دلوقتي...</span>' : ''}${r.on ? '' : '<span style="color:#b91c1c">⏸️ السحب الأوتوماتيك واقف</span>'}</div>
       ${s.last_error ? `<div style="color:#b91c1c;margin-top:6px">⚠️ آخر خطأ (${_amzD(s.last_error_at)}): ${escapeHtml(s.last_error)}</div>` : ''}`;
-  amzOrders(); amzMap();
+  amzOrders(); amzMap(); amzProfit();
 }
 async function amzSync(b){
   if(b) b.disabled = true;
@@ -80874,6 +80887,47 @@ async function amzOrders(){
         <td>${_amzD(o.purchase_at)}</td><td>${o.channel === 'MFN' ? 'FBM' + (o.easyship ? '<div style="font-size:11px;color:var(--muted)">Easy Ship: ' + escapeHtml(o.easyship) + '</div>' : '') : 'FBA / Flex'}</td>
         <td>${_amzST[o.status] || escapeHtml(o.status || '')}</td><td>${items}</td><td>${Number(o.total || 0).toLocaleString('en-US')} ${escapeHtml(o.currency || '')}</td><td>${dl}</td></tr>`;
     }).join('') + '</tbody></table>';
+}
+function amzProfitRange(k){
+  const now = new Date(Date.now() + 2 * 3600e3); let y = now.getUTCFullYear(), m = now.getUTCMonth();
+  if(k === 'm1'){ m--; if(m < 0){ m = 11; y--; } }
+  const p = n => String(n).padStart(2, '0'), last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  $('amz-pf').value = `${y}-${p(m + 1)}-01`; $('amz-pt').value = k === 'm1' ? `${y}-${p(m + 1)}-${p(last)}` : now.toISOString().slice(0, 10);
+  amzProfit();
+}
+async function amzFinSync(b){
+  if(b) b.disabled = true;
+  const r = await apiFetch('/api/amz/fin/sync', 'POST', { wait:true });
+  if(b) b.disabled = false;
+  if(!r || r.error){ alert(r?.error || 'فشل'); return; }
+  amzProfit();
+}
+async function amzProfit(){
+  const el = $('amz-pr'); if(!el) return;
+  if(!$('amz-pf').value){ amzProfitRange('m0'); return; }
+  el.innerHTML = '⏳';
+  const r = await apiFetch(`/api/amz/profit?from=${$('amz-pf').value}&to=${$('amz-pt').value}`);
+  if(!r || r.error){ el.innerHTML = escapeHtml(r?.error || 'فشل'); return; }
+  const f = n => Math.round(Number(n || 0)).toLocaleString('en-US'), col = n => n < 0 ? '#b91c1c' : n > 0 ? '#15803d' : 'inherit';
+  const order = ['sale','promo','fee','service','refund','reimb','ads','adjust','tax','other'];
+  const tiles = order.filter(k => r.totals[k]).map(k => {
+    const sub = r.types.filter(t => t.cat === k).slice(0, 6).map(t => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${escapeHtml(t.type)}</span><span>${f(t.s)}</span></div>`).join('');
+    return `<details style="border:1px solid var(--border,#e5e7eb);border-radius:8px;padding:8px 10px"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:10px"><span>${escapeHtml(r.labels[k] || k)}</span><b style="color:${col(r.totals[k])}">${f(r.totals[k])}</b></summary><div style="font-size:12px;color:var(--muted);margin-top:6px">${sub}</div></details>`;
+  }).join('');
+  const big = (l, v, c) => `<div style="flex:1;min-width:150px;border-radius:10px;padding:10px 12px;background:var(--bg2,#f8fafc)"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:20px;font-weight:800;color:${c || 'inherit'}">${f(v)} EGP</div></div>`;
+  const st = r.state || {};
+  const warn = (r.cost_missing_lines ? `<div style="color:#b45309;margin-top:8px">⚠️ فيه ${r.cost_missing_lines} صنف مالوش تكلفة (مش متربط أو تكلفته صفر) — الربح بتاعهم مش دقيق. اربطهم تحت أو حط تكلفتهم في المخزون.</div>` : '')
+    + (st.last_error ? `<div style="color:#b91c1c;margin-top:6px">⚠️ آخر خطأ في سحب الفلوس: ${escapeHtml(st.last_error)}</div>` : '')
+    + (!Object.keys(r.totals).length ? `<div style="color:var(--muted);margin-top:8px">لسه مفيش حركات مالية في الفترة دي${st.last_ok ? '' : ' — اضغط «اسحب الفلوس دلوقتي»'}</div>` : '');
+  const img = u => u ? `<img src="${escapeHtml(u)}" style="width:28px;height:28px;object-fit:contain;vertical-align:middle;border-radius:4px;background:#fff">` : '';
+  const prows = r.products.slice(0, 100).map(p => `<tr><td>${img(p.img)} ${escapeHtml(p.title || p.sku)}${p.vid ? '' : ` <span style="color:#b91c1c;font-size:11px">(مش متربط)</span>`}</td><td>${p.sold}</td><td>${p.returned || ''}</td><td>${f(p.net)}</td><td>${p.cost ? f(p.cogs) : '<span style="color:#b45309">؟</span>'}</td><td style="font-weight:800;color:${col(p.profit)}">${p.cost ? f(p.profit) : '—'}</td><td>${p.cost && p.net ? Math.round(p.profit / p.net * 100) + '%' : ''}</td></tr>`).join('');
+  const orows = r.orders.slice(0, 200).map(o => `<tr${o.profit < 0 && !o.cost_missing ? ' style="background:#fef2f2"' : ''}><td><a href="https://sellercentral.amazon.eg/orders-v3/order/${encodeURIComponent(o.id)}" target="_blank" style="font-family:monospace">${escapeHtml(o.id)}</a>${o.refunded ? ' <span title="عليه مرتجع">↩️</span>' : ''}</td>
+    <td>${o.channel === 'MFN' ? 'FBM' : o.channel === 'AFN' ? 'FBA / Flex' : ''}</td><td>${(o.items || []).map(i => `${i.qty}× ${escapeHtml((i.title || i.sku || '').slice(0, 40))}`).join('<br>')}</td>
+    <td>${f(o.c.sale)}</td><td>${f((o.c.fee || 0) + (o.c.service || 0) + (o.c.promo || 0))}</td><td>${o.c.refund ? f(o.c.refund) : ''}</td><td>${f(o.net)}</td><td>${o.cost_missing ? '<span style="color:#b45309">؟</span>' : f(o.cogs)}</td><td style="font-weight:800;color:${col(o.profit)}">${o.cost_missing ? '—' : f(o.profit)}</td></tr>`).join('');
+  el.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap">${big('صافي اللي نزل من أمازون', r.net)}${big('تكلفة البضاعة', -r.cogs)}${big('الربح', r.profit, col(r.profit))}</div>${warn}
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:12px">${tiles}</div>
+    ${prows ? `<div style="font-weight:800;margin-top:16px">📦 الربح حسب الصنف</div><div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:13px;margin-top:6px"><thead><tr><th>الصنف</th><th>اتباع</th><th>رجع</th><th>صافي أمازون</th><th>التكلفة</th><th>الربح</th><th>هامش</th></tr></thead><tbody>${prows}</tbody></table></div>` : ''}
+    ${orows ? `<div style="font-weight:800;margin-top:16px">🧾 الربح حسب الأوردر <span style="font-weight:400;font-size:12px;color:var(--muted)">(الخسرانة فوق)</span></div><div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:13px;margin-top:6px"><thead><tr><th>الأوردر</th><th>النوع</th><th>الأصناف</th><th>البيع</th><th>رسوم وخصومات</th><th>مرتجع</th><th>صافي أمازون</th><th>التكلفة</th><th>الربح</th></tr></thead><tbody>${orows}</tbody></table></div>` : ''}`;
 }
 async function amzMap(){
   const r = await apiFetch('/api/amz/skumap'); const el = $('amz-map'); if(!el) return;
