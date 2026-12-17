@@ -13243,7 +13243,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1260';
+const UI_BUILD = 'v1261';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81016,7 +81016,7 @@ function amziRender(){
   el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr>
     <th>المنتج على أمازون</th><th>منتجك على الموقع</th><th>SKU أمازون</th><th title="القطعة على أمازون = كام قطعة عندنا">القطع</th>
     <th>🏭 مخزون العبور</th><th>الكمية لأمازون</th><th>مبيعات أمازون<div style="font-size:10px;font-weight:400">آخر ${M.days} يوم</div></th>
-    <th>سعر الموقع</th><th>${mk >= 0 ? '+' : ''}${mk}%<div style="font-size:10px;font-weight:400">النسبة</div></th><th>سعر مثبّت</th><th>السعر النهائي</th><th>active</th></tr></thead><tbody>` +
+    <th>سعر الموقع</th><th title="السعر اللي يغطي عمولة أمازون ورسومها عشان يوصلك سعر الموقع">${M.cover ? '💸 بعد رسوم أمازون' : 'السعر بالنسبة'}<div style="font-size:10px;font-weight:400">${mk ? (mk > 0 ? '+' : '') + mk + '% ربح زيادة' : M.cover ? 'يوصلك سعر الموقع' : ''}</div></th><th>سعر مثبّت</th><th>السعر النهائي</th><th>active</th></tr></thead><tbody>` +
   (L.length ? L.map(x => {
     const sk = escapeHtml(x.sku).replace(/'/g, '&#39;'), mult = x.mult || 1;
     const amz = `<div style="max-width:260px">${escapeHtml((x.amz_title || '—').slice(0, 80))}</div><div style="font-size:11px;color:var(--muted);font-family:monospace">${escapeHtml(x.asin || '')}${x.l_channel ? ` · ${x.l_channel === 'MFN' ? 'FBM' : 'FBA/Flex'}` : ''}</div>`;
@@ -81024,12 +81024,13 @@ function amziRender(){
       : `<button class="btn btn-sm" style="color:#b91c1c;font-weight:700" onclick="amziPick('${sk}')">🔗 اربط</button>`;
     let qty = '—';
     if(x.vid) qty = x.l_channel === 'MFN' ? `<b style="color:${x.t_qty !== x.l_qty ? '#1d4ed8' : 'inherit'}">${f(x.t_qty)}</b>${x.l_qty != null && x.t_qty !== x.l_qty ? `<div style="font-size:11px;color:var(--muted)">على أمازون ${f(x.l_qty)}</div>` : ''}` : `<span style="font-size:11px;color:var(--muted)">${x.l_channel === 'AFN' ? 'أمازون ماسكه' : 'لسه'}</span>`;
-    const auto = x.site_price > 0 ? Math.round(x.site_price * mult * (1 + mk / 100)) : null;
+    const auto = x.auto_price;
+    const feeTxt = x.vid && x.f_ref != null ? `<div style="font-size:11px;color:var(--muted)" title="${x.f_src === 'api' ? 'من حساب أمازون للرسوم' : x.f_src === 'history' ? 'من الفلوس الفعلية آخر 90 يوم' : 'العمولة الافتراضية'}${x.fee_err ? ' · ' + escapeHtml(x.fee_err) : ''}">عمولة ${(x.f_ref * 100).toFixed(1)}%${x.f_fixed ? ' + ' + f(Math.round(x.f_fixed)) : ''} ${x.f_src === 'api' ? '✓' : x.f_src === 'history' ? '≈' : '?'}</div>` : '';
     let fin = '—';
     if(x.vid){
       const pc = x.t_price != null && x.l_price != null && Number(x.t_price) !== Number(x.l_price);
       fin = `<b style="font-size:14px;color:${x.below ? '#b91c1c' : pc ? '#1d4ed8' : '#15803d'}">${f(x.t_price)}</b>
-        <div style="font-size:11px;color:var(--muted)">${x.l_price != null ? `أمازون دلوقتي ${f(x.l_price)}` : 'لسه ماتحدّثش'}${x.floor ? ` · أقل ${f(x.floor)}` : ''}</div>`;
+        <div style="font-size:11px;color:var(--muted)">${x.l_price != null ? `أمازون دلوقتي ${f(x.l_price)}` : 'لسه ماتحدّثش'}${x.floor ? ` · أقل ${f(x.floor)}` : ''}</div>${x.f_net != null ? `<div style="font-size:11px;color:${x.f_net < (x.site_price || 0) * mult ? '#b45309' : '#15803d'}">يوصلك ${f(x.f_net)}</div>` : ''}`;
       if(x.pend_price != null) fin += `<div style="background:#fff7ed;padding:4px;border-radius:6px;margin-top:4px;font-size:12px">${f(x.pend_from)} ← <b>${f(x.pend_price)}</b><br><button class="btn btn-sm" style="background:#15803d;color:#fff;padding:2px 6px" onclick="amzSyncAct('${sk}',{approve:true})">✅ ابعت</button> <button class="btn btn-sm" style="padding:2px 6px" onclick="amzSyncAct('${sk}',{approve:false})">❌ لأ</button></div>`;
       else if(x.blocked) fin += `<div style="font-size:11px;color:#b91c1c">⛔ ${escapeHtml(x.blocked)}</div>`;
       else if(x.push_err) fin += `<div style="font-size:11px;color:#b91c1c" title="${escapeHtml(x.push_err)}">⚠️ ${escapeHtml(x.push_err.slice(0, 60))}</div>`;
@@ -81042,7 +81043,7 @@ function amziRender(){
       <td><b style="color:#1d4ed8">${f(x.avail)}</b></td><td>${qty}</td>
       <td><b style="color:${x.s_units ? '#ea580c' : 'var(--muted)'}">${f(x.s_units)}</b><div style="font-size:11px;color:var(--muted)">${f(x.s_orders)} أوردر · الكل ${f(x.s_all)}</div></td>
       <td>${x.vid ? f(x.site_price) : '—'}${mult > 1 && x.site_price ? `<div style="font-size:11px;color:var(--muted)">× ${mult} = ${f(x.site_price * mult)}</div>` : ''}</td>
-      <td style="color:var(--muted)">${x.vid ? f(auto) : '—'}</td>
+      <td>${x.vid ? `<b style="color:#7c3aed">${f(auto)}</b>${feeTxt}` : '—'}</td>
       <td>${x.vid ? `<input type="number" value="${x.override ?? ''}" placeholder="—" style="width:80px;text-align:center" onchange="amzSyncAct('${sk}',{override:this.value===''?null:Number(this.value)})">` : '—'}</td>
       <td>${fin}</td>
       <td>${x.vid ? `<label style="cursor:pointer;font-weight:800;color:${x.sync_on ? '#15803d' : '#b91c1c'}"><input type="checkbox" ${x.sync_on ? 'checked' : ''} onchange="amzSyncAct('${sk}',{sync_on:this.checked})"> ${x.sync_on ? '1' : '0'}</label>` : ''}</td></tr>`;
