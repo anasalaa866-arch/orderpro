@@ -13214,7 +13214,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1256';
+const UI_BUILD = 'v1257';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -80882,7 +80882,7 @@ async function amzOrders(){
       const open = ['Unshipped','PartiallyShipped'].includes(o.status) && (o.channel === 'MFN' || o.kind === 'FLEX');
       const left = o.latest_ship ? (new Date(o.latest_ship) - now) / 3600000 : null;
       const dl = open && left != null ? `<span style="font-weight:800;color:${left < 0 ? '#b91c1c' : left < 6 ? '#b45309' : 'inherit'}">${_amzD(o.latest_ship)}${left < 0 ? ' — متأخر!' : ` — فاضل ${Math.floor(left)} ساعة`}</span>` : (o.channel === 'MFN' ? _amzD(o.latest_ship) : '—');
-      const items = (o.items || []).map(i => `<div style="display:flex;gap:6px;align-items:center;margin:2px 0">${i.img ? `<img src="${escapeHtml(i.img)}" style="width:32px;height:32px;object-fit:contain;border-radius:4px;background:#fff">` : ''}<span>${i.qty}× ${escapeHtml(i.title || i.sku || '')}${i.vid ? '' : ` <span style="color:#b91c1c;font-size:11px">(مش متربط: ${escapeHtml(i.sku || '')})</span>`}</span></div>`).join('') || (o.items_err ? `<span style="color:#b91c1c">${escapeHtml(o.items_err)}</span>` : '<span style="color:var(--muted)">⏳ الأصناف لسه بتتسحب</span>');
+      const items = (o.items || []).map(i => `<div style="display:flex;gap:6px;align-items:center;margin:2px 0">${i.img ? `<img src="${escapeHtml(i.img)}" style="width:32px;height:32px;object-fit:contain;border-radius:4px;background:#fff">` : ''}<span>${i.qty}× ${(i.mult || 1) > 1 ? `<b style="color:#1d4ed8">(= ${i.qty * i.mult} قطعة)</b> ` : ''}${escapeHtml(i.title || i.sku || '')}${i.vid ? '' : ` <span style="color:#b91c1c;font-size:11px">(مش متربط: ${escapeHtml(i.sku || '')})</span>`}</span></div>`).join('') || (o.items_err ? `<span style="color:#b91c1c">${escapeHtml(o.items_err)}</span>` : '<span style="color:var(--muted)">⏳ الأصناف لسه بتتسحب</span>');
       return `<tr><td><a href="https://sellercentral.amazon.eg/orders-v3/order/${encodeURIComponent(o.id)}" target="_blank" style="font-family:monospace">${escapeHtml(o.id)}</a>${o.is_prime ? ' <span title="Prime">⭐</span>' : ''}</td>
         <td>${_amzD(o.purchase_at)}</td><td>${o.channel === 'MFN' ? 'FBM' + (o.easyship ? '<div style="font-size:11px;color:var(--muted)">Easy Ship: ' + escapeHtml(o.easyship) + '</div>' : '') : (o.kind === 'FLEX' ? 'Seller Flex' : o.kind === 'FBA' ? 'FBA' : 'FBA / Flex')}</td>
         <td>${_amzST[o.status] || escapeHtml(o.status || '')}</td><td>${items}</td><td>${Number(o.total || 0).toLocaleString('en-US')} ${escapeHtml(o.currency || '')}</td><td>${dl}</td><td>${_amzSo(o)}</td></tr>`;
@@ -80955,10 +80955,11 @@ async function amzMap(){
   const r = await apiFetch('/api/amz/skumap'); const el = $('amz-map'); if(!el) return;
   if(!r || r.error){ el.innerHTML = escapeHtml(r?.error || ''); return; }
   if(!r.map.length){ el.innerHTML = '<div style="color:var(--muted)">لسه مفيش أصناف من أمازون</div>'; return; }
+  window._amzMapRows = r.map;
   el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>SKU على أمازون</th><th>ASIN</th><th>اسمه على أمازون</th><th>اتباع</th><th>الصنف عندنا</th><th></th></tr></thead><tbody>` +
     r.map.map(m => `<tr${m.vid ? '' : ' style="background:#fef2f2"'}><td style="font-family:monospace">${escapeHtml(m.sku)}</td><td style="font-family:monospace">${escapeHtml(m.asin || '')}</td>
       <td>${escapeHtml((m.title || '').slice(0, 60))}</td><td>${m.sold || 0}</td>
-      <td>${m.vid ? `${m.image_url ? `<img src="${escapeHtml(m.image_url)}" style="width:28px;height:28px;object-fit:contain;vertical-align:middle">` : ''} ${escapeHtml(m.product_title || '')}${m.variant_title && m.variant_title !== 'Default Title' ? ' — ' + escapeHtml(m.variant_title) : ''} <span style="font-size:11px;color:var(--muted)">(${m.source === 'manual' ? 'يدوي' : 'أوتوماتيك'})</span>` : '<span style="color:#b91c1c;font-weight:700">مش متربط</span>'}</td>
+      <td>${m.vid ? `${m.image_url ? `<img src="${escapeHtml(m.image_url)}" style="width:28px;height:28px;object-fit:contain;vertical-align:middle">` : ''} ${(m.mult || 1) > 1 ? `<b style="color:#1d4ed8">${m.mult}× </b>` : ''}${escapeHtml(m.product_title || '')}${m.variant_title && m.variant_title !== 'Default Title' ? ' — ' + escapeHtml(m.variant_title) : ''} <span style="font-size:11px;color:var(--muted)">(${m.source === 'manual' ? 'يدوي' : 'أوتوماتيك'})</span>` : '<span style="color:#b91c1c;font-weight:700">مش متربط</span>'}</td>
       <td><button class="btn btn-sm" onclick="amzMapFix('${escapeHtml(m.sku).replace(/'/g, '&#39;')}')">✏️ ${m.vid ? 'غيّر' : 'اربط'}</button></td></tr>`).join('') + '</tbody></table>';
 }
 async function amzMapFix(sku){
@@ -80973,7 +80974,11 @@ async function amzMapFix(sku){
     const x = list[(Number(pick) || 0) - 1]; if(!x) return;
     vid = x.variant_id || x.shopify_variant_id || x.vid;
   }
-  const r = await apiFetch('/api/amz/skumap', 'POST', { sku, vid });
+  let mult = 1;
+  if(vid){ const cur = (window._amzMapRows || []).find(x => x.sku === sku)?.mult || 1;
+    const m = prompt('القطعة الواحدة على أمازون = كام قطعة من الصنف ده عندنا؟\n(مثلاً كرتونة 6 لتر = 6)', String(cur)); if(m === null) return;
+    mult = Math.max(1, Math.round(Number(String(m).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))) || 1)); }
+  const r = await apiFetch('/api/amz/skumap', 'POST', { sku, vid, mult });
   if(!r || r.error){ alert(r?.error || 'فشل'); return; }
   amzLoad();
 }
