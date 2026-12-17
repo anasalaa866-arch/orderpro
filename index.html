@@ -3461,6 +3461,18 @@ tr:hover td{background:#fafbff}
     </div>
   </div>
   <div class="page" id="page-amz-items">
+    <div class="card" style="padding:14px;margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div><div style="font-weight:800">🔁 الكمية والسعر على أمازون</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px">الكمية = رصيد مخزن العبور ÷ الكمية المربوطة (FBM بس). السعر = سعر يدوي لو حاطه، وإلا سعر الموقع + النسبة. أي سعر تحت الحد الأدنى ⛔ مش بيتبعت، وأي تغيير كبير بيستنى ✅ منك. الإعدادات في «⚙️ الإعدادات ← 🅰️ أمازون».</div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" onclick="amzSyncRun(this,true)">👀 حدّث من أمازون (من غير ما يبعت)</button>
+          <button class="btn btn-sm btn-primary" onclick="amzSyncRun(this,false)">🔁 ابعت التغييرات دلوقتي</button>
+        </div>
+      </div>
+      <div id="amz-sync-st" style="margin-top:8px;font-size:13px"></div>
+      <div id="amz-sync" style="margin-top:10px;overflow-x:auto"></div>
+    </div>
     <div class="card" style="padding:14px">
       <div style="font-weight:800">🔗 ربط أصناف أمازون بأصنافنا</div>
       <div style="font-size:12px;color:var(--muted);margin-top:4px">أي SKU على أمازون بيتربط أوتوماتيك لو هو نفس الـ SKU أو الباركود عندنا. اللي ما اتربطش بيظهر هنا فوق — اربطه مرة واحدة.</div>
@@ -13217,7 +13229,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1258';
+const UI_BUILD = 'v1259';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -69878,7 +69890,7 @@ function goPage(el,page){
   if(page==='img-tool')imtLoad();   // 🤖 v1246
   if(page==='supch')supchLoad();   // 📡 v1249
   if(page==='amz')amzLoad();   // 🅰️ v1254
-  if(page==='amz-items')amzMap();   // 🔗 v1258
+  if(page==='amz-items'){ amzMap(); amzSyncLoad(); }   // 🔗 v1258 · 🔁 v1259
   if(page==='collection-sort')csList();
   if(page==='tr-ar'){ traStatus(); traList(); }   // 🌐 v1208
   if(page==='seo'){ seoLoad(); seoManual(); if(window._seoTabNow === 'desc') descLoad(); }   // 🔎 v1220 · ✍️ v1224
@@ -80954,6 +80966,44 @@ async function amzReturned(id, b){
   const r = await apiFetch('/api/amz/orders/' + encodeURIComponent(id) + '/returned', 'POST', {});
   if(!r || r.error){ alert(r?.error || 'فشل'); if(b) b.disabled = false; return; }
   toast('✅ ' + (r.msg || 'تم')); amzLoad();
+}
+async function amzSyncLoad(){
+  const el = $('amz-sync'); if(!el) return;
+  const r = await apiFetch('/api/amz/sync/preview');
+  if(!r || r.error){ el.innerHTML = escapeHtml(r?.error || 'فشل'); return; }
+  const st = r.state || {}, f = n => n == null ? '—' : Number(n).toLocaleString('en-US');
+  $('amz-sync-st').innerHTML = `${r.on ? '✅ الربط الأوتوماتيك شغال' : '⏸️ الربط الأوتوماتيك مقفول'}${r.seller ? '' : ' · <b style="color:#b91c1c">⚠️ اكتب الـ Seller ID في الإعدادات</b>'}${r.wh ? '' : ' · <b style="color:#b91c1c">⚠️ مخزن العبور مش متعرف</b>'}${st.at ? ` · آخر مرة: ${_amzD(st.at)} (كمية ${st.qty || 0} · سعر ${st.price || 0} · مستني ${st.pending || 0} · ⛔ ${st.blocked || 0} · أخطاء ${st.errors || 0})` : ''}${r.busy ? ' · ⏳ شغال...' : ''}`;
+  const rows = r.rows.slice().sort((a, b) => (b.pend_price != null) - (a.pend_price != null) || (!!b.push_err) - (!!a.push_err) || (!!b.blocked) - (!!a.blocked));
+  el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th>الصنف</th><th>على أمازون دلوقتي</th><th>رصيد العبور</th><th>الكمية اللي هتتبعت</th><th>السعر اللي هيتبعت</th><th>سعر يدوي</th><th>الحالة</th><th>ربط</th></tr></thead><tbody>` + rows.map(x => {
+    const sk = escapeHtml(x.sku).replace(/'/g, '&#39;');
+    let stt = '';
+    if(x.pend_price != null) stt = `<div style="background:#fff7ed;padding:6px;border-radius:6px"><b>${f(x.pend_from)} ← ${f(x.pend_price)}</b><div style="margin-top:4px"><button class="btn btn-sm" style="background:#15803d;color:#fff" onclick="amzSyncAct('${sk}',{approve:true})">✅ ابعت</button> <button class="btn btn-sm" onclick="amzSyncAct('${sk}',{approve:false})">❌ لأ ووقّف الصنف</button></div></div>`;
+    else if(x.blocked) stt = `<span style="color:#b91c1c">⛔ ${escapeHtml(x.blocked)}</span>`;
+    else if(x.push_err) stt = `<span style="color:#b91c1c">⚠️ ${escapeHtml(x.push_err)}</span>`;
+    else if(x.l_err) stt = `<span style="color:#b45309">${escapeHtml(x.l_err)}</span>`;
+    else if(x.push_at) stt = `<span style="color:#15803d">✅ ${_amzD(x.push_at)}</span>`;
+    const qtyCell = x.l_channel === 'MFN' ? `<b style="color:${x.t_qty !== x.l_qty ? '#1d4ed8' : 'inherit'}">${f(x.t_qty)}</b>` : `<span style="color:var(--muted)">${x.l_channel === 'AFN' ? 'FBA/Flex — أمازون ماسكه' : '—'}</span>`;
+    const pc = x.t_price != null && x.l_price != null && Number(x.t_price) !== Number(x.l_price);
+    return `<tr${x.sync_on ? '' : ' style="opacity:.55"'}><td>${x.img ? `<img src="${escapeHtml(x.img)}" style="width:28px;height:28px;object-fit:contain;vertical-align:middle">` : ''} ${(x.mult || 1) > 1 ? `<b style="color:#1d4ed8">${x.mult}× </b>` : ''}${escapeHtml(x.title || x.sku)}<div style="font-size:11px;color:var(--muted);font-family:monospace">${escapeHtml(x.sku)}</div></td>
+      <td>${x.l_at ? `${f(x.l_price)} EGP${x.l_channel === 'MFN' ? ` · ${f(x.l_qty)} قطعة` : ''}` : '<span style="color:var(--muted)">لسه</span>'}</td>
+      <td>${f(x.avail)}</td><td>${qtyCell}</td>
+      <td><b style="color:${x.below ? '#b91c1c' : pc ? '#1d4ed8' : 'inherit'}">${f(x.t_price)}</b><div style="font-size:11px;color:var(--muted)">الموقع ${f(x.site_price)}${x.floor ? ` · أقل حاجة ${f(x.floor)}` : ''}</div></td>
+      <td><input type="number" value="${x.override ?? ''}" placeholder="أوتوماتيك" style="width:90px" onchange="amzSyncAct('${sk}',{override:this.value===''?null:Number(this.value)})"></td>
+      <td>${stt}</td><td><input type="checkbox" ${x.sync_on ? 'checked' : ''} onchange="amzSyncAct('${sk}',{sync_on:this.checked})"></td></tr>`;
+  }).join('') + '</tbody></table>';
+}
+async function amzSyncAct(sku, body){
+  const r = await apiFetch('/api/amz/skumap/sync', 'POST', { sku, ...body });
+  if(!r || r.error){ alert(r?.error || 'فشل'); }
+  amzSyncLoad();
+}
+async function amzSyncRun(b, dry){
+  if(!dry && !confirm('هيبعت كل التغييرات (كمية وسعر) لأمازون دلوقتي. كمّل؟')) return;
+  if(b) b.disabled = true;
+  const r = await apiFetch('/api/amz/sync/run', 'POST', { dry, refresh: dry });
+  if(b) b.disabled = false;
+  if(!r || r.error){ alert(r?.error || 'فشل'); }
+  amzSyncLoad();
 }
 async function amzMap(){
   const r = await apiFetch('/api/amz/skumap'); const el = $('amz-map'); if(!el) return;
