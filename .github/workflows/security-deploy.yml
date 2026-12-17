@@ -1,0 +1,82 @@
+# Security gate + deploy for the OrderPro web app (GitHub Pages).
+# Every push to main is scanned; the site is published only if the scan passes.
+# Monthly run = scheduled vulnerability scan (incl. OWASP ZAP against the live site).
+# Policy: see SECURITY.md / CHANGE_MANAGEMENT.md in orderpro-backend.
+name: security-deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 6 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sast:
+    name: Code scan (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container: semgrep/semgrep:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract inline scripts from HTML
+        run: python3 .github/scripts/extract_scripts.py /tmp/scan
+      - name: Semgrep — block on ERROR-severity findings
+        run: >
+          semgrep scan /tmp/scan
+          --config p/javascript --config p/secrets
+          --severity ERROR --error --metrics off
+          --max-target-bytes 20000000 --timeout 30 --timeout-threshold 0
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            dir /repo --redact --no-banner --exit-code 1 -v
+
+  dast:
+    name: Live site scan (OWASP ZAP baseline)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: 'https://anasalaa866-arch.github.io/orderpro/'
+          fail_action: false
+          allow_issue_writing: true
+          issue_title: 'Monthly ZAP scan — web app'
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: [sast, secrets]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deployment
+        uses: actions/deploy-pages@v4
