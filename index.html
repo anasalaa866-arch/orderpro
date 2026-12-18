@@ -12060,6 +12060,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
     <span style="margin-inline-start:auto"></span>
     <select id="pof-filter" class="form-input" style="width:auto" onchange="poLoad()"><option value="live">الشغالة والمتجدولة</option><option value="ended">اللي خلصت</option><option value="all">الكل</option></select>
     <button class="btn btn-sm btn-ghost" onclick="poCheck()">🔄 افحص دلوقتي</button>
+    <button class="btn btn-sm" style="background:#fef3c7;color:#92400e;font-weight:800" onclick="slowOpen()" title="الأصناف المتوفرة اللي مابتبيعش — تسعير بالتكلفة على الموقع والمحل وتقليل نسبة طلبات">🐢 الأصناف الواقفة</button>
     <button class="btn btn-sm btn-primary" onclick="poNew()">＋ عرض جديد</button>
   </div>
   <div id="pof-list" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -13249,7 +13250,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1268';
+const UI_BUILD = 'v1269';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -67481,6 +67482,71 @@ function _poConds(o){
   if(o.cover_days) c.push(`📈 لحد ما الرصيد يكفي ${o.cover_days} يوم بس`);
   return c.join(' · أو ');
 }
+// 🐢 v1269: الأصناف الواقفة — معاينة وموافقة
+const _slow = { d:null, tab:'web' };
+async function slowOpen(){
+  let ov = $('slow-ov'); if(ov) ov.remove();
+  ov = document.createElement('div'); ov.id = 'slow-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow:auto';
+  ov.innerHTML = `<div class="card" style="width:min(1250px,100%);padding:0"><div style="padding:12px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
+    <b style="font-size:15px">🐢 الأصناف الواقفة</b><span id="slow-mode" style="font-size:12px"></span>
+    <span style="margin-inline-start:auto;display:flex;gap:6px"><button class="btn btn-sm" onclick="slowLoad()">🔄</button><button class="btn btn-sm" onclick="$('slow-ov').remove()">✕</button></span></div>
+    <div id="slow-set" style="padding:8px 14px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--border)"></div>
+    <div style="padding:8px 14px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border)" id="slow-tabs"></div>
+    <div id="slow-body" style="padding:8px 14px;max-height:68vh;overflow:auto">⏳ بيحسب...</div></div>`;
+  ov.onclick = e => { if(e.target === ov) ov.remove(); }; document.body.appendChild(ov); slowLoad();
+}
+async function slowLoad(){
+  const b = $('slow-body'); if(b) b.innerHTML = '⏳ بيحسب...';
+  const r = await apiFetch('/api/slow/plan'); if(!r || r.error){ if(b) b.innerHTML = `<span style="color:#b91c1c">${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+  _slow.d = r; slowRender();
+}
+function slowTab(t){ _slow.tab = t; slowRender(); }
+function slowRender(){
+  const r = _slow.d; if(!r) return; const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }), S = r.settings;
+  $('slow-mode').innerHTML = r.auto ? '<b style="color:#15803d">🤖 أوتوماتيك</b>' : '<b style="color:#b45309">👀 معاينة — محتاج موافقتك</b>';
+  $('slow-set').innerHTML = `الموقع والمحل: ${escapeHtml(S.web_tiers)} (أيام:% فوق متوسط التكلفة) · طلبات: ${escapeHtml(S.tal_tiers)} · عمولة طلبات ${S.comm}% وأقل مكسب ${S.min_profit}% · يرجع بعد بيع ${S.exit_pct}% من الرصيد · مستثنى أغلى من ${f(S.max_price)} ج · صلاحية: إمساك ${S.exp_hold} يوم / تعجيل ${S.exp_deep} يوم — <a href="#" onclick="event.preventDefault();$('slow-ov').remove();goPage(document.querySelector('[data-p=settings]'),'settings')">الإعدادات</a>`;
+  const T = [['web', `🌐 الموقع والمحل (${r.web.length})`], ['tal', `🛵 طلبات (${r.tal.length})`], ['sug', `⬇️ ينزلوا مرحلة (${r.suggest.length})`], ['act', `✅ شغالين (${r.active_web.length + r.active_tal.length})`], ['log', '📜 السجل']];
+  $('slow-tabs').innerHTML = T.map(([k, l]) => `<button class="btn btn-sm" style="${_slow.tab === k ? 'background:#1d4ed8;color:#fff;font-weight:700' : ''}" onclick="slowTab('${k}')">${l}</button>`).join('');
+  const b = $('slow-body'), t = _slow.tab;
+  const chk = (id, cls) => `<input type="checkbox" class="${cls}" value="${escapeHtml(String(id))}" checked>`;
+  if(t === 'web'){
+    b.innerHTML = r.web.length ? `<div style="display:flex;gap:8px;margin-bottom:8px"><button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="slowApply('web')">✅ طبّق المحدد</button><label style="font-size:12px"><input type="checkbox" checked onchange="document.querySelectorAll('.slow-w').forEach(c=>c.checked=this.checked)"> الكل</label></div>
+      <table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th></th><th>الصنف</th><th>الرصيد</th><th>واقف</th><th>آخر بيع</th><th>متوسط التكلفة</th><th>السعر دلوقتي</th><th>الجديد</th><th>الخصم</th><th>صلاحية</th></tr></thead><tbody>` +
+      r.web.map(x => `<tr><td>${chk(x.vid, 'slow-w')}</td><td>${escapeHtml(x.title)}<div style="font-size:10.5px;color:var(--muted)">${escapeHtml(x.vendor || '')}</div></td><td>${f(x.stock)}</td><td><b>${x.days}</b> يوم<div style="font-size:10.5px;color:var(--muted)">مرحلة ${x.tier} (+${x.pct}%)</div></td><td style="font-size:11px">${x.last_sale ? String(x.last_sale).slice(0, 10) : 'ماتباعش'}</td><td>${f(x.cost)}</td><td>${f(x.price)}</td><td><b style="color:#15803d">${f(x.new_price)}</b></td><td>${f(x.off_pct)}%</td><td style="font-size:11px">${x.exp ? String(x.exp).slice(0, 10) + (x.exp_rule ? ` <b style="color:#b91c1c">${x.exp_rule === 'deep' ? 'تعجيل' : 'إمساك'}</b>` : '') : '—'}</td></tr>`).join('') + '</tbody></table>'
+      : '<div style="padding:20px;text-align:center;color:var(--muted)">مفيش أصناف واقفة حسب المراحل دلوقتي</div>';
+  } else if(t === 'tal'){
+    b.innerHTML = r.tal.length ? `<div style="display:flex;gap:8px;margin-bottom:8px"><button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="slowApply('tal')">✅ طبّق المحدد</button><label style="font-size:12px"><input type="checkbox" checked onchange="document.querySelectorAll('.slow-t').forEach(c=>c.checked=this.checked)"> الكل</label>
+      <span style="font-size:11.5px;color:var(--muted)">السعر بيتحط في الشيت الجاي اللي بترفعه لطلبات</span></div>
+      <table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th></th><th>الصنف</th><th>رصيد المحل</th><th>واقف على طلبات</th><th>متوسط التكلفة</th><th>سعر الموقع</th><th>طلبات دلوقتي</th><th>الجديد</th><th>الحد الأدنى</th></tr></thead><tbody>` +
+      r.tal.map(x => `<tr><td>${chk(x.vid, 'slow-t')}</td><td>${escapeHtml(x.title)}</td><td>${f(x.store_stock)}</td><td><b>${x.days}</b> يوم<div style="font-size:10.5px;color:var(--muted)">نسبة ${x.pct}%</div></td><td>${f(x.cost)}</td><td>${f(x.web)}</td><td>${f(x.price)}</td><td><b style="color:#15803d">${f(x.new_price)}</b>${x.at_floor ? ' <span style="font-size:10.5px;color:#b45309">(على الحد)</span>' : ''}</td><td>${f(x.floor)}</td></tr>`).join('') + '</tbody></table>'
+      : '<div style="padding:20px;text-align:center;color:var(--muted)">مفيش أصناف واقفة على طلبات دلوقتي — العداد بدأ من النهارده للأصناف المتسجلة</div>';
+  } else if(t === 'sug'){
+    b.innerHTML = r.suggest.length ? `<button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700;margin-bottom:8px" onclick="slowApply('deeper')">✅ نزّلهم كلهم</button><table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>الصنف</th><th>القناة</th><th>واقف</th><th>السعر الحالي</th><th>الجديد</th></tr></thead><tbody>` +
+      r.suggest.map(x => `<tr><td>${escapeHtml(x.title || '')}</td><td>${x.ch === 'talabat' ? '🛵 طلبات' : '🌐 الموقع والمحل'}</td><td>${x.days} يوم</td><td>${f(x.old)}</td><td><b>${f(x.new_price)}</b></td></tr>`).join('') + '</tbody></table>'
+      : '<div style="padding:20px;text-align:center;color:var(--muted)">مفيش حاجة محتاجة تنزل مرحلة</div>';
+  } else if(t === 'act'){
+    b.innerHTML = `<table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>الصنف</th><th>القناة</th><th>السعر قبل</th><th>السعر دلوقتي</th><th>اتباع</th><th>يرجع بعد</th><th>من</th><th></th></tr></thead><tbody>` +
+      r.active_web.map(x => `<tr><td>${escapeHtml(x.title)}</td><td>🌐 الموقع والمحل</td><td>${f(x.before_price || x.prev_web_price)}</td><td><b>${f(x.offer_price)}</b></td><td>${f(x.sold)}</td><td>${x.qty_limit ? x.qty_limit + ' قطعة' : 'لما يخلص'}</td><td style="font-size:11px">${String(x.started_at).slice(0, 10)}</td><td><button class="btn btn-sm" onclick="slowEnd('${escapeHtml(String(x.variant_id))}','web')">رجّع</button></td></tr>`).join('') +
+      r.active_tal.map(x => `<tr><td>${escapeHtml(x.talabat_name || x.product_title || '')}</td><td>🛵 طلبات</td><td>${f(x.published_price)}</td><td><b>${f(x.dyn_price)}</b></td><td>—</td><td>${Math.max(1, Math.ceil((x.dyn_stock0 || 1) * r.settings.exit_pct / 100))} قطعة</td><td style="font-size:11px">${String(x.dyn_since).slice(0, 10)}</td><td><button class="btn btn-sm" onclick="slowEnd('${escapeHtml(String(x.variant_id))}','talabat')">رجّع</button></td></tr>`).join('') + '</tbody></table>';
+  } else if(t === 'log'){
+    b.innerHTML = '⏳'; apiFetch('/api/slow/log').then(L => { if(_slow.tab !== 'log') return; b.innerHTML = `<table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>الوقت</th><th>الصنف</th><th>القناة</th><th>الحركة</th><th>قبل</th><th>بعد</th><th>ملاحظة</th></tr></thead><tbody>` +
+      (L?.rows || []).map(x => `<tr><td style="font-size:11px">${String(x.at).slice(0, 16).replace('T', ' ')}</td><td>${escapeHtml(x.title || '')}</td><td>${x.channel === 'talabat' ? '🛵' : '🌐'}</td><td>${({ start: '⬇️ بدأ', deeper: '⬇️⬇️ نزل مرحلة', end: '↩️ رجع' })[x.action] || escapeHtml(x.action)}</td><td>${f(x.old_price)}</td><td>${f(x.new_price)}</td><td style="font-size:11px">${escapeHtml(x.note || '')}${x.by_user ? ' · ' + escapeHtml(x.by_user) : ''}</td></tr>`).join('') + '</tbody></table>'; });
+  }
+}
+async function slowApply(k){
+  const body = k === 'web' ? { web: [...document.querySelectorAll('.slow-w:checked')].map(c => c.value) } : k === 'tal' ? { tal: [...document.querySelectorAll('.slow-t:checked')].map(c => c.value) } : { deeper: true };
+  const n = (body.web || body.tal || []).length;
+  if(k !== 'deeper' && !n) return alert('مفيش حاجة متحددة');
+  if(!confirm(k === 'web' ? `هيتغيّر سعر ${n} صنف على الموقع والمحل (بالسعر القديم مشطوب). كمّل؟` : k === 'tal' ? `هيتغيّر سعر ${n} صنف على طلبات في الشيت الجاي. كمّل؟` : 'هينزلوا المرحلة اللي بعدها. كمّل؟')) return;
+  $('slow-body').innerHTML = '⏳ بيطبّق...';
+  const r = await apiFetch('/api/slow/apply', 'POST', body);
+  if(!r || r.error) return alert(r?.error || 'فشل');
+  toast(`✅ الموقع ${r.web || 0} · طلبات ${r.tal || 0}${r.deeper != null ? ' · نزلوا ' + r.deeper : ''}${r.errors?.length ? ' · ⚠️ ' + r.errors.length + ' ماتطبّقوش' : ''}`);
+  if(r.errors?.length) console.warn(r.errors);
+  slowLoad();
+}
+async function slowEnd(vid, ch){ if(!confirm('يرجع لسعره الطبيعي؟')) return; const r = await apiFetch('/api/slow/end', 'POST', { vid, ch }); if(!r || r.error) return alert(r?.error || 'فشل'); slowLoad(); }
 async function poLoad(){
   const r = await apiFetch('/api/price-offers?status=' + ($('pof-filter')?.value || 'live'), 'GET');
   if(!r || r.error){ $('pof-list').innerHTML = `<div class="card" style="padding:14px;color:var(--danger)">❌ ${escapeHtml(r?.error || 'فشل')}</div>`; return; }
