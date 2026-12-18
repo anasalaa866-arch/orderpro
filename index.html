@@ -9018,7 +9018,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
     </div>
     <div id="cu-body" style="display:none;padding:12px 14px">
       <div style="font-size:12px;color:var(--muted);line-height:1.8;margin-bottom:10px">
-        مع كل <b>استلام</b>، تكلفة كل صنف بتتحدّث على <b>صافي سعر الشراء</b> (بعد الخصم والضريبة) — في المخزون وعلى Shopify وعند المورد.<br>
+        📊 التكلفة = <b>متوسط التكلفة المرجّح</b>: مع كل <b>استلام</b> = (الرصيد في كل المخازن × المتوسط القديم + الكمية المستلمة × صافي سعر الشراء) ÷ الإجمالي. البيع والتحويل مابيغيّروش المتوسط. وكل صنف بيحتفظ بـ<b>آخر تكلفة</b> كمان.<br>
+        <button class="btn btn-sm" style="margin:6px 0;background:#1d4ed8;color:#fff;font-weight:700" onclick="avgOpening(true)">📊 بداية المتوسط للأصناف الموجودة (معاينة)</button> <span id="avg-open-st" style="font-size:12px"></span><br>
         سعر صفر بيتجاهل، وأي قفزة أكبر من حد المراجعة بتستنى موافقتك تحت.
       </div>
       <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:10px;background:var(--elev);border-radius:9px;margin-bottom:12px">
@@ -13248,7 +13249,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1267';
+const UI_BUILD = 'v1268';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -39468,7 +39469,7 @@ function renderInventoryTable(){
       ${rateCell}${daysCell}
       <td style="text-align:center;font-family:Roboto,sans-serif;font-weight:700;color:#16a34a">${item.price!=null&&item.price!==''?Number(item.price).toLocaleString(undefined,{maximumFractionDigits:2})+' ج':'<span style="color:var(--muted)">—</span>'}</td>
       <td style="text-align:center;font-family:Roboto,sans-serif">${item.cost > 0 ? (() => { const pr = Number(item.price) || 0, m = pr > 0 ? Math.round((pr - item.cost) / pr * 1000) / 10 : null;
-        return `<div style="font-weight:700">${Number(item.cost).toLocaleString(undefined,{maximumFractionDigits:2})} ج</div>` + (m == null ? '' : `<div style="font-size:10.5px;font-weight:700;color:${m < 0 ? '#dc2626' : m < 20 ? '#b45309' : '#059669'}" title="(السعر − التكلفة) ÷ السعر">${m}%</div>`); })()
+        return `<div style="font-weight:700;cursor:pointer" title="متوسط التكلفة — اضغط للسجل" onclick="avgHist('${escapeHtml(String(item.variantId))}')">${Number(item.cost).toLocaleString('en-US',{maximumFractionDigits:2})} ج</div>` + (item.lastCost > 0 && Math.abs(item.lastCost - item.cost) >= 0.01 ? `<div style="font-size:10.5px;color:var(--muted)" title="آخر سعر شراء">آخر ${Number(item.lastCost).toLocaleString('en-US',{maximumFractionDigits:2})}</div>` : '') + (m == null ? '' : `<div style="font-size:10.5px;font-weight:700;color:${m < 0 ? '#dc2626' : m < 20 ? '#b45309' : '#059669'}" title="(السعر − التكلفة) ÷ السعر">${m}%</div>`); })()
         : '<span style="color:#b45309;font-size:11px" title="مفيش تكلفة متسجلة — الهامش والربح مش هيتحسبوا">مفيش تكلفة</span>'}</td>
       <td style="text-align:center">${statusBadge}</td>
       <td style="text-align:center">
@@ -80597,7 +80598,7 @@ async function cuLoad(){
     box.innerHTML = `<div class="tbl-wrap"><table style="width:100%;font-size:12.5px">
       <thead><tr>
         <th style="text-align:start">الصنف</th><th>SKU</th>
-        <th>التكلفة القديمة</th><th>الجديدة</th><th>التغيير</th>
+        <th>التكلفة القديمة</th><th>الجديدة</th><th title="سعر الشراء × الكمية · الرصيد قبل الاستلام">الحساب</th><th>التغيير</th>
         <th>أمر الشراء</th><th>التاريخ</th><th>الحالة</th><th></th>
       </tr></thead><tbody>${rows.map(x => {
         const pct = x.change_pct == null ? null : parseFloat(x.change_pct);
@@ -80619,6 +80620,7 @@ async function cuLoad(){
           <td style="text-align:center;font-family:monospace;font-size:11.5px">${_esc(x.sku || '—')}</td>
           <td style="text-align:center">${_cuMoney(x.old_cost)}</td>
           <td style="text-align:center;font-weight:800">${_cuMoney(x.new_cost)}</td>
+          <td style="text-align:center;font-size:11px;color:var(--muted)">${x.qty_in != null ? `شراء ${_cuMoney(x.purchase_price)} × ${x.qty_in}<br>رصيد قبل ${x.stock_before ?? 0} × ${_cuMoney(x.old_avg)}` : _esc(String(x.source || ''))}</td>
           <td style="text-align:center">${pctHtml}</td>
           <td style="text-align:center">${_esc(x.po_number || '—')}</td>
           <td style="text-align:center;font-size:11.5px">${x.created_at ? String(x.created_at).slice(0,10) : '—'}</td>
@@ -80631,6 +80633,40 @@ async function cuLoad(){
   }
 }
 
+// 📊 v1268: متوسط التكلفة — البداية + سجل الصنف
+async function avgOpening(dry){
+  const st = $('avg-open-st'); if(st) st.innerHTML = '⏳ بيحسب (بيقرا زوهو كمان) — ممكن ياخد دقيقة...';
+  const r = await apiFetch('/api/cost-avg/opening', 'POST', { dryRun: dry });
+  if(!r || r.error){ if(st) st.innerHTML = `<span style="color:#b91c1c">${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+  if(r.busy){ if(st) st.innerHTML = `⏳ شغال: ${r.job.done}/${r.job.total}`; return; }
+  const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }), B = r.by || {};
+  if(!dry){ if(st) st.innerHTML = `✅ بدأ — ${f(r.total)} صنف، هيتبعت لشوبيفاي ${f(r.changed)} في الخلفية`; return; }
+  let ov = $('avg-ov'); if(ov) ov.remove(); ov = document.createElement('div'); ov.id = 'avg-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:24px;overflow:auto';
+  ov.innerHTML = `<div class="card" style="width:min(900px,100%);padding:16px">
+    <b style="font-size:15px">📊 بداية متوسط التكلفة — معاينة</b>
+    <div style="margin:8px 0;font-size:13px;line-height:1.9">${f(r.total)} صنف: من آخر أمر شراء <b>${f(B.po)}</b> · من زوهو <b>${f(B.zoho)}</b> · التكلفة الحالية <b>${f(B.current)}</b> · مفيش تكلفة <b style="color:#b91c1c">${f(B.none)}</b><br>
+      هيتغيّر رقمها عن دلوقتي (وعلى شوبيفاي): <b>${f(r.changed)}</b>${r.zoho_error ? `<br><span style="color:#b91c1c">⚠️ زوهو: ${escapeHtml(r.zoho_error)}</span>` : ` · أصناف زوهو بسعر شراء ${f(r.zoho_items)}`}</div>
+    <div style="max-height:50vh;overflow:auto"><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>الصنف</th><th>دلوقتي</th><th>هيبقى</th><th>الفرق</th><th>من</th></tr></thead><tbody>
+    ${(r.biggest || []).map(x => `<tr><td>${escapeHtml(x.title || x.sku || '')}</td><td>${f(x.cur)}</td><td><b>${f(x.open)}</b></td><td style="color:${(x.pct || 0) > 0 ? '#b91c1c' : '#15803d'}">${x.pct == null ? 'من صفر' : f(x.pct) + '%'}</td><td style="font-size:11px">${escapeHtml(x.src || '')}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div style="display:flex;gap:8px;margin-top:12px;justify-content:flex-end"><button class="btn" onclick="$('avg-ov').remove()">إلغاء</button>
+    <button class="btn" style="background:#15803d;color:#fff;font-weight:800" onclick="if(confirm('هيتحط المتوسط لكل الأصناف ويتبعت لشوبيفاي. كمّل؟')){$('avg-ov').remove();avgOpening(false)}">✅ طبّق</button></div></div>`;
+  ov.onclick = e => { if(e.target === ov) ov.remove(); }; document.body.appendChild(ov);
+  if(st) st.innerHTML = '';
+}
+async function avgHist(vid){
+  const r = await apiFetch('/api/cost-avg/item/' + encodeURIComponent(vid)); if(!r || r.error) return alert(r?.error || 'فشل');
+  const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }), I = r.item;
+  let ov = $('avg-ov'); if(ov) ov.remove(); ov = document.createElement('div'); ov.id = 'avg-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:24px;overflow:auto';
+  ov.innerHTML = `<div class="card" style="width:min(820px,100%);padding:16px"><b>${escapeHtml(I.product_title || '')}${I.variant_title && I.variant_title !== 'Default Title' ? ' — ' + escapeHtml(I.variant_title) : ''}</b>
+    <div style="margin:8px 0;font-size:13px">متوسط التكلفة <b style="font-size:16px">${f(I.avg_cost || I.cost)}</b> · آخر تكلفة <b>${f(I.last_cost)}</b>${I.last_cost_at ? ' (' + String(I.last_cost_at).slice(0, 10) + ')' : ''} · الرصيد ${f(I.stock)} · قيمة المخزون ${f((I.avg_cost || I.cost || 0) * (I.stock || 0))}</div>
+    <table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>التاريخ</th><th>المصدر</th><th>سعر الشراء × الكمية</th><th>رصيد قبل × متوسط قبل</th><th>المتوسط بعد</th><th>الحالة</th></tr></thead><tbody>
+    ${(r.history || []).map(x => `<tr><td>${String(x.created_at).slice(0, 10)}</td><td>${escapeHtml(x.po_number ? 'أمر شراء ' + x.po_number : (x.source || ''))}</td><td>${x.qty_in != null ? f(x.purchase_price) + ' × ' + x.qty_in : '—'}</td><td>${x.qty_in != null ? (x.stock_before ?? 0) + ' × ' + f(x.old_avg) : f(x.old_cost)}</td><td><b>${f(x.new_avg ?? x.new_cost)}</b></td><td>${escapeHtml(x.status)}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted)">مفيش حركات لسه</td></tr>'}
+    </tbody></table><div style="text-align:end;margin-top:10px"><button class="btn" onclick="$('avg-ov').remove()">قفل</button></div></div>`;
+  ov.onclick = e => { if(e.target === ov) ov.remove(); }; document.body.appendChild(ov);
+}
 async function cuSave(){
   try{
     await apiFetch('/api/cost-updates/settings','POST',{
