@@ -13250,7 +13250,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1269';
+const UI_BUILD = 'v1270';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -67506,7 +67506,7 @@ function slowRender(){
   const r = _slow.d; if(!r) return; const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }), S = r.settings;
   $('slow-mode').innerHTML = r.auto ? '<b style="color:#15803d">🤖 أوتوماتيك</b>' : '<b style="color:#b45309">👀 معاينة — محتاج موافقتك</b>';
   $('slow-set').innerHTML = `الموقع والمحل: ${escapeHtml(S.web_tiers)} (أيام:% فوق متوسط التكلفة) · طلبات: ${escapeHtml(S.tal_tiers)} · عمولة طلبات ${S.comm}% وأقل مكسب ${S.min_profit}% · يرجع بعد بيع ${S.exit_pct}% من الرصيد · مستثنى أغلى من ${f(S.max_price)} ج · صلاحية: إمساك ${S.exp_hold} يوم / تعجيل ${S.exp_deep} يوم — <a href="#" onclick="event.preventDefault();$('slow-ov').remove();goPage(document.querySelector('[data-p=settings]'),'settings')">الإعدادات</a>`;
-  const T = [['web', `🌐 الموقع والمحل (${r.web.length})`], ['tal', `🛵 طلبات (${r.tal.length})`], ['sug', `⬇️ ينزلوا مرحلة (${r.suggest.length})`], ['act', `✅ شغالين (${r.active_web.length + r.active_tal.length})`], ['log', '📜 السجل']];
+  const T = [['web', `🌐 الموقع والمحل (${r.web.length})`], ['tal', `🛵 طلبات (${r.tal.length})`], ['sug', `⬇️ ينزلوا مرحلة (${r.suggest.length})`], ['act', `✅ شغالين (${r.active_web.length + r.active_tal.length})`], ['kpi', '📊 القياس'], ['log', '📜 السجل']];
   $('slow-tabs').innerHTML = T.map(([k, l]) => `<button class="btn btn-sm" style="${_slow.tab === k ? 'background:#1d4ed8;color:#fff;font-weight:700' : ''}" onclick="slowTab('${k}')">${l}</button>`).join('');
   const b = $('slow-body'), t = _slow.tab;
   const chk = (id, cls) => `<input type="checkbox" class="${cls}" value="${escapeHtml(String(id))}" checked>`;
@@ -67529,6 +67529,14 @@ function slowRender(){
     b.innerHTML = `<table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>الصنف</th><th>القناة</th><th>السعر قبل</th><th>السعر دلوقتي</th><th>اتباع</th><th>يرجع بعد</th><th>من</th><th></th></tr></thead><tbody>` +
       r.active_web.map(x => `<tr><td>${escapeHtml(x.title)}</td><td>🌐 الموقع والمحل</td><td>${f(x.before_price || x.prev_web_price)}</td><td><b>${f(x.offer_price)}</b></td><td>${f(x.sold)}</td><td>${x.qty_limit ? x.qty_limit + ' قطعة' : 'لما يخلص'}</td><td style="font-size:11px">${String(x.started_at).slice(0, 10)}</td><td><button class="btn btn-sm" onclick="slowEnd('${escapeHtml(String(x.variant_id))}','web')">رجّع</button></td></tr>`).join('') +
       r.active_tal.map(x => `<tr><td>${escapeHtml(x.talabat_name || x.product_title || '')}</td><td>🛵 طلبات</td><td>${f(x.published_price)}</td><td><b>${f(x.dyn_price)}</b></td><td>—</td><td>${Math.max(1, Math.ceil((x.dyn_stock0 || 1) * r.settings.exit_pct / 100))} قطعة</td><td style="font-size:11px">${String(x.dyn_since).slice(0, 10)}</td><td><button class="btn btn-sm" onclick="slowEnd('${escapeHtml(String(x.variant_id))}','talabat')">رجّع</button></td></tr>`).join('') + '</tbody></table>';
+  } else if(t === 'kpi'){
+    b.innerHTML = '⏳'; apiFetch('/api/slow/kpi?fresh=1').then(K => { if(_slow.tab !== 'kpi') return; const R = K?.rows || [], days = [...new Set(R.map(x => String(x.d).slice(0, 10)))];
+      const cell = (n, d) => { const x = R.find(y => y.n === n && String(y.d).slice(0, 10) === d); return x ? `${f(x.revived)} / ${f(x.idle)} <span style="color:var(--muted);font-size:11px">(${x.idle ? f(Math.round(x.revived / x.idle * 1000) / 10) : 0}% · ${f(x.units)} قطعة)</span>${x.complete ? '' : ' <span title="الداتا أقل من ضعف الفترة" style="color:#b45309">⚠️</span>'}` : '—'; };
+      b.innerHTML = `<div style="font-size:12.5px;line-height:1.8;margin-bottom:8px">لكل فترة N: <b>رجع باع / كان واقف</b>. «واقف» = كان متوفر ${'≥'} ${K?.now ? '' : ''}% من الـ N يوم اللي قبل وماتباعش خالص · «رجع باع» = باع في الـ N يوم الأخيرة. بيتسجل كل يوم — قارن أول يوم بعد أسبوعين.</div>
+        <table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>اليوم</th><th>45 يوم</th><th>60 يوم</th><th>90 يوم</th></tr></thead><tbody>` +
+        days.map(d => `<tr><td>${d}</td><td>${cell(45, d)}</td><td>${cell(60, d)}</td><td>${cell(90, d)}</td></tr>`).join('') +
+        (K?.now ? `<tr style="background:var(--elev)"><td>دلوقتي</td>${K.now.map(x => `<td>${f(x.revived)} / ${f(x.idle)} (${x.idle ? f(Math.round(x.revived / x.idle * 1000) / 10) : 0}% · ${f(x.units)} قطعة)${x.complete ? '' : ' ⚠️'}</td>`).join('')}</tr>` : '') + `</tbody></table>
+        <div style="font-size:11px;color:var(--muted);margin-top:6px">⚠️ = الداتا المسجّلة من ${K?.now?.[0]?.data_from ? String(K.now[0].data_from).slice(0, 10) : '—'} أقل من ضعف الفترة، فالرقم ناقص</div>`; });
   } else if(t === 'log'){
     b.innerHTML = '⏳'; apiFetch('/api/slow/log').then(L => { if(_slow.tab !== 'log') return; b.innerHTML = `<table class="tbl" style="width:100%;font-size:12px"><thead><tr><th>الوقت</th><th>الصنف</th><th>القناة</th><th>الحركة</th><th>قبل</th><th>بعد</th><th>ملاحظة</th></tr></thead><tbody>` +
       (L?.rows || []).map(x => `<tr><td style="font-size:11px">${String(x.at).slice(0, 16).replace('T', ' ')}</td><td>${escapeHtml(x.title || '')}</td><td>${x.channel === 'talabat' ? '🛵' : '🌐'}</td><td>${({ start: '⬇️ بدأ', deeper: '⬇️⬇️ نزل مرحلة', end: '↩️ رجع' })[x.action] || escapeHtml(x.action)}</td><td>${f(x.old_price)}</td><td>${f(x.new_price)}</td><td style="font-size:11px">${escapeHtml(x.note || '')}${x.by_user ? ' · ' + escapeHtml(x.by_user) : ''}</td></tr>`).join('') + '</tbody></table>'; });
