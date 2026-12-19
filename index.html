@@ -13274,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1277';
+const UI_BUILD = 'v1278';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81359,7 +81359,7 @@ async function amznOpen(){
     <div style="padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
       <input type="text" id="amzn-q" class="form-input" style="max-width:220px" placeholder="🔍 بحث..." oninput="amznRender()">
       <select id="amzn-f" class="form-input" style="width:auto;padding:4px 6px;font-size:12px;font-weight:700" onchange="amznRender()">
-        <option value="ok">✅ مسموح ومش معروض</option><option value="stock">✅ مسموح وفيه مخزون</option><option value="restr">🔒 محتاج موافقة</option><option value="listed">📤 اتعرض</option><option value="">الكل</option></select>
+        <option value="ok">✅ مسموح ومش معروض</option><option value="stock">✅ مسموح وفيه مخزون</option><option value="name">🔎 اتلقى بالاسم</option><option value="restr">🔒 محتاج موافقة</option><option value="listed">📤 اتعرض</option><option value="">الكل</option></select>
       <span id="amzn-bulk" style="display:flex;gap:6px;align-items:center"><button class="btn btn-sm" onclick="amznBulk(true,this)" title="يختبر المحدد من غير ما ينشر">👀 اختبر المحدد</button><button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="amznBulk(false,this)">📤 اعرض المحدد</button><span id="amzn-selc" style="font-size:12px;font-weight:700"></span></span>
       <span id="amzn-sum" style="font-size:12px;color:var(--muted);margin-inline-start:auto"></span></div>
     <div id="amzn-list" style="padding:6px 14px;overflow-x:auto;max-height:72vh;overflow-y:auto">⏳</div></div>`;
@@ -81378,10 +81378,12 @@ function _amznFlat(){
   const out = [];
   for(const x of _amzn.rows){
     const A = Array.isArray(x.asins) && x.asins.length ? x.asins : [{ asin: x.asin, title: x.title, img: x.img, brand: x.brand }];
+    const MA = new Set(Array.isArray(x.mapped_asins) ? x.mapped_asins : []);
     for(const a of A){
+      if(MA.has(a.asin) && !a.sku) continue;   // مربوط أصلاً
       const prim = a.asin === x.asin, restr = a.restr || (prim ? x.restr : null), sku = a.sku || (prim ? x.listed_sku : null);
       out.push({ x, a, rid: x.vid + '|' + a.asin, asin: a.asin, title: a.title || (prim ? x.title : ''), img: a.img || (prim ? x.img : null), brand: a.brand || x.brand,
-        restr, restr_msg: prim ? x.restr_msg : a.restr_msg, sku, mult: a.mult || _amznMult(a.title || (prim ? x.title : '')), n: A.length });
+        restr, restr_msg: prim ? x.restr_msg : a.restr_msg, sku, mult: a.mult || _amznMult(a.title || (prim ? x.title : '')), n: A.length, src: a.src || 'barcode', score: a.score, why: a.why });
     }
   }
   return out;
@@ -81400,6 +81402,7 @@ function amznRender(){
     if(fl === 'stock') return !R.sku && R.restr === 'OK' && x.qty > 0;
     if(fl === 'restr') return !R.sku && R.restr && R.restr !== 'OK';
     if(fl === 'listed') return !!R.sku;
+    if(fl === 'name') return R.src === 'name' && !R.sku;
     return true; });
   const S = M.stats || {};
   $('amzn-sum').innerHTML = `اتفحص ${f(S.checked)} صنف · لقينا ASIN لـ ${f(S.found)} · مسموح ${f(S.ok)} · اتعرض ${f(S.listed)}${M.busy ? ' · ⏳ بيدوّر...' : ''} · السعر = (الموقع × عدد القطع ÷ ${f(1 - M.fee_pct / 100)}) + ${f(Math.round(M.fee_fixed || 0))} — معروض ${f(L.length)} ASIN`;
@@ -81412,7 +81415,7 @@ function amznRender(){
     const live = !R.sku && R.restr === 'OK';
     return `<tr>
       <td>${live ? `<input type="checkbox" class="amzn-ck" value="${escapeHtml(rid)}" onchange="amznSelCount()">` : ''}</td>
-      <td><div style="display:flex;gap:6px;align-items:center">${R.img ? `<img src="${escapeHtml(R.img)}" style="width:40px;height:40px;object-fit:contain;border-radius:6px;border:1px solid var(--border)">` : ''}<div><div style="max-width:300px">${escapeHtml((R.title || '').slice(0, 110))}</div><div style="font-size:11px;color:var(--muted)"><a href="https://www.amazon.eg/dp/${escapeHtml(R.asin)}" target="_blank" style="font-family:monospace">${escapeHtml(R.asin)}</a>${R.brand ? ' · ' + escapeHtml(R.brand) : ''}${R.n > 1 ? ` · <b style="color:#b45309">${R.n} ASIN بنفس الباركود</b>` : ''}</div></div></div></td>
+      <td><div style="display:flex;gap:6px;align-items:center">${R.img ? `<img src="${escapeHtml(R.img)}" style="width:40px;height:40px;object-fit:contain;border-radius:6px;border:1px solid var(--border)">` : ''}<div><div style="max-width:300px">${escapeHtml((R.title || '').slice(0, 110))}</div><div style="font-size:11px;color:var(--muted)"><a href="https://www.amazon.eg/dp/${escapeHtml(R.asin)}" target="_blank" style="font-family:monospace">${escapeHtml(R.asin)}</a>${R.brand ? ' · ' + escapeHtml(R.brand) : ''}${R.n > 1 ? ` · <b style="color:#b45309">${R.n} ASIN</b>` : ''}</div><div style="font-size:11px;margin-top:2px">${R.src === 'name' ? `<span style="background:#eff6ff;color:#1d4ed8;border-radius:6px;padding:1px 6px;font-weight:700">🔎 بالاسم ${R.score}%</span>${R.why ? ` <span style="color:#b45309">${escapeHtml(R.why)}</span>` : ''}` : '<span style="background:#ecfdf5;color:#15803d;border-radius:6px;padding:1px 6px;font-weight:700">🏷️ بالباركود</span>'}</div></div></div></td>
       <td><div style="display:flex;gap:6px;align-items:center">${x.image_url ? `<img src="${escapeHtml(x.image_url)}" style="width:36px;height:36px;object-fit:contain;border-radius:6px;border:1px solid var(--border)">` : ''}<div><div>${escapeHtml(x.product_title || '')}${x.variant_title && x.variant_title !== 'Default Title' ? ' — ' + escapeHtml(x.variant_title) : ''}</div><div style="font-size:11px;color:var(--muted);font-family:monospace">${escapeHtml(x.barcode || '')} · الموقع ${f(x.site_price)}</div></div></div></td>
       <td>${live ? `<input type="number" id="amzn-x${rid}" value="${R.mult}" min="1" max="48" onchange="amznMultCh('${rid}')" style="width:52px;text-align:center;font-weight:800${R.mult > 1 ? ';background:#fef3c7' : ''}">` : f(R.a.mult || 1)}</td>
       <td><b style="color:#1d4ed8">${f(x.avail)}</b></td>
