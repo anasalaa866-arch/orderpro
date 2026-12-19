@@ -13274,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1281';
+const UI_BUILD = 'v1282';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81427,7 +81427,7 @@ function amznRender(){
       <td><b style="color:#1d4ed8">${f(x.avail)}</b></td>
       <td>${live ? `<input type="number" id="amzn-p${rid}" value="${P.price ?? ''}" style="width:86px;text-align:center;font-weight:700"><div id="amzn-fl${rid}" style="font-size:11px;color:var(--muted)">${P.floor ? 'أقل ' + f(P.floor) : ''}</div><div style="font-size:10.5px;color:${R.a.fee_ref >= 0 ? '#15803d' : 'var(--muted)'}">${R.a.fee_ref >= 0 ? 'عمولة أمازون ' + (Math.round(R.a.fee_ref * 1000) / 10) + '%' : 'عمولة تقديرية'}</div>` : '—'}</td>
       <td>${live ? `<input type="number" id="amzn-q${rid}" value="${P.qty}" min="0" style="width:60px;text-align:center">` : '—'}</td>
-      <td style="white-space:nowrap">${st}<div id="amzn-m${rid}" style="font-size:11px;max-width:260px"></div>${R.sku ? '' : ` <button class="btn btn-sm" style="padding:2px 6px;margin-top:4px" title="مش عايز أعرض الصنف ده (كل الـ ASINs بتاعته)" onclick="amznHide('${x.vid}')">🙈</button>`}</td></tr>`;
+      <td style="white-space:nowrap">${st}${R.sku ? '' : `<div style="margin-top:4px;display:flex;gap:4px"><button class="btn btn-sm" style="padding:2px 6px" title="اربط الـ ASIN ده بصنف تاني عندنا" onclick="amznRelink('${rid}')">🔄 غيّر الصنف</button><button class="btn btn-sm" style="padding:2px 6px;color:#b91c1c" title="الـ ASIN ده مش الصنف ده — شيله" onclick="amznUnlink('${rid}',this)">✖ مش ده</button></div>`}<div id="amzn-m${rid}" style="font-size:11px;max-width:260px"></div>${R.sku ? '' : ` <button class="btn btn-sm" style="padding:2px 6px;margin-top:4px" title="مش عايز أعرض الصنف ده (كل الـ ASINs بتاعته)" onclick="amznHide('${x.vid}')">🙈</button>`}</td></tr>`;
   }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">مفيش حاجة بالفلتر ده — لو أول مرة اضغط 🔎 دوّر دلوقتي واستنى دقايق</td></tr>') + '</tbody></table>';
 }
 function amznSelCount(){ const n = document.querySelectorAll('.amzn-ck:checked').length; const e = $('amzn-selc'); if(e) e.textContent = n ? `${n} محدد` : ''; }
@@ -81437,6 +81437,44 @@ async function _amznSend(rid, preview){
   const r = await apiFetch('/api/amz/new/list', 'POST', { vid: R.x.vid, asin: R.asin, mult, price, qty, preview });
   if(r && !r.error && !preview){ const d = (r.done || [])[0]; R.a.sku = d?.sku || r.sku; R.a.mult = mult; if(!Array.isArray(R.x.asins) || !R.x.asins.length) R.x.listed_sku = R.a.sku; }
   return r;
+}
+// 🔄 v1282: تغيير ربط ASIN بصنف تاني عندنا
+async function amznUnlink(rid, b){
+  const R = _amzn.flat.find(y => y.rid === rid); if(!R) return;
+  if(!confirm(`نشيل الـ ASIN ${R.asin}\n${R.title}\nمن على: ${R.x.product_title}؟\n(مش هيرجع يظهر للصنف ده تاني)`)) return;
+  if(b) b.disabled = true;
+  const r = await apiFetch('/api/amz/new/relink', 'POST', { vid: R.x.vid, asin: R.asin });
+  if(!r || r.error){ if(b) b.disabled = false; return alert(r?.error || 'فشل'); }
+  R.x.asins = (R.x.asins || []).filter(a => a.asin !== R.asin); if(R.x.asin === R.asin) R.x.asin = R.x.asins[0]?.asin || null;
+  toast('✖ اتشال'); amznRender();
+}
+function amznRelink(rid){
+  const R = _amzn.flat.find(y => y.rid === rid); if(!R) return;
+  document.getElementById('amzn-rl')?.remove();
+  const d = document.createElement('div'); d.id = 'amzn-rl';
+  d.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 12px';
+  d.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;max-width:560px;width:100%;padding:14px;max-height:85vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>🔄 اربط الـ ASIN بصنف تاني</b><button class="btn btn-sm" onclick="this.closest('#amzn-rl').remove()">✕</button></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;font-size:12.5px">${R.img ? `<img src="${escapeHtml(R.img)}" style="width:54px;height:54px;object-fit:contain;border:1px solid var(--border);border-radius:8px">` : ''}<div><div>${escapeHtml(R.title || '')}</div><div style="font-family:monospace;color:var(--muted)">${escapeHtml(R.asin)}</div><div style="color:var(--muted)">مربوط دلوقتي بـ: ${escapeHtml(R.x.product_title || '')}</div></div></div>
+    <input id="amzn-rl-q" placeholder="🔍 دوّر على الصنف الصح عندنا (اسم / باركود / SKU)" style="width:100%;padding:9px;border:1px solid var(--border);border-radius:9px" oninput="clearTimeout(window._amznRlT);window._amznRlT=setTimeout(()=>amznRelinkSearch('${rid}'),300)">
+    <div style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px">عدد القطع في العبوة على أمازون: <input id="amzn-rl-m" type="number" min="1" value="${R.mult || 1}" style="width:60px;text-align:center"></div>
+    <div id="amzn-rl-res" style="margin-top:10px"></div></div>`;
+  document.body.appendChild(d);
+  const q = $('amzn-rl-q'); q.value = (R.title || '').split(/[,(\-–]/)[0].split(' ').slice(0, 4).join(' '); q.focus(); amznRelinkSearch(rid);
+}
+async function amznRelinkSearch(rid){
+  const q = ($('amzn-rl-q')?.value || '').trim(), el = $('amzn-rl-res'); if(!el) return;
+  if(q.length < 2){ el.innerHTML = ''; return; }
+  el.innerHTML = '<div style="color:var(--muted)">⏳</div>';
+  const r = await apiFetch('/api/inventory/search?limit=25&q=' + encodeURIComponent(q), 'GET');
+  const L = r?.results || [];
+  el.innerHTML = L.length ? L.map(p => `<div style="display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid var(--border)">${p.image_url ? `<img src="${escapeHtml(p.image_url)}" style="width:40px;height:40px;object-fit:contain">` : ''}<div style="flex:1;font-size:12.5px"><div>${escapeHtml(p.product_title || '')}${p.variant_title && p.variant_title !== 'Default Title' ? ' — ' + escapeHtml(p.variant_title) : ''}</div><div style="font-family:monospace;font-size:11px;color:var(--muted)">${escapeHtml(p.barcode || p.sku || '')} · ${Number(p.price || 0).toLocaleString('en-US')}</div></div><button class="btn btn-sm" style="background:#15803d;color:#fff" onclick="amznRelinkDo('${rid}','${escapeHtml(String(p.variant_id))}',this)">اربط</button></div>`).join('') : '<div style="color:var(--muted)">مفيش نتايج</div>';
+}
+async function amznRelinkDo(rid, to, b){
+  const R = _amzn.flat.find(y => y.rid === rid); if(!R) return; b.disabled = true;
+  const r = await apiFetch('/api/amz/new/relink', 'POST', { vid: R.x.vid, asin: R.asin, to_vid: to, mult: Number($('amzn-rl-m')?.value) || 1 });
+  if(!r || r.error){ b.disabled = false; return alert(r?.error || 'فشل'); }
+  document.getElementById('amzn-rl')?.remove(); toast('🔄 اتربط بالصنف الجديد'); amznLoad();
 }
 async function amznBulk(preview, b){
   const ids = [...document.querySelectorAll('.amzn-ck:checked')].map(c => c.value);
