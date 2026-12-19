@@ -2408,6 +2408,30 @@ tr:hover td{background:#fafbff}
           <span id="tal-margin-cur" style="font-size:12px;color:var(--muted);margin-inline-start:auto"></span>
         </div>
         <div id="tal-margin-preview" style="margin-top:12px;font-size:13px"></div>
+        <!-- v1273: تسعير الأصناف الواقفة على طلبات — كل الإعدادات هنا -->
+        <div style="margin-top:14px;border-top:1px dashed #fdba74;padding-top:12px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <b>🐢 الأصناف الواقفة على طلبات</b>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700"><input type="checkbox" id="tslow-auto"> أوتوماتيك</label>
+            <span id="tslow-live" style="font-size:12px;color:var(--muted);margin-inline-start:auto"></span>
+          </div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.8">
+            الصنف اللي متوفر في المحل ومااتباعش على طلبات عدد الأيام دي (من ساعة ما بقى active) نسبته بتنزل للمرحلة اللي قصاده.
+            مش بينزل عن الحد الأدنى: <b>التكلفة × (1 + أقل مكسب) ÷ (1 − العمولة)</b>. الأصناف اللي سعرها أغلى من الحد والسعر المثبّت يدوياً مش بيتلمسوا.<br>
+            <b>بيرجع للنسبة العادية لو:</b> اتباع % من الكمية اللي كانت واقفة · أو خلص من المحل · أو دخل أمر شراء جديد · أو إنت عدّلت سعره يدوياً.
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;font-size:12.5px">
+            <label>المراحل (أيام:نسبة)<input id="tslow-tiers" placeholder="30:7,60:5" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-family:Roboto,sans-serif;direction:ltr"></label>
+            <label>عمولة طلبات %<input type="number" id="tslow-comm" step="0.5" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-family:Roboto,sans-serif"></label>
+            <label>أقل مكسب على التكلفة بعد العمولة %<input type="number" id="tslow-minp" step="0.5" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-family:Roboto,sans-serif"></label>
+            <label>يرجع لما يتباع % من الواقف<input type="number" id="tslow-exit" step="5" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-family:Roboto,sans-serif"></label>
+            <label>استثني الأغلى من (ج)<input type="number" id="tslow-max" step="100" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-family:Roboto,sans-serif"></label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+            <button class="btn" onclick="talSlowSave(this)" style="background:#FF5A00;color:#fff">💾 حفظ إعدادات الواقفة</button>
+            <button class="btn btn-ghost" onclick="slowOpen()">📋 الأصناف الشغالة دلوقتي</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -13250,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1272';
+const UI_BUILD = 'v1273';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -57805,6 +57829,7 @@ async function talConfirmPub(){
 }
 
 async function talabatLoadMargin(){
+  talSlowLoad();
   try{
     const r = await apiFetch('/api/talabat/margin','GET');
     if(r && r.margin_pct != null){
@@ -57815,6 +57840,30 @@ async function talabatLoadMargin(){
   }catch(e){ /* الصفحة تشتغل عادي حتى لو الإعداد مش متاح */ }
   _talMarginBtnState();
   if($('tal-margin-preview')) $('tal-margin-preview').innerHTML = '';
+}
+// v1273: إعدادات الأصناف الواقفة على طلبات من نفس كارت نسبة طلبات
+const _TSLOW = { 'tslow-tiers':'slow_tal_tiers', 'tslow-comm':'slow_tal_commission_pct', 'tslow-minp':'slow_tal_min_profit_pct', 'tslow-exit':'slow_exit_pct', 'tslow-max':'slow_max_price' };
+let _tslowCfg = {};
+async function talSlowLoad(){
+  try{
+    const r = await apiFetch('/api/config','GET'); if(!r?.rows) return;
+    _tslowCfg = Object.fromEntries(r.rows.map(x => [x.key, x.value]));
+    for(const [id,k] of Object.entries(_TSLOW)) if($(id)) $(id).value = _tslowCfg[k] ?? '';
+    if($('tslow-auto')) $('tslow-auto').checked = String(_tslowCfg.slow_auto_tal) === '1' || String(_tslowCfg.slow_auto) === '1';
+    const p = await apiFetch('/api/slow/plan','GET').catch(()=>null);
+    if(p && $('tslow-live')) $('tslow-live').textContent = `شغال دلوقتي: ${(p.active_tal||[]).length} صنف · مستني: ${(p.tal||[]).length}`;
+  }catch(e){}
+}
+async function talSlowSave(btn){
+  btn.disabled = true;
+  try{
+    const ch = [];
+    for(const [id,k] of Object.entries(_TSLOW)){ const v = String($(id).value).trim(); if(v !== '' && v !== String(_tslowCfg[k] ?? '')) ch.push([k, v]); }
+    const a = $('tslow-auto').checked ? 1 : 0; if(String(_tslowCfg.slow_auto_tal) !== String(a)) ch.push(['slow_auto_tal', a]);
+    if(!ch.length){ toast('مفيش تغيير'); return; }
+    for(const [key,value] of ch){ const r = await apiFetch('/api/config','POST',{ key, value }); if(!r || r.error) throw new Error(r?.error || key); }
+    toast('✅ اتحفظ — ' + ch.length + ' إعداد'); talSlowLoad();
+  }catch(e){ toast('❌ ' + e.message); } finally{ btn.disabled = false; }
 }
 function talabatMarginReset(){
   if($('tal-margin')) $('tal-margin').value = _talMarginCur;
