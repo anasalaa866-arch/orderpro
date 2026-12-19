@@ -13274,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1284';
+const UI_BUILD = 'v1285';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81414,6 +81414,7 @@ function amznRender(pg){
   _amzn.flat = _amznFlat();
   const L = _amzn.flat.filter(R => { const x = R.x;
     if(q && !`${x.product_title || ''} ${R.title || ''} ${R.asin} ${x.barcode || ''} ${R.brand || ''}`.toLowerCase().includes(q)) return false;
+    if(R.sku && fl !== 'listed') return false;   // v1285: اللي اتبعت يختفي (يبان في فلتر «اتعرض» بس)
     if(fl === 'ok') return !R.sku && R.restr === 'OK';
     if(fl === 'stock') return !R.sku && R.restr === 'OK' && x.qty > 0;
     if(fl === 'restr') return !R.sku && R.restr && R.restr !== 'OK';
@@ -81510,9 +81511,9 @@ async function amznBulk(preview, b){
     if(!r || r.error){ bad++; if(m) m.innerHTML = `<span style="color:#b91c1c">⚠️ ${escapeHtml(r?.error || 'فشل')}</span>`; continue; }
     const iss = (r.issues || []).map(x => `${x.severity === 'ERROR' ? '❌' : '⚠️'} ${escapeHtml(x.message)}`).join('<br>');
     if(preview){ (r.ok ? ok++ : bad++); if(m) m.innerHTML = r.ok ? `<span style="color:#15803d">✅ سليم</span>${iss ? '<br>' + iss : ''}` : `<span style="color:#b91c1c">${iss || 'مرفوض'}</span>`; }
-    else { ok++; if(m) m.innerHTML = `<span style="color:#15803d">📤 اتبعت (${escapeHtml(r.sku || '')})</span>`; const c = document.querySelector(`.amzn-ck[value="${rid}"]`); if(c){ c.checked = false; c.disabled = true; } }
+    else { ok++; _amznGone(rid); }
   }
-  if(b) b.disabled = false; amznSelCount();
+  if(b) b.disabled = false; if(!preview && ok) setTimeout(() => amznRender(), 700); amznSelCount();
   toast(preview ? `👀 سليم ${ok} · فيه مشكلة ${bad}` : `📤 اتبعت ${ok}${bad ? ' · ⚠️ فشل ' + bad : ''} — بيظهروا على أمازون خلال دقايق`);
   if(!preview && ok) amziLoad();
 }
@@ -81527,8 +81528,11 @@ async function amznList(rid, preview, b){
   if(!r || r.error){ if(m) m.innerHTML = `<span style="color:#b91c1c">⚠️ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
   const iss = (r.issues || []).map(i => `${i.severity === 'ERROR' ? '❌' : '⚠️'} ${escapeHtml(i.message)}`).join('<br>');
   if(preview){ if(m) m.innerHTML = r.ok ? `<span style="color:#15803d">✅ أمازون قبل العرض</span>${iss ? '<br>' + iss : ''}` : `<span style="color:#b91c1c">${iss || 'مرفوض'}</span>`; return; }
-  if(m) m.innerHTML = `<span style="color:#15803d">📤 اتبعت (${escapeHtml(r.sku || '')})</span>${iss ? '<br>' + iss : ''}`; if(b) b.closest('td').querySelectorAll('button').forEach(x => x.disabled = true);
+  toast(`📤 اتبعت ${r.sku || ''}${iss ? ' — فيه ملاحظات من أمازون' : ''}`); _amznGone(rid); setTimeout(() => amznRender(), 700);
 }
+// v1285: الصف اللي اتبعت يختفي من الجدول
+function _amznGone(rid){ const c = document.querySelector(`.amzn-ck[value="${rid}"]`) || $('amzn-m' + rid); const tr = c?.closest('tr'); if(c && c.type === 'checkbox'){ c.checked = false; c.disabled = true; }
+  if(tr){ tr.style.transition = 'opacity .5s'; tr.style.opacity = '0'; setTimeout(() => tr.remove(), 500); } }
 // ✏️ اختيار الصنف — شاشة بحث بدل الـ prompt
 function amziPick(sku){
   const x = _amzi.rows.find(y => y.sku === sku) || { sku };
