@@ -13274,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1278';
+const UI_BUILD = 'v1279';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81388,8 +81388,10 @@ function _amznFlat(){
   }
   return out;
 }
-function _amznPrice(x, mult){ const M = _amzn.meta, r = (M.fee_pct || 12) / 100, fx = Number(M.fee_fixed) || 0;
-  return { price: x.site_price > 0 ? Math.ceil(x.site_price * mult / (1 - r) + fx) : null, floor: x.floor ? Math.ceil((x.floor - fx) * mult + fx) : null, qty: Math.max(0, Math.floor((x.qty || 0) / mult)) }; }
+function _amznPrice(x, mult){ const M = _amzn.meta, fx = Number(M.fee_fixed) || 0, T = M.fee_tier;
+  const pr = b => { if(!(b > 0)) return null; if(M.fee_src !== 'default' || !T) return Math.ceil(b / (1 - (M.fee_pct || 12) / 100) + fx);
+    let p = Math.ceil(b / (1 - T.low / 100) + fx); if(p >= T.at) p = Math.ceil(b / (1 - T.high / 100) + fx); return p; };
+  return { price: pr(x.site_price * mult), floor: x.cost > 0 ? pr(x.cost * mult * 1.1) : null, qty: Math.max(0, Math.floor((x.qty || 0) / mult)) }; }
 function amznMultCh(rid){ const R = _amzn.flat.find(y => y.rid === rid); if(!R) return; const m = Math.max(1, Math.floor(Number($('amzn-x' + rid).value) || 1)); R.mult = m;
   const P = _amznPrice(R.x, m); $('amzn-p' + rid).value = P.price ?? ''; $('amzn-q' + rid).value = P.qty; const fl = $('amzn-fl' + rid); if(fl) fl.textContent = P.floor ? 'أقل ' + P.floor.toLocaleString('en-US') : ''; }
 function amznRender(){
@@ -81405,7 +81407,7 @@ function amznRender(){
     if(fl === 'name') return R.src === 'name' && !R.sku;
     return true; });
   const S = M.stats || {};
-  $('amzn-sum').innerHTML = `اتفحص ${f(S.checked)} صنف · لقينا ASIN لـ ${f(S.found)} · مسموح ${f(S.ok)} · اتعرض ${f(S.listed)}${M.busy ? ' · ⏳ بيدوّر...' : ''} · السعر = (الموقع × عدد القطع ÷ ${f(1 - M.fee_pct / 100)}) + ${f(Math.round(M.fee_fixed || 0))} — معروض ${f(L.length)} ASIN`;
+  $('amzn-sum').innerHTML = `اتفحص ${f(S.checked)} صنف · لقينا ASIN لـ ${f(S.found)} · مسموح ${f(S.ok)} · اتعرض ${f(S.listed)}${M.busy ? ' · ⏳ بيدوّر...' : ''} · السعر = (الموقع × عدد القطع ÷ (1 − العمولة)) + ${f(Math.round(M.fee_fixed || 0))} · العمولة ${M.fee_src === 'default' && M.fee_tier ? `${M.fee_tier.low}% تحت ${f(M.fee_tier.at)} و${M.fee_tier.high}% فوقه` : M.fee_pct + '%'} — معروض ${f(L.length)} ASIN`;
   el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th><input type="checkbox" title="اختار الكل" onchange="document.querySelectorAll('.amzn-ck').forEach(c=>c.checked=this.checked);amznSelCount()"></th><th>الـ ASIN على أمازون</th><th>هيتربط بـ (عندنا)</th><th>عدد القطع</th><th>🏭 العبور</th><th>السعر</th><th>الكمية</th><th></th></tr></thead><tbody>` +
   (L.length ? L.map(R => { const x = R.x, rid = R.rid, P = _amznPrice(x, R.mult);
     const st = R.sku ? `<b style="color:#15803d">📤 اتعرض</b><div style="font-size:11px;font-family:monospace">${escapeHtml(R.sku)}</div>`
