@@ -13276,7 +13276,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1289';
+const UI_BUILD = 'v1290';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -51353,9 +51353,10 @@ function openReceiveModal(id){
         <div style="font-size:11px;color:var(--muted);margin-bottom:6px">
           طلب: ${it.ordered_qty} · مستلم سابقاً: ${it.received_qty}
         </div>
+        <div id="po-ins-${it.id}" style="font-size:11.5px;margin-bottom:6px;color:var(--muted)">⏳</div>
         <div style="display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center">
           <label style="font-size:12px;font-weight:700">الكمية المستلمة الآن:</label>
-          <input type="number" id="receive-qty-${it.id}" min="0" value="${remaining > 0 ? remaining : 0}" 
+          <input type="number" id="receive-qty-${it.id}" min="0" value="${remaining > 0 ? remaining : 0}" oninput="poInsRender(${it.id})" 
                  data-ordered="${it.ordered_qty}" data-prev-received="${it.received_qty}"
                  style="padding:8px;background:var(--elev);color:var(--text);border:1px solid var(--border);border-radius:6px;font-family:Cairo,sans-serif;font-size:14px;text-align:center;font-weight:700">
           <!-- 📅 v583: الصلاحية — لو اتملت بيتعمل batch بالكمية المستلمة -->
@@ -51373,6 +51374,30 @@ function openReceiveModal(id){
   
   closeM('m-po-detail');
   openM('m-po-receive');
+  poInsLoad(id);   // 🔎 v1290
+}
+// 🔎 v1290: وقت الاستلام — مربوط بطلبات/أمازون؟ + تكلفة الأمر والمتوسط الحالي والمتوسط بعد الاستلام
+let _poIns = {};
+async function poInsLoad(id){
+  const r = await apiFetch('/api/purchase-orders/' + id + '/insights'); _poIns = r?.items || {};
+  Object.keys(_poIns).forEach(k => poInsRender(k));
+  document.querySelectorAll('[id^="po-ins-"]').forEach(e => { if(e.textContent === '⏳') e.textContent = r ? 'مش لاقي الصنف في المخزون' : '⚠️ ماقدرتش أجيب البيانات'; });
+}
+function poInsRender(itemId){
+  const el = document.getElementById('po-ins-' + itemId), x = _poIns[itemId]; if(!el || !x) return;
+  const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if(!x.vid){ el.innerHTML = '<span style="color:#b45309">⚠️ البند مش مربوط بصنف في المخزون — مش هنعرف المتوسط</span>'; return; }
+  const q = Number(document.getElementById('receive-qty-' + itemId)?.value) || 0, pr = Number(x.unit_cost) || 0, st = Number(x.stock) || 0, old = Number(x.avg) || 0;
+  // نفس معادلة السيرفر (v1381): رصيد كل المخازن × المتوسط القديم + المستلم × سعر الشراء ÷ المجموع · رصيد صفر أو مفيش متوسط ← سعر الشراء
+  let nw = null; if(pr > 0 && q > 0) nw = (st <= 0 || !(old > 0)) ? pr : (st * old + q * pr) / (st + q);
+  const chg = nw != null && old > 0 ? ((nw - old) / old) * 100 : null;
+  const tal = x.tal === 2 ? '<span style="color:#15803d;font-weight:700">🛵 طلبات ✓</span>' : x.tal === 1 ? '<span style="color:#b45309;font-weight:700" title="مربوط بس مش active">🛵 طلبات (مقفول)</span>' : '<span style="color:#dc2626;font-weight:700">🛵 مش على طلبات</span>';
+  const a = x.amz || {}, amz = a.n ? `<span style="color:${a.act ? '#15803d' : '#b45309'};font-weight:700">🅰️ أمازون ${a.act ? '✓' : '(مش active)'}${a.n > 1 ? ' ×' + a.n + ' عرض' : ''}${a.mult > 1 ? ' · عبوة ' + a.mult : ''}</span>` : '<span style="color:#dc2626;font-weight:700">🅰️ مش على أمازون</span>';
+  el.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap">${tal}${amz}</div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:3px;color:var(--text)">
+      <span>تكلفة الأمر: <b>${f(pr)}</b></span><span>المتوسط الحالي: <b>${f(x.avg)}</b> (رصيد ${f(st)})</span>${x.last ? `<span>آخر شراء: ${f(x.last)}</span>` : ''}
+      <span>المتوسط بعد الاستلام: <b style="color:${chg == null ? 'inherit' : chg > 0.5 ? '#dc2626' : chg < -0.5 ? '#15803d' : 'inherit'}">${f(nw)}</b>${chg != null ? ` (${chg > 0 ? '+' : ''}${f(chg)}%)` : ''}</span></div>
+    ${!(pr > 0) ? '<div style="color:#dc2626">⚠️ البند ده تكلفته صفر في الأمر — المتوسط مش هيتحدّث</div>' : ''}`;
 }
 
 async function confirmReceive(){
