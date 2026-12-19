@@ -13274,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1279';
+const UI_BUILD = 'v1280';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81388,12 +81388,12 @@ function _amznFlat(){
   }
   return out;
 }
-function _amznPrice(x, mult){ const M = _amzn.meta, fx = Number(M.fee_fixed) || 0, T = M.fee_tier;
-  const pr = b => { if(!(b > 0)) return null; if(M.fee_src !== 'default' || !T) return Math.ceil(b / (1 - (M.fee_pct || 12) / 100) + fx);
+function _amznPrice(x, mult, feeRef){ const M = _amzn.meta, fx = Number(M.fee_fixed) || 0, T = M.fee_tier;
+  const pr = b => { if(!(b > 0)) return null; if(feeRef != null && feeRef >= 0) return Math.ceil(b / (1 - feeRef) + fx); if(M.fee_src !== 'default' || !T) return Math.ceil(b / (1 - (M.fee_pct || 12) / 100) + fx);
     let p = Math.ceil(b / (1 - T.low / 100) + fx); if(p >= T.at) p = Math.ceil(b / (1 - T.high / 100) + fx); return p; };
   return { price: pr(x.site_price * mult), floor: x.cost > 0 ? pr(x.cost * mult * 1.1) : null, qty: Math.max(0, Math.floor((x.qty || 0) / mult)) }; }
 function amznMultCh(rid){ const R = _amzn.flat.find(y => y.rid === rid); if(!R) return; const m = Math.max(1, Math.floor(Number($('amzn-x' + rid).value) || 1)); R.mult = m;
-  const P = _amznPrice(R.x, m); $('amzn-p' + rid).value = P.price ?? ''; $('amzn-q' + rid).value = P.qty; const fl = $('amzn-fl' + rid); if(fl) fl.textContent = P.floor ? 'أقل ' + P.floor.toLocaleString('en-US') : ''; }
+  const P = _amznPrice(R.x, m, R.a.fee_ref); $('amzn-p' + rid).value = P.price ?? ''; $('amzn-q' + rid).value = P.qty; const fl = $('amzn-fl' + rid); if(fl) fl.textContent = P.floor ? 'أقل ' + P.floor.toLocaleString('en-US') : ''; }
 function amznRender(){
   const el = $('amzn-list'); if(!el) return; const M = _amzn.meta, f = n => n == null ? '—' : Number(n).toLocaleString('en-US');
   const q = ($('amzn-q').value || '').trim().toLowerCase(), fl = $('amzn-f').value;
@@ -81409,7 +81409,7 @@ function amznRender(){
   const S = M.stats || {};
   $('amzn-sum').innerHTML = `اتفحص ${f(S.checked)} صنف · لقينا ASIN لـ ${f(S.found)} · مسموح ${f(S.ok)} · اتعرض ${f(S.listed)}${M.busy ? ' · ⏳ بيدوّر...' : ''} · السعر = (الموقع × عدد القطع ÷ (1 − العمولة)) + ${f(Math.round(M.fee_fixed || 0))} · العمولة ${M.fee_src === 'default' && M.fee_tier ? `${M.fee_tier.low}% تحت ${f(M.fee_tier.at)} و${M.fee_tier.high}% فوقه` : M.fee_pct + '%'} — معروض ${f(L.length)} ASIN`;
   el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th><input type="checkbox" title="اختار الكل" onchange="document.querySelectorAll('.amzn-ck').forEach(c=>c.checked=this.checked);amznSelCount()"></th><th>الـ ASIN على أمازون</th><th>هيتربط بـ (عندنا)</th><th>عدد القطع</th><th>🏭 العبور</th><th>السعر</th><th>الكمية</th><th></th></tr></thead><tbody>` +
-  (L.length ? L.map(R => { const x = R.x, rid = R.rid, P = _amznPrice(x, R.mult);
+  (L.length ? L.map(R => { const x = R.x, rid = R.rid, P = _amznPrice(x, R.mult, R.a.fee_ref);
     const st = R.sku ? `<b style="color:#15803d">📤 اتعرض</b><div style="font-size:11px;font-family:monospace">${escapeHtml(R.sku)}</div>`
       : R.restr === 'OK' ? `<button class="btn btn-sm" onclick="amznList('${rid}',true,this)">👀 اختبر</button> <button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="amznList('${rid}',false,this)">✅ طبّق</button>`
       : R.restr ? `<span style="font-size:11px;color:#b91c1c" title="${escapeHtml(R.restr_msg || '')}">🔒 ${R.restr === 'APPROVAL_REQUIRED' ? 'محتاج موافقة الماركة' : R.restr === 'NOT_ELIGIBLE' ? 'مش مسموح' : escapeHtml(R.restr)}</span>`
@@ -81421,7 +81421,7 @@ function amznRender(){
       <td><div style="display:flex;gap:6px;align-items:center">${x.image_url ? `<img src="${escapeHtml(x.image_url)}" style="width:36px;height:36px;object-fit:contain;border-radius:6px;border:1px solid var(--border)">` : ''}<div><div>${escapeHtml(x.product_title || '')}${x.variant_title && x.variant_title !== 'Default Title' ? ' — ' + escapeHtml(x.variant_title) : ''}</div><div style="font-size:11px;color:var(--muted);font-family:monospace">${escapeHtml(x.barcode || '')} · الموقع ${f(x.site_price)}</div></div></div></td>
       <td>${live ? `<input type="number" id="amzn-x${rid}" value="${R.mult}" min="1" max="48" onchange="amznMultCh('${rid}')" style="width:52px;text-align:center;font-weight:800${R.mult > 1 ? ';background:#fef3c7' : ''}">` : f(R.a.mult || 1)}</td>
       <td><b style="color:#1d4ed8">${f(x.avail)}</b></td>
-      <td>${live ? `<input type="number" id="amzn-p${rid}" value="${P.price ?? ''}" style="width:86px;text-align:center;font-weight:700"><div id="amzn-fl${rid}" style="font-size:11px;color:var(--muted)">${P.floor ? 'أقل ' + f(P.floor) : ''}</div>` : '—'}</td>
+      <td>${live ? `<input type="number" id="amzn-p${rid}" value="${P.price ?? ''}" style="width:86px;text-align:center;font-weight:700"><div id="amzn-fl${rid}" style="font-size:11px;color:var(--muted)">${P.floor ? 'أقل ' + f(P.floor) : ''}</div><div style="font-size:10.5px;color:${R.a.fee_ref >= 0 ? '#15803d' : 'var(--muted)'}">${R.a.fee_ref >= 0 ? 'عمولة أمازون ' + (Math.round(R.a.fee_ref * 1000) / 10) + '%' : 'عمولة تقديرية'}</div>` : '—'}</td>
       <td>${live ? `<input type="number" id="amzn-q${rid}" value="${P.qty}" min="0" style="width:60px;text-align:center">` : '—'}</td>
       <td style="white-space:nowrap">${st}<div id="amzn-m${rid}" style="font-size:11px;max-width:260px"></div>${R.sku ? '' : ` <button class="btn btn-sm" style="padding:2px 6px;margin-top:4px" title="مش عايز أعرض الصنف ده (كل الـ ASINs بتاعته)" onclick="amznHide('${x.vid}')">🙈</button>`}</td></tr>`;
   }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">مفيش حاجة بالفلتر ده — لو أول مرة اضغط 🔎 دوّر دلوقتي واستنى دقايق</td></tr>') + '</tbody></table>';
