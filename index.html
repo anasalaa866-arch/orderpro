@@ -13274,7 +13274,7 @@ const PAGE_T={'stk-reports':'📄 تقارير الجرد','seo':'🔎 SEO ال�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1282';
+const UI_BUILD = 'v1283';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81361,8 +81361,8 @@ async function amznOpen(){
         <button class="btn btn-sm" onclick="amznScan(this)" title="يدوّر على الأصناف اللي لسه ماتفحصتش">🔎 دوّر دلوقتي</button>
         <button class="btn btn-sm" onclick="$('amzn-ov').remove()">✕</button></span></div>
     <div style="padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
-      <input type="text" id="amzn-q" class="form-input" style="max-width:220px" placeholder="🔍 بحث..." oninput="amznRender()">
-      <select id="amzn-f" class="form-input" style="width:auto;padding:4px 6px;font-size:12px;font-weight:700" onchange="amznRender()">
+      <input type="text" id="amzn-q" class="form-input" style="max-width:220px" placeholder="🔍 بحث..." oninput="clearTimeout(window._amznQt);window._amznQt=setTimeout(()=>amznRender(0),250)">
+      <select id="amzn-f" class="form-input" style="width:auto;padding:4px 6px;font-size:12px;font-weight:700" onchange="amznRender(0)">
         <option value="ok">✅ مسموح ومش معروض</option><option value="stock">✅ مسموح وفيه مخزون</option><option value="name">🔎 اتلقى بالاسم</option><option value="restr">🔒 محتاج موافقة</option><option value="listed">📤 اتعرض</option><option value="">الكل</option></select>
       <span id="amzn-bulk" style="display:flex;gap:6px;align-items:center"><button class="btn btn-sm" onclick="amznBulk(true,this)" title="يختبر المحدد من غير ما ينشر">👀 اختبر المحدد</button><button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="amznBulk(false,this)">📤 اعرض المحدد</button><span id="amzn-selc" style="font-size:12px;font-weight:700"></span></span>
       <span id="amzn-sum" style="font-size:12px;color:var(--muted);margin-inline-start:auto"></span></div>
@@ -81398,8 +81398,18 @@ function _amznPrice(x, mult, feeRef){ const M = _amzn.meta, fx = Number(M.fee_fi
   return { price: pr(x.site_price * mult), floor: x.cost > 0 ? pr(x.cost * mult * 1.1) : null, qty: Math.max(0, Math.floor((x.qty || 0) / mult)) }; }
 function amznMultCh(rid){ const R = _amzn.flat.find(y => y.rid === rid); if(!R) return; const m = Math.max(1, Math.floor(Number($('amzn-x' + rid).value) || 1)); R.mult = m;
   const P = _amznPrice(R.x, m, R.a.fee_ref); $('amzn-p' + rid).value = P.price ?? ''; $('amzn-q' + rid).value = P.qty; const fl = $('amzn-fl' + rid); if(fl) fl.textContent = P.floor ? 'أقل ' + P.floor.toLocaleString('en-US') : ''; }
-function amznRender(){
-  const el = $('amzn-list'); if(!el) return; const M = _amzn.meta, f = n => n == null ? '—' : Number(n).toLocaleString('en-US');
+function amznPg(p){ amznRender(p); const el = $('amzn-list'); if(el) el.scrollIntoView({ block: 'start' }); }
+function amznPgSize(v){ v = Math.max(10, Math.min(500, Math.floor(Number(v) || 50))); try{ localStorage.setItem('amzn_pg_size', v); }catch(e){} amznRender(0); }
+function _amznPager(tot, pg, sz){ const np = Math.max(1, Math.ceil(tot / sz)); if(tot <= 0) return '';
+  const b = (p, t, dis) => `<button class="btn btn-sm" style="padding:2px 9px${p === pg ? ';background:#1d4ed8;color:#fff;font-weight:800' : ''}" ${dis ? 'disabled' : ''} onclick="amznPg(${p})">${t}</button>`;
+  const ps = new Set([0, np - 1, pg - 2, pg - 1, pg, pg + 1, pg + 2].filter(p => p >= 0 && p < np)); let last = -1, h = '';
+  [...ps].sort((a, c) => a - c).forEach(p => { if(p - last > 1) h += '<span style="color:var(--muted)">…</span>'; h += b(p, p + 1); last = p; });
+  return `<div style="display:flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap;margin:8px 0;font-size:12px">${b(pg - 1, '‹ السابق', pg <= 0)}${h}${b(pg + 1, 'التالي ›', pg >= np - 1)}
+    <span style="margin-inline-start:10px;color:var(--muted)">${(pg * sz + 1).toLocaleString('en-US')}–${Math.min(tot, (pg + 1) * sz).toLocaleString('en-US')} من ${tot.toLocaleString('en-US')} · في الصفحة</span>
+    <select class="form-input" style="width:auto;padding:2px 4px;font-size:12px" onchange="amznPgSize(this.value)">${[25, 50, 100, 200].map(n => `<option ${n === sz ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`; }
+function amznRender(pg){
+  const el = $('amzn-list'); if(!el) return;
+  if(pg != null) _amzn.page = pg; const M = _amzn.meta, f = n => n == null ? '—' : Number(n).toLocaleString('en-US');
   const q = ($('amzn-q').value || '').trim().toLowerCase(), fl = $('amzn-f').value;
   _amzn.flat = _amznFlat();
   const L = _amzn.flat.filter(R => { const x = R.x;
@@ -81412,8 +81422,11 @@ function amznRender(){
     return true; });
   const S = M.stats || {};
   $('amzn-sum').innerHTML = `اتفحص ${f(S.checked)} صنف · لقينا ASIN لـ ${f(S.found)} · مسموح ${f(S.ok)} · اتعرض ${f(S.listed)}${M.busy ? ' · ⏳ بيدوّر...' : ''} · السعر = (الموقع × عدد القطع ÷ (1 − العمولة)) + ${f(Math.round(M.fee_fixed || 0))} · العمولة ${M.fee_src === 'default' && M.fee_tier ? `${M.fee_tier.low}% تحت ${f(M.fee_tier.at)} و${M.fee_tier.high}% فوقه` : M.fee_pct + '%'} — معروض ${f(L.length)} ASIN`;
-  el.innerHTML = `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th><input type="checkbox" title="اختار الكل" onchange="document.querySelectorAll('.amzn-ck').forEach(c=>c.checked=this.checked);amznSelCount()"></th><th>الـ ASIN على أمازون</th><th>هيتربط بـ (عندنا)</th><th>عدد القطع</th><th>🏭 العبور</th><th>السعر</th><th>الكمية</th><th></th></tr></thead><tbody>` +
-  (L.length ? L.map(R => { const x = R.x, rid = R.rid, P = _amznPrice(x, R.mult, R.a.fee_ref);
+  let sz = 50; try{ sz = Math.max(10, Math.min(500, Number(localStorage.getItem('amzn_pg_size')) || 50)); }catch(e){}
+  const np = Math.max(1, Math.ceil(L.length / sz)); _amzn.page = Math.min(Math.max(0, _amzn.page || 0), np - 1);
+  const PG = L.slice(_amzn.page * sz, (_amzn.page + 1) * sz), pager = _amznPager(L.length, _amzn.page, sz);
+  el.innerHTML = pager + `<table class="tbl" style="width:100%;font-size:13px"><thead><tr><th><input type="checkbox" title="اختار الكل في الصفحة دي" onchange="document.querySelectorAll('.amzn-ck').forEach(c=>c.checked=this.checked);amznSelCount()"></th><th>الـ ASIN على أمازون</th><th>هيتربط بـ (عندنا)</th><th>عدد القطع</th><th>🏭 العبور</th><th>السعر</th><th>الكمية</th><th></th></tr></thead><tbody>` +
+  (PG.length ? PG.map(R => { const x = R.x, rid = R.rid, P = _amznPrice(x, R.mult, R.a.fee_ref);
     const st = R.sku ? `<b style="color:#15803d">📤 اتعرض</b><div style="font-size:11px;font-family:monospace">${escapeHtml(R.sku)}</div>`
       : R.restr === 'OK' ? `<button class="btn btn-sm" onclick="amznList('${rid}',true,this)">👀 اختبر</button> <button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="amznList('${rid}',false,this)">✅ طبّق</button>`
       : R.restr ? `<span style="font-size:11px;color:#b91c1c" title="${escapeHtml(R.restr_msg || '')}">🔒 ${R.restr === 'APPROVAL_REQUIRED' ? 'محتاج موافقة الماركة' : R.restr === 'NOT_ELIGIBLE' ? 'مش مسموح' : escapeHtml(R.restr)}</span>`
@@ -81428,7 +81441,7 @@ function amznRender(){
       <td>${live ? `<input type="number" id="amzn-p${rid}" value="${P.price ?? ''}" style="width:86px;text-align:center;font-weight:700"><div id="amzn-fl${rid}" style="font-size:11px;color:var(--muted)">${P.floor ? 'أقل ' + f(P.floor) : ''}</div><div style="font-size:10.5px;color:${R.a.fee_ref >= 0 ? '#15803d' : 'var(--muted)'}">${R.a.fee_ref >= 0 ? 'عمولة أمازون ' + (Math.round(R.a.fee_ref * 1000) / 10) + '%' : 'عمولة تقديرية'}</div>` : '—'}</td>
       <td>${live ? `<input type="number" id="amzn-q${rid}" value="${P.qty}" min="0" style="width:60px;text-align:center">` : '—'}</td>
       <td style="white-space:nowrap">${st}${R.sku ? '' : `<div style="margin-top:4px;display:flex;gap:4px"><button class="btn btn-sm" style="padding:2px 6px" title="اربط الـ ASIN ده بصنف تاني عندنا" onclick="amznRelink('${rid}')">🔄 غيّر الصنف</button><button class="btn btn-sm" style="padding:2px 6px;color:#b91c1c" title="الـ ASIN ده مش الصنف ده — شيله" onclick="amznUnlink('${rid}',this)">✖ مش ده</button></div>`}<div id="amzn-m${rid}" style="font-size:11px;max-width:260px"></div>${R.sku ? '' : ` <button class="btn btn-sm" style="padding:2px 6px;margin-top:4px" title="مش عايز أعرض الصنف ده (كل الـ ASINs بتاعته)" onclick="amznHide('${x.vid}')">🙈</button>`}</td></tr>`;
-  }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">مفيش حاجة بالفلتر ده — لو أول مرة اضغط 🔎 دوّر دلوقتي واستنى دقايق</td></tr>') + '</tbody></table>';
+  }).join('') : '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">مفيش حاجة بالفلتر ده — لو أول مرة اضغط 🔎 دوّر دلوقتي واستنى دقايق</td></tr>') + '</tbody></table>' + pager;
 }
 function amznSelCount(){ const n = document.querySelectorAll('.amzn-ck:checked').length; const e = $('amzn-selc'); if(e) e.textContent = n ? `${n} محدد` : ''; }
 async function _amznSend(rid, preview){
