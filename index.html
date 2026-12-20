@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1300';
+const UI_BUILD = 'v1301';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47156,6 +47156,63 @@ let _poAvg = {};
 async function _poAvgLoad(poId){
   const r = await apiFetch('/api/purchase-orders/' + poId + '/insights').catch(() => null); _poAvg = r?.items || {};
   document.querySelectorAll('[data-avg-line]').forEach(el => _poAvgRender(el.closest('[data-item-id]')?.dataset.itemId));
+  _poBndLoad();   // 🧩 v1301
+}
+// 🧩 v1301: الصنف داخل في باندل؟ → شارة جنبه، ودوسة تفتح صندوق بالتفاصيل والأرباح
+let _poBnd = {};
+async function _poBndLoad(){
+  const vids = [...new Set(Object.values(_poAvg).map(x => x?.vid).filter(Boolean))];
+  if(!vids.length) return;
+  const r = await apiFetch('/api/bundles/containing?vids=' + encodeURIComponent(vids.join(','))).catch(() => null);
+  _poBnd = r?.map || {};
+  for(const [itemId, x] of Object.entries(_poAvg)){
+    const row = document.querySelector(`[data-item-id="${itemId}"]`), el = row?.querySelector('[data-bnd-chip]'); if(!el) continue;
+    const L = x?.vid ? (_poBnd[x.vid] || []) : [];
+    el.innerHTML = L.length ? `<span onclick="poBndOpen('${itemId}')" style="display:inline-block;margin-top:4px;cursor:pointer;background:#7c3aed18;color:#7c3aed;border:1px solid #7c3aed55;border-radius:6px;padding:2px 8px;font-size:10.5px;font-weight:800" title="دوس للتفاصيل">🧩 في ${L.length} باندل</span>` : '';
+  }
+}
+function poBndOpen(itemId){
+  const x = _poAvg[itemId], L = (x?.vid && _poBnd[x.vid]) || []; if(!L.length) return;
+  const row = document.querySelector(`[data-item-id="${itemId}"]`);
+  const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  // المتوسط المتوقع بعد الاستلام للصنف ده (لو الأمر لسه مااتستلمش) — نفس معادلة _poAvgRender
+  const av = row?.querySelector('[data-avg-line]'), net = parseFloat(row?.querySelector('[data-price-kind="purchase"]')?.value) || 0;
+  const avg = Number(x.avg) || 0, st = Number(x.stock) || 0, rcv = Number(av?.dataset.rcv) || 0, q = Number(av?.dataset.oqty) || 0;
+  const nw = !rcv && net > 0 && q > 0 ? ((st <= 0 || !(avg > 0)) ? net : (st * avg + q * net) / (st + q)) : null;
+  const mg = (p, c) => p > 0 && c > 0 ? ((p - c) / p) * 100 : null;
+  const pill = (p, c) => { const m = mg(p, c); if(m == null) return '—'; const col = _poMarginColor(m); return `<b style="color:${col}">${f(p - c)} ج · ${m.toFixed(1)}%</b>`; };
+  const cards = L.map(b => {
+    const cost2 = nw != null && b.cost != null ? b.comps.reduce((a, c) => a + (c.vid === x.vid ? nw : c.cost) * c.qty, 0) : null;
+    const save = b.comp_total - b.price;
+    return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;background:var(--bg)">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <b style="font-size:13px">${escapeHtml(b.title)}</b>
+        ${b.status && b.status !== 'ACTIVE' ? `<span style="color:#b45309;font-size:11px;font-weight:700">${escapeHtml(b.status)}</span>` : '<span style="color:#15803d;font-size:11px;font-weight:700">Active</span>'}
+      </div>
+      <table class="tbl" style="width:100%;font-size:12px;margin-top:6px"><thead><tr><th>المكوّن</th><th>العدد</th><th>سعر البيع</th><th>متوسط التكلفة</th></tr></thead><tbody>
+        ${b.comps.map(c => `<tr style="${c.vid === x.vid ? 'background:#7c3aed14;font-weight:800' : ''}"><td>${escapeHtml(c.title)}</td><td>${c.qty}</td><td>${f(c.price * c.qty)}</td><td>${c.cost ? f(c.cost * c.qty) : '<span style="color:#dc2626">مفيش</span>'}</td></tr>`).join('')}
+      </tbody></table>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-top:8px;font-size:12px">
+        <div>💰 سعر الباندل: <b>${f(b.price)}</b></div>
+        <div>🧮 المكوّنات منفصلة: <b>${f(b.comp_total)}</b> <span style="color:${save < 0 ? '#dc2626' : 'var(--muted)'}">(${save < 0 ? 'الباندل أغلى بـ ' + f(-save) : 'توفير ' + f(save)})</span></div>
+        <div>📊 التكلفة (متوسط): <b>${f(b.cost)}</b></div>
+        <div>📈 الربح: ${pill(b.price, b.cost)}</div>
+        ${cost2 != null ? `<div>⏭️ بعد الاستلام: تكلفة <b>${f(cost2)}</b> · ${pill(b.price, cost2)}</div>` : ''}
+        <div>📦 الممكن يتعمل: <b>${f(b.buildable)}</b>${b.limiting ? ` <span style="color:var(--muted)">(المحدِّد: ${escapeHtml(b.limiting.title)})</span>` : ''}</div>
+        <div>🛒 اتباع آخر ${b.sold_days || 30} يوم: <b>${f(b.sold)}</b>${b.rate ? ` · ${f(b.rate)}/يوم` : ''}</div>
+      </div></div>`;
+  }).join('');
+  let ov = document.getElementById('po-bnd-ov'); if(ov) ov.remove();
+  ov = document.createElement('div'); ov.id = 'po-bnd-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10050;display:flex;align-items:flex-start;justify-content:center;padding-top:6vh';
+  ov.onclick = () => ov.remove();
+  ov.innerHTML = `<div class="card" style="width:min(680px,94vw);max-height:84vh;overflow:auto;padding:14px" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b style="font-size:15px">🧩 الباندلز اللي فيها الصنف ده (${L.length})</b>
+      <button class="btn btn-sm" onclick="document.getElementById('po-bnd-ov').remove()">✕ اقفل</button></div>
+    ${nw != null ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">متوسط تكلفة الصنف دلوقتي <b>${f(avg)}</b> → بعد الاستلام <b>${f(nw)}</b></div>` : ''}
+    ${cards}</div>`;
+  document.body.appendChild(ov);
+  const esc = e => { if(e.key === 'Escape'){ ov.remove(); document.removeEventListener('keydown', esc); } }; document.addEventListener('keydown', esc);
 }
 function _poAvgRender(itemId){
   const row = document.querySelector(`[data-item-id="${itemId}"]`); if(!row) return;
@@ -50441,6 +50498,7 @@ function _renderPOPricingRow(poId, item){
           ${item.variant_title && item.variant_title !== 'Default Title' ? `<div style="font-size:10px;color:var(--muted)">${escapeHtml(item.variant_title)}</div>` : ''}
           ${item.sku ? `<div style="font-size:9px;color:var(--muted);font-family:Roboto,sans-serif">SKU: ${escapeHtml(item.sku)}</div>` : ''}
           ${_poOfferChip(item.offer)}
+          <span data-bnd-chip></span>
         </div>
 
         <!-- 🧮 v599: الربح بيتحدّث لايف -->
