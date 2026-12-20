@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1302';
+const UI_BUILD = 'v1303';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -47181,10 +47181,11 @@ function poBndOpen(itemId){
   const nw = !rcv && net > 0 && q > 0 ? ((st <= 0 || !(avg > 0)) ? net : (st * avg + q * net) / (st + q)) : null;
   const mg = (p, c) => p > 0 && c > 0 ? ((p - c) / p) * 100 : null;
   const pill = (p, c) => { const m = mg(p, c); if(m == null) return '—'; const col = _poMarginColor(m); return `<b style="color:${col}">${f(p - c)} ج · ${m.toFixed(1)}%</b>`; };
-  const cards = L.map(b => {
+  window._poBndCur = { itemId, L, nw, vid: x.vid };
+  const cards = L.map((b, i) => {
     const cost2 = nw != null && b.cost != null ? b.comps.reduce((a, c) => a + (c.vid === x.vid ? nw : c.cost) * c.qty, 0) : null;
-    const save = b.comp_total - b.price;
-    return `<div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;background:var(--bg)">
+    b._cost2 = cost2;
+    return `<div data-bnd-i="${i}" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:10px;background:var(--bg)">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
         <b style="font-size:13px">${escapeHtml(b.title)}</b>
         ${b.status && String(b.status).toUpperCase() !== 'ACTIVE' ? `<span style="color:#b45309;font-size:11px;font-weight:700">${escapeHtml(b.status)}</span>` : '<span style="color:#15803d;font-size:11px;font-weight:700">Active</span>'}
@@ -47193,11 +47194,16 @@ function poBndOpen(itemId){
         ${b.comps.map(c => `<tr style="${c.vid === x.vid ? 'background:#7c3aed14;font-weight:800' : ''}"><td>${escapeHtml(c.title)}</td><td>${c.qty}</td><td>${f(c.price * c.qty)}</td><td>${c.cost ? f(c.cost * c.qty) : '<span style="color:#dc2626">مفيش</span>'}</td></tr>`).join('')}
       </tbody></table>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin-top:8px;font-size:12px">
-        <div>💰 سعر الباندل: <b>${f(b.price)}</b></div>
-        <div>🧮 المكوّنات منفصلة: <b>${f(b.comp_total)}</b> <span style="color:${save < 0 ? '#dc2626' : 'var(--muted)'}">(${save < 0 ? 'الباندل أغلى بـ ' + f(-save) : 'توفير ' + f(save)})</span></div>
+        <div style="grid-column:1/-1;display:flex;gap:8px;align-items:end;flex-wrap:wrap;background:var(--elev);border-radius:8px;padding:6px 8px">
+          <label style="font-size:11px">💰 سعر البيع<br><input data-bp type="number" step="0.01" min="0" value="${b.price}" oninput="poBndCalc(${i})" style="width:100px;padding:5px;text-align:center;font-weight:800"></label>
+          <label style="font-size:11px">🔖 سعر المقارنة<br><input data-bc type="number" step="0.01" min="0" value="${b.compare > 0 ? b.compare : ''}" placeholder="مفيش" oninput="poBndCalc(${i})" style="width:100px;padding:5px;text-align:center"></label>
+          <button class="btn btn-sm" data-bs disabled onclick="poBndSave(${i}, this)" style="background:#16a34a;color:#fff;font-weight:800">💾 حفظ على شوبيفاي</button>
+          <span data-bmsg style="font-size:11px"></span>
+        </div>
+        <div>🧮 المكوّنات منفصلة: <b>${f(b.comp_total)}</b> <span data-bsave></span></div>
         <div>📊 التكلفة (متوسط): <b>${f(b.cost)}</b></div>
-        <div>📈 الربح: ${pill(b.price, b.cost)}</div>
-        ${cost2 != null ? `<div>⏭️ بعد الاستلام: تكلفة <b>${f(cost2)}</b> · ${pill(b.price, cost2)}</div>` : ''}
+        <div>📈 الربح: <span data-bpr></span></div>
+        ${cost2 != null ? `<div>⏭️ بعد الاستلام: تكلفة <b>${f(cost2)}</b> · <span data-bpr2></span></div>` : ''}
         <div>📦 الممكن يتعمل: <b>${f(b.buildable)}</b>${b.limiting ? ` <span style="color:var(--muted)">(المحدِّد: ${escapeHtml(b.limiting.title)})</span>` : ''}</div>
         <div>🛒 اتباع آخر ${b.sold_days || 30} يوم: <b>${f(b.sold)}</b>${b.rate ? ` · ${f(b.rate)}/يوم` : ''}</div>
       </div></div>`;
@@ -47212,7 +47218,35 @@ function poBndOpen(itemId){
     ${nw != null ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">متوسط تكلفة الصنف دلوقتي <b>${f(avg)}</b> → بعد الاستلام <b>${f(nw)}</b></div>` : ''}
     ${cards}</div>`;
   document.body.appendChild(ov);
+  L.forEach((b, i) => poBndCalc(i));
   const esc = e => { if(e.key === 'Escape'){ ov.remove(); document.removeEventListener('keydown', esc); } }; document.addEventListener('keydown', esc);
+}
+// 🔖 v1303: تعديل سعر البيع والمقارنة للباندل من الصندوق — الربح بيتحسب لايف
+function poBndCalc(i){
+  const C = window._poBndCur, b = C?.L?.[i], card = document.querySelector(`#po-bnd-ov [data-bnd-i="${i}"]`); if(!b || !card) return;
+  const f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const p = parseFloat(card.querySelector('[data-bp]').value) || 0, cRaw = card.querySelector('[data-bc]').value, c = parseFloat(cRaw) || 0;
+  const pill = (pp, cc) => { if(!(pp > 0) || !(cc > 0)) return '—'; const m = ((pp - cc) / pp) * 100, col = _poMarginColor(m); return `<b style="color:${col}">${f(pp - cc)} ج · ${m.toFixed(1)}%</b>`; };
+  card.querySelector('[data-bpr]').innerHTML = pill(p, b.cost);
+  const p2 = card.querySelector('[data-bpr2]'); if(p2) p2.innerHTML = pill(p, b._cost2);
+  const sv = b.comp_total - p; card.querySelector('[data-bsave]').innerHTML = `<span style="color:${sv < 0 ? '#dc2626' : 'var(--muted)'}">(${sv < 0 ? 'الباندل أغلى بـ ' + f(-sv) : 'توفير ' + f(sv)})</span>`;
+  const changed = Math.abs(p - b.price) > 0.009 || Math.abs(c - (b.compare || 0)) > 0.009;
+  const bad = !(p > 0) ? 'السعر لازم أكبر من صفر' : (c > 0 && !(c > p)) ? 'المقارنة لازم أكبر من سعر البيع' : '';
+  const msg = card.querySelector('[data-bmsg]'); msg.innerHTML = bad ? `<span style="color:#dc2626">${bad}</span>` : (c > 0 ? `<span style="color:#dc2626">خصم ${f(((c - p) / c) * 100)}% على الموقع</span>` : '');
+  card.querySelector('[data-bs]').disabled = !changed || !!bad;
+}
+async function poBndSave(i, btn){
+  const C = window._poBndCur, b = C?.L?.[i], card = document.querySelector(`#po-bnd-ov [data-bnd-i="${i}"]`); if(!b || !card) return;
+  if(!b.pid){ toast('❌ رقم منتج الباندل مش معروف — حدّث الصفحة'); return; }
+  const p = parseFloat(card.querySelector('[data-bp]').value) || 0, cRaw = card.querySelector('[data-bc]').value.trim();
+  btn.disabled = true; btn.textContent = '⏳';
+  const r = await apiFetch('/api/bundles/price', 'POST', { productGid: 'gid://shopify/Product/' + b.pid, variantGid: 'gid://shopify/ProductVariant/' + b.vid,
+    price: p, expectPrice: b.price, compareAt: cRaw === '' ? null : Number(cRaw) }).catch(e => ({ error: e.message }));
+  btn.textContent = '💾 حفظ على شوبيفاي';
+  if(!r?.ok){ toast('❌ ' + (r?.error || 'فشل')); poBndCalc(i); return; }
+  b.price = Number(r.price) || p; b.compare = r.compareAt == null ? 0 : Number(r.compareAt);
+  toast(`✅ ${b.title}: ${b.price}${b.compare ? ' · مقارنة ' + b.compare : ''}`);
+  poBndCalc(i);
 }
 function _poAvgRender(itemId){
   const row = document.querySelector(`[data-item-id="${itemId}"]`); if(!row) return;
