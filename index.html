@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1304';
+const UI_BUILD = 'v1305';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81674,6 +81674,7 @@ async function amznOpen(){
       <span style="font-size:12px;color:var(--muted)">لقيناها في كتالوج أمازون بنفس الباركود — هنعرض على الـ ASIN الموجود (من غير صفحة جديدة)، والشحن من عندنا</span>
       <span style="margin-inline-start:auto;display:flex;gap:6px">
         <button class="btn btn-sm" onclick="amznScan(this)" title="يدوّر على الأصناف اللي لسه ماتفحصتش">🔎 دوّر دلوقتي</button>
+        <button class="btn btn-sm" onclick="amznScopeOpen()" title="دوّر على أصناف معيّنة أو كوليكشن — بيعيد فحصها حتى لو اتفحصت قبل كده">🎯 دوّر على أصناف/كوليكشن</button>
         <button class="btn btn-sm" onclick="$('amzn-ov').remove()">✕</button></span></div>
     <div style="padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
       <input type="text" id="amzn-q" class="form-input" style="max-width:220px" placeholder="🔍 بحث..." oninput="clearTimeout(window._amznQt);window._amznQt=setTimeout(()=>amznRender(0),250)">
@@ -82188,6 +82189,43 @@ async function amznBulk(preview, b){
   if(!preview && ok) amziLoad();
 }
 async function amznScan(b){ if(b) b.disabled = true; const r = await apiFetch('/api/amz/new/scan', 'POST', {}); if(!r || r.error) alert(r?.error || 'فشل'); else toast(r.busy ? '⏳ شغال أصلاً' : '⏳ بيدوّر — ارجع بعد كام دقيقة'); setTimeout(() => { if(b) b.disabled = false; amznLoad(); }, 20000); }
+// 🎯 v1305: دوّر على أصناف معيّنة (اسم / SKU / باركود) أو كوليكشن
+function amznScopeOpen(){
+  document.getElementById('amzn-scope')?.remove();
+  const d = document.createElement('div'); d.id = 'amzn-scope';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10070;display:flex;align-items:flex-start;justify-content:center;padding-top:12vh';
+  d.onclick = () => d.remove();
+  d.innerHTML = `<div class="card" style="width:min(520px,94vw);padding:14px" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>🎯 دوّر على أمازون لأصناف معيّنة</b><button class="btn btn-sm" onclick="document.getElementById('amzn-scope').remove()">✕</button></div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:8px">بيعيد فحص الأصناف دي (بالباركود وبالاسم) حتى لو اتفحصت قبل كده.</div>
+    <label style="font-size:12px;font-weight:700">🔤 اسم / SKU / باركود</label>
+    <input id="amzn-sq" class="form-input" placeholder="مثلاً: stanley quencher" style="width:100%;margin:4px 0 10px" onkeydown="if(event.key==='Enter')amznScopeRun()">
+    <label style="font-size:12px;font-weight:700">🗂️ أو كوليكشن</label>
+    <input id="amzn-scq" class="form-input" placeholder="اكتب اسم الكوليكشن..." style="width:100%;margin:4px 0 4px" oninput="clearTimeout(window._amznCT);window._amznCT=setTimeout(amznScopeCols,350)">
+    <div id="amzn-scl" style="max-height:200px;overflow:auto;font-size:12.5px"></div>
+    <input type="hidden" id="amzn-scid">
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><span id="amzn-scmsg" style="font-size:12px;align-self:center"></span><button class="btn btn-sm" style="background:#1d4ed8;color:#fff;font-weight:800" onclick="amznScopeRun(this)">🔎 دوّر</button></div>
+  </div>`;
+  document.body.appendChild(d); setTimeout(() => $('amzn-sq')?.focus(), 50);
+}
+async function amznScopeCols(){
+  const q = $('amzn-scq').value.trim(), el = $('amzn-scl'); if(!q){ el.innerHTML = ''; return; }
+  el.innerHTML = '⏳';
+  const r = await apiFetch('/api/product-tool/collections?q=' + encodeURIComponent(q)).catch(() => null);
+  el.innerHTML = (r?.collections || []).map(c => `<div onclick="$('amzn-scid').value='${c.id}';$('amzn-scq').value=this.dataset.t;$('amzn-scl').innerHTML=''" data-t="${escapeHtml(c.title)}" style="padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer">${escapeHtml(c.title)} <span style="color:var(--muted)">(${Number(c.count || 0).toLocaleString('en-US')})</span></div>`).join('') || '<div style="color:var(--muted);padding:6px">مفيش</div>';
+}
+async function amznScopeRun(b){
+  const q = $('amzn-sq').value.trim(), cid = $('amzn-scid').value, m = $('amzn-scmsg');
+  if(!q && !cid){ m.textContent = 'اكتب بحث أو اختار كوليكشن'; return; }
+  if(b) b.disabled = true; m.textContent = '⏳';
+  const r = await apiFetch('/api/amz/new/scan', 'POST', { q: q || undefined, collection_id: cid || undefined }).catch(e => ({ error: e.message }));
+  if(b) b.disabled = false;
+  if(!r || r.error || r.ok === false){ m.innerHTML = `<span style="color:#b91c1c">${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+  if(r.busy){ m.textContent = '⏳ فيه تدوير شغال — جرّب بعد شوية'; return; }
+  $('amzn-scope').remove();
+  toast(`⏳ بيدوّر على ${Number(r.count || 0).toLocaleString('en-US')} صنف — النتايج هتظهر خلال دقيقة أو اتنين`);
+  setTimeout(() => amznLoad(), 30000); setTimeout(() => amznLoad(), 90000);
+}
 async function amznHide(v){ await apiFetch('/api/amz/new/hide', 'POST', { vid: v }); _amzn.rows = _amzn.rows.filter(x => String(x.vid) !== String(v)); amznRender(); }
 async function amznList(rid, preview, b){
   const R = _amzn.flat.find(y => y.rid === rid); if(!R) return; const m = $('amzn-m' + rid);
