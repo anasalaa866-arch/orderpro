@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1299';
+const UI_BUILD = 'v1300';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -45045,6 +45045,7 @@ async function _loadPOPricingSection(poId){
     }
     
     const itemsHtml = r.items.map(it => _renderPOPricingRow(poId, it)).join('');
+    setTimeout(() => _poAvgLoad(poId), 0);   // 📊 v1300
     
     container.innerHTML = `
       <div style="background:var(--elev);border-radius:10px;padding:14px;border:1px solid var(--border)">
@@ -47150,6 +47151,29 @@ function _poCompareHtml(sale, cmp){
   return `<span style="color:#dc2626">خصم <b style="font-family:Roboto,sans-serif">${off}%</b> على الموقع</span>`;
 }
 
+// 📊 v1300: متوسط التكلفة في تبويب الأسعار — الحالي + الربح عليه + المتوسط بعد الاستلام (لو لسه مااتستلمش)
+let _poAvg = {};
+async function _poAvgLoad(poId){
+  const r = await apiFetch('/api/purchase-orders/' + poId + '/insights').catch(() => null); _poAvg = r?.items || {};
+  document.querySelectorAll('[data-avg-line]').forEach(el => _poAvgRender(el.closest('[data-item-id]')?.dataset.itemId));
+}
+function _poAvgRender(itemId){
+  const row = document.querySelector(`[data-item-id="${itemId}"]`); if(!row) return;
+  const el = row.querySelector('[data-avg-line]'); if(!el) return;
+  const x = _poAvg[itemId], f = n => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  if(!x){ el.innerHTML = '📊 متوسط التكلفة: <span style="color:#b45309">مش لاقي الصنف في المخزون</span>'; return; }
+  if(!x.vid){ el.innerHTML = '📊 متوسط التكلفة: <span style="color:#b45309">البند مش مربوط بصنف</span>'; return; }
+  const net = parseFloat(row.querySelector('[data-price-kind="purchase"]')?.value) || 0, sale = parseFloat(row.querySelector('[data-price-kind="sale"]')?.value) || 0;
+  const avg = Number(x.avg) || 0, st = Number(x.stock) || 0, rcv = Number(el.dataset.rcv) || 0, q = Number(el.dataset.oqty) || 0;
+  const mOf = c => sale > 0 && c > 0 ? ((sale - c) / sale) * 100 : null;
+  const chip = (c) => { const m = mOf(c); if(m == null) return ''; const col = _poMarginColor(m); return ` · ربح عليه <b style="color:${col}">${m.toFixed(1)}%</b> (${f(sale - c)} ج)`; };
+  let h = `📊 متوسط التكلفة: <b style="color:var(--text);font-size:12px">${f(avg || null)}</b> (رصيد ${f(st)}${x.last ? ` · آخر شراء ${f(x.last)}` : ''})${chip(avg)}`;
+  if(!rcv && net > 0 && q > 0){   // لسه مااتستلمش ← المتوقع بعد الاستلام (نفس معادلة السيرفر v1381)
+    const nw = (st <= 0 || !(avg > 0)) ? net : (st * avg + q * net) / (st + q), chg = avg > 0 ? ((nw - avg) / avg) * 100 : null;
+    h += `<br>بعد استلام ${f(q)}: <b style="color:${chg == null ? 'var(--text)' : chg > 0.5 ? '#dc2626' : chg < -0.5 ? '#15803d' : 'var(--text)'}">${f(nw)}</b>${chg != null ? ` (${chg > 0 ? '+' : ''}${f(chg)}%)` : ''}${chip(nw)}`;
+  } else if(rcv) h += ' <span title="الأمر اتستلم — المتوسط ده شامل الاستلام">✓ شامل الاستلام</span>';
+  el.innerHTML = h;
+}
 // بيتنادى من أي input في السطر — بيعيد حساب الصافي والربح فوراً
 function _poRecalcRow(itemId){
   const row = document.querySelector(`[data-item-id="${itemId}"]`);
@@ -47170,6 +47194,7 @@ function _poRecalcRow(itemId){
   const margin = sale > 0 ? (profit / sale) * 100 : 0;
   const color  = _poMarginColor(margin);
 
+  try{ _poAvgRender(itemId); }catch(e){}   // 📊 v1300
   const badge = row.querySelector('[data-margin-badge]');
   if(badge){
     badge.textContent = `ربح ${margin.toFixed(1)}%`;
@@ -50428,6 +50453,8 @@ function _renderPOPricingRow(poId, item){
         </div>
       </div>
 
+      <!-- 📊 v1300: متوسط التكلفة المرجّح — بيتملا من /insights -->
+      <div data-avg-line data-rcv="${parseInt(item.received_qty)||0}" data-oqty="${parseInt(item.ordered_qty)||0}" style="font-size:11px;color:var(--muted);margin-top:6px">📊 متوسط التكلفة ⏳</div>
       <!-- Pricing row · 🏷️ v601: + سعر المقارنة -->
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px;margin-top:8px;align-items:start">
         <div>
