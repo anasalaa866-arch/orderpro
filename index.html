@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1306';
+const UI_BUILD = 'v1307';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -48086,7 +48086,39 @@ async function segListsLoad(){
 }
 // 🎯 v1145: بناء الجمهور — «اشترى» (أي واحد) − «ما عدا» + فلاتر
 const _segProdAll = new Map();
-function _segRuleNew(){ return { items:[], any:false, when:'ever', days:'' }; }
+function _segRuleNew(){ return { items:[], any:false, when:'ever', days:'', months:[], years:[], ranges:[] }; }
+// 📅 v1307: «في مواسم معينة» — شهور × سنين + فترات بتواريخ (رمضان…)
+const SEG_MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const SEG_RAMADAN = { 2023:['2023-03-23','2023-04-20'], 2024:['2024-03-11','2024-04-09'], 2025:['2025-03-01','2025-03-29'], 2026:['2026-02-18','2026-03-19'], 2027:['2027-02-08','2027-03-09'] };
+function _segSeasonHtml(kind, i, r){
+  const P = `_seg.rules.${kind}[${i}]`, Y0 = 2023, Y1 = new Date().getFullYear() + (new Date().getMonth() === 11 ? 1 : 0);
+  const tog = (arr, v) => `(function(a){var k=a.indexOf(${v});k<0?a.push(${v}):a.splice(k,1)})(${P}.${arr});segBuilderDraw()`;
+  const chip = (on, txt, js) => `<span onclick="${js}" style="cursor:pointer;user-select:none;border:1px solid ${on ? '#6366f1' : 'var(--border)'};background:${on ? '#eef2ff' : '#fff'};color:${on ? '#3730a3' : 'inherit'};border-radius:7px;padding:3px 8px;font-size:12px;font-family:${/\d/.test(txt) ? 'Roboto,sans-serif' : 'inherit'}">${txt}</span>`;
+  const yrs = []; for(let y = Y0; y <= Y1; y++) yrs.push(y);
+  return `<div style="margin-top:7px;display:grid;gap:6px;font-size:12px">
+    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><b style="min-width:52px">الشهور:</b>${SEG_MONTHS.map((m, k) => chip(r.months.includes(k + 1), m, tog('months', k + 1))).join('')}</div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><b style="min-width:52px">السنين:</b>${yrs.map(y => chip(r.years.includes(y), String(y), tog('years', y))).join('')}
+      <span style="color:var(--muted)">— كل شهر في كل سنة مختارة (ديسمبر 2024 + يناير 2025 بيتحسبوا موسم واحد)</span></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b style="min-width:52px">فترات:</b>
+      ${r.ranges.map((x, j) => `<span style="display:inline-flex;gap:4px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:7px;padding:2px 6px">${x.label ? escapeHtml(x.label) + ' ' : ''}
+        <input type="date" value="${x.from}" style="font-family:Roboto;border:none;font-size:12px" onchange="${P}.ranges[${j}].from=this.value">→<input type="date" value="${x.to}" style="font-family:Roboto;border:none;font-size:12px" onchange="${P}.ranges[${j}].to=this.value">
+        <b style="cursor:pointer;color:#b91c1c" onclick="${P}.ranges.splice(${j},1);segBuilderDraw()">✕</b></span>`).join('')}
+      <button class="btn btn-xs" onclick="${P}.ranges.push({from:'',to:'',label:''});segBuilderDraw()">＋ فترة بتواريخ</button>
+      <button class="btn btn-xs" onclick="segAddRamadan('${kind}',${i})" title="تواريخ رمضان في مصر (تقريبية — عدّلها لو محتاج). بيضيف السنين المختارة، أو كلها لو مفيش سنين متعلّمة">🌙 رمضان</button></div>
+  </div>`;
+}
+function segAddRamadan(kind, i){
+  const r = _seg.rules[kind][i], ys = r.years.length ? r.years : Object.keys(SEG_RAMADAN).map(Number).filter(y => y <= new Date().getFullYear());
+  for(const y of ys){ const d = SEG_RAMADAN[y]; if(!d) continue; if(!r.ranges.some(x => x.from === d[0])) r.ranges.push({ from:d[0], to:d[1], label:'رمضان ' + y }); }
+  if(r.years.length){ r.years = []; toast('🌙 اتضاف رمضان للسنين المختارة — وشلت السنين عشان الشهور ماتتحسبش لوحدها'); }
+  segBuilderDraw();
+}
+function _segSeasonLabel(r){
+  const ms = r.months.slice().sort((a, b) => a - b).map(m => SEG_MONTHS[m - 1]).join('+'), ys = r.years.slice().sort().join('/');
+  const parts = []; if(ms && ys) parts.push(`${ms} ${ys}`);
+  for(const x of r.ranges) if(x.from && x.to) parts.push(x.label || `${x.from}→${x.to}`);
+  return parts.join(' · ');
+}
 function segRulesReset(){ _seg.rules = { include:[_segRuleNew()], exclude:[], filt:{} }; $('seg-name').value = ''; segBuilderDraw(); }
 function segBuilderDraw(){
   const R = _seg.rules = _seg.rules || { include:[_segRuleNew()], exclude:[], filt:{} }, F = R.filt;
@@ -48096,10 +48128,11 @@ function segBuilderDraw(){
       ${r.any ? '' : `<input class="form-input" list="seg-col-list" placeholder="＋ كوليكشن…" style="width:210px;padding:5px 8px" onchange="segRuleAdd('${kind}',${i},'c',this)">
       <input class="form-input" list="seg-prod-list" placeholder="＋ صنف أو SKU…" style="width:190px;padding:5px 8px" oninput="segProdSearch(this)" onchange="segRuleAdd('${kind}',${i},'p',this)">`}
       <select class="form-input" style="width:auto;padding:5px 8px" onchange="_seg.rules.${kind}[${i}].when=this.value;segBuilderDraw()">
-        <option value="ever" ${r.when === 'ever' ? 'selected' : ''}>في أي وقت</option><option value="within" ${r.when === 'within' ? 'selected' : ''}>في آخر</option><option value="before" ${r.when === 'before' ? 'selected' : ''}>من أكتر من</option></select>
-      ${r.when !== 'ever' ? `<input type="number" min="1" class="form-input" style="width:80px;padding:5px 8px" value="${escapeHtml(r.days)}" oninput="_seg.rules.${kind}[${i}].days=this.value"> <span style="font-size:12.5px">يوم</span>` : ''}
+        <option value="ever" ${r.when === 'ever' ? 'selected' : ''}>في أي وقت</option><option value="within" ${r.when === 'within' ? 'selected' : ''}>في آخر</option><option value="before" ${r.when === 'before' ? 'selected' : ''}>من أكتر من</option><option value="season" ${r.when === 'season' ? 'selected' : ''}>📅 في مواسم معينة</option></select>
+      ${r.when === 'within' || r.when === 'before' ? `<input type="number" min="1" class="form-input" style="width:80px;padding:5px 8px" value="${escapeHtml(r.days)}" oninput="_seg.rules.${kind}[${i}].days=this.value"> <span style="font-size:12.5px">يوم</span>` : ''}
       <span style="margin-inline-start:auto;cursor:pointer;color:#b91c1c;font-weight:900" title="شيل الشرط" onclick="_seg.rules.${kind}.splice(${i},1);segBuilderDraw()">✕</span>
     </div>
+    ${r.when === 'season' ? _segSeasonHtml(kind, i, Object.assign(r, { months:r.months || [], years:r.years || [], ranges:r.ranges || [] })) : ''}
     ${r.items.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${r.items.map((x, j) => `<span class="chip" style="display:inline-flex;gap:5px;align-items:center;background:#fff">${x.t === 'c' ? '🗂️' : '📦'} ${escapeHtml(x.title)}<span style="cursor:pointer;color:#b91c1c" onclick="_seg.rules.${kind}[${i}].items.splice(${j},1);segBuilderDraw()">✕</span></span>`).join('')}</div>` : ''}</div>`;
   const nin = (k, ph, w = 95) => `<input type="number" class="form-input" style="width:${w}px;padding:5px 8px" placeholder="${ph}" value="${escapeHtml(F[k] ?? '')}" oninput="_seg.rules.filt.${k}=this.value">`;
   // v1147: أكتر من / أقل من / بين
@@ -48160,14 +48193,17 @@ function segRuleAdd(kind, i, t, inp){
   segBuilderDraw();
 }
 function _segRuleOut(r){
-  return { cols:r.items.filter(x => x.t === 'c').map(x => x.id), pids:r.items.filter(x => x.t === 'p').map(x => x.id), any:!!r.any, when:r.when, days:r.when === 'ever' ? null : Number(r.days) || null,
-    label:(r.any ? 'أي حاجة' : r.items.map(x => x.title).join(' / ')) + (r.when === 'within' ? ` (آخر ${r.days} يوم)` : r.when === 'before' ? ` (من أكتر من ${r.days} يوم)` : '') };
+  const sea = r.when === 'season';
+  return { cols:r.items.filter(x => x.t === 'c').map(x => x.id), pids:r.items.filter(x => x.t === 'p').map(x => x.id), any:!!r.any, when:r.when, days:r.when === 'within' || r.when === 'before' ? Number(r.days) || null : null,
+    ...(sea ? { months:r.months || [], years:r.years || [], ranges:(r.ranges || []).filter(x => x.from && x.to) } : {}),
+    label:(r.any ? 'أي حاجة' : r.items.map(x => x.title).join(' / ')) + (r.when === 'within' ? ` (آخر ${r.days} يوم)` : r.when === 'before' ? ` (من أكتر من ${r.days} يوم)` : sea ? ` (📅 ${_segSeasonLabel(r)})` : '') };
 }
 async function segRun(){
   const R = _seg.rules; if(!R) return;
   const inc = R.include.filter(r => r.any || r.items.length), exc = R.exclude.filter(r => r.any || r.items.length);
   if(!inc.length){ toast('حط شرط «اشترى» واحد على الأقل (كوليكشن أو صنف أو «أي حاجة»)'); return; }
   if([...inc, ...exc].some(r => r.when !== 'ever' && !(Number(r.days) > 0))){ toast('اكتب عدد الأيام في الشرط'); return; }
+  if([...inc, ...exc].some(r => r.when === 'season' && !((r.months || []).length && (r.years || []).length) && !(r.ranges || []).some(x => x.from && x.to && x.from <= x.to))){ toast('اختار شهور + سنين، أو فترة بتواريخ، في شرط «المواسم»'); return; }
   const I = inc.map(_segRuleOut), E = exc.map(_segRuleOut);
   const andMode = R.inc_mode === 'all' && I.length > 1;
   const name = ($('seg-name').value.trim() || (I.map(x => x.label).join(andMode ? ' ∩ ' : ' + ') + E.map(x => ' − ' + x.label).join(''))).slice(0, 120);
