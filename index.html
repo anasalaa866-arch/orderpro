@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1312';
+const UI_BUILD = 'v1313';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -82302,13 +82302,47 @@ async function amznScopeRun(b){
   const q = $('amzn-sq').value.trim(), cid = $('amzn-scid').value, m = $('amzn-scmsg');
   if(!q && !cid){ m.textContent = 'اكتب بحث أو اختار كوليكشن'; return; }
   if(b) b.disabled = true; m.textContent = '⏳';
-  const r = await apiFetch('/api/amz/new/scan', 'POST', { q: q || undefined, collection_id: cid || undefined }).catch(e => ({ error: e.message }));
+  const r = await apiFetch('/api/amz/new/scan', 'POST', { q: q || undefined, collection_id: cid || undefined, collection_title: cid ? $('amzn-scq').value.trim() : undefined }).catch(e => ({ error: e.message }));
   if(b) b.disabled = false;
   if(!r || r.error || r.ok === false){ m.innerHTML = `<span style="color:#b91c1c">${escapeHtml(r?.error || 'فشل')}</span>`; return; }
   if(r.busy){ m.textContent = '⏳ فيه تدوير شغال — جرّب بعد شوية'; return; }
   $('amzn-scope').remove();
+  if(r.job) return amznScopeWatch(r.job, r.count);
   toast(`⏳ بيدوّر على ${Number(r.count || 0).toLocaleString('en-US')} صنف — النتايج هتظهر خلال دقيقة أو اتنين`);
   setTimeout(() => amznLoad(), 30000); setTimeout(() => amznLoad(), 90000);
+}
+// 📋 v1313: ملخص التدوير — بيفضل يتابع لحد ما الفحص يخلص ويعرض النتيجة
+function amznScopeWatch(id, count){
+  document.getElementById('amzn-sum')?.remove();
+  const d = document.createElement('div'); d.id = 'amzn-sum';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10071;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh';
+  d.onclick = () => d.remove();
+  d.innerHTML = `<div class="card" style="width:min(720px,95vw);max-height:84vh;overflow:auto;padding:14px" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>📋 ملخص التدوير على أمازون</b><button class="btn btn-sm" onclick="document.getElementById('amzn-sum').remove()">✕</button></div>
+    <div id="amzn-sum-b" style="font-size:13px">⏳ بيدوّر على ${Number(count || 0).toLocaleString('en-US')} صنف (باركود + اسم + السماح)... ممكن ياخد دقيقة أو اتنين — تقدر تقفل الشاشة دي والنتايج هتظهر في القايمة</div>
+  </div>`;
+  document.body.appendChild(d);
+  const t0 = Date.now();
+  const poll = async () => {
+    if(!document.getElementById('amzn-sum')) return;
+    const r = await apiFetch('/api/amz/new/scope/' + id).catch(e => ({ error: e.message }));
+    const b = $('amzn-sum-b'); if(!b) return;
+    if(!r || r.error){ b.innerHTML = `<span style="color:#b91c1c">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+    if(!r.done){ b.innerHTML = `⏳ بيدوّر على ${Number(r.count).toLocaleString('en-US')} صنف${r.label ? ' («' + escapeHtml(r.label) + '»)' : ''}... (${Math.round((Date.now() - t0) / 1000)} ثانية)`; return setTimeout(poll, 5000); }
+    if(r.error && !r.summary){ b.innerHTML = `<span style="color:#b91c1c">❌ ${escapeHtml(r.error)}</span>`; return; }
+    amznLoad();
+    const S = r.summary, f = n => Number(n || 0).toLocaleString('en-US');
+    const ST = { ok:['✅','نقدر نعرضه','#15803d','#ecfdf5'], approval:['🔐','محتاج موافقة الماركة','#b45309','#fffbeb'], not_eligible:['⛔','ممنوع علينا','#b91c1c','#fef2f2'], unknown:['❔','لقيناه — السماح لسه ماتفحصش','#475569','#f1f5f9'], on_amazon:['🅰️','معروض عندنا على أمازون أصلاً','#1d4ed8','#eff6ff'], not_found:['🔍','مالقيناهوش على أمازون','#6b7280','#f9fafb'] };
+    const tile = k => S[k] ? `<div style="flex:1;min-width:120px;border-radius:10px;padding:8px 10px;background:${ST[k][3]};color:${ST[k][2]}"><div style="font-size:20px;font-weight:800">${f(S[k])}</div><div style="font-size:12px;font-weight:700">${ST[k][0]} ${ST[k][1]}</div></div>` : '';
+    b.innerHTML = `<div style="margin-bottom:8px">${r.label ? '«' + escapeHtml(r.label) + '» · ' : ''}<b>${f(S.total)}</b> صنف اتفحص${S.with_stock_ok ? ` · <b style="color:#15803d">${f(S.with_stock_ok)}</b> منهم نقدر نعرضه وعندنا منه رصيد` : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${['ok','approval','not_eligible','unknown','on_amazon','not_found'].map(tile).join('')}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px">اتلقى بالباركود: ${f(S.by_barcode)} · بالاسم: ${f(S.by_name)}</div>
+      <table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th style="text-align:right">الصنف</th><th>الحالة</th><th>ASIN</th><th>اتلقى بـ</th><th>رصيد العبور</th></tr></thead><tbody>
+      ${S.items.slice(0, 300).map(x => `<tr><td>${escapeHtml(x.title)}</td><td style="white-space:nowrap;color:${ST[x.st][2]}">${ST[x.st][0]} ${ST[x.st][1]}</td><td style="text-align:center">${x.asins ? f(x.asins) : '—'}</td><td style="text-align:center">${x.via === 'barcode' ? 'باركود' : x.via === 'name' ? 'الاسم' : '—'}</td><td style="text-align:center">${f(x.avail)}</td></tr>`).join('')}
+      </tbody></table>${S.items.length > 300 ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">أول 300 بس</div>` : ''}
+      <div style="font-size:12px;color:var(--muted);margin-top:8px">الأصناف اللي «✅ نقدر نعرضه» بتلاقيها في القايمة ورا الشاشة دي، تعرضها من هناك.</div>`;
+  };
+  setTimeout(poll, 4000);
 }
 async function amznHide(v){ await apiFetch('/api/amz/new/hide', 'POST', { vid: v }); _amzn.rows = _amzn.rows.filter(x => String(x.vid) !== String(v)); amznRender(); }
 async function amznList(rid, preview, b){
