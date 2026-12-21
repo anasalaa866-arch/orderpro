@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1313';
+const UI_BUILD = 'v1314';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -81759,6 +81759,7 @@ async function amznOpen(){
       <span style="margin-inline-start:auto;display:flex;gap:6px">
         <button class="btn btn-sm" onclick="amznScan(this)" title="يدوّر على الأصناف اللي لسه ماتفحصتش">🔎 دوّر دلوقتي</button>
         <button class="btn btn-sm" onclick="amznScopeOpen()" title="دوّر على أصناف معيّنة أو كوليكشن — بيعيد فحصها حتى لو اتفحصت قبل كده">🎯 دوّر على أصناف/كوليكشن</button>
+        <button class="btn btn-sm" onclick="amznScopeRuns()" title="ملخص كل تدوير اتعمل قبل كده">📋 التدويرات السابقة</button>
         <button class="btn btn-sm" onclick="$('amzn-ov').remove()">✕</button></span></div>
     <div style="padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
       <input type="text" id="amzn-q" class="form-input" style="max-width:220px" placeholder="🔍 بحث..." oninput="clearTimeout(window._amznQt);window._amznQt=setTimeout(()=>amznRender(0),250)">
@@ -82311,6 +82312,27 @@ async function amznScopeRun(b){
   toast(`⏳ بيدوّر على ${Number(r.count || 0).toLocaleString('en-US')} صنف — النتايج هتظهر خلال دقيقة أو اتنين`);
   setTimeout(() => amznLoad(), 30000); setTimeout(() => amznLoad(), 90000);
 }
+// 💾 v1314: التدويرات السابقة (متحفظة على السيرفر)
+async function amznScopeRuns(){
+  document.getElementById('amzn-runs')?.remove();
+  const d = document.createElement('div'); d.id = 'amzn-runs';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:10071;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh';
+  d.onclick = () => d.remove();
+  d.innerHTML = `<div class="card" style="width:min(720px,95vw);max-height:84vh;overflow:auto;padding:14px" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>📋 التدويرات السابقة</b><button class="btn btn-sm" onclick="document.getElementById('amzn-runs').remove()">✕</button></div>
+    <div id="amzn-runs-b" style="font-size:13px">⏳</div></div>`;
+  document.body.appendChild(d);
+  const r = await apiFetch('/api/amz/new/scopes').catch(e => ({ error: e.message }));
+  const b = $('amzn-runs-b'); if(!b) return;
+  if(!r || r.error){ b.innerHTML = `<span style="color:#b91c1c">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
+  const f = n => Number(n || 0).toLocaleString('en-US');
+  b.innerHTML = (r.runs || []).length ? `<table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th style="text-align:right">التدوير</th><th>الوقت</th><th>أصناف</th><th>✅ نعرضه</th><th>🔐 موافقة</th><th>🔍 مالقيناهوش</th><th></th></tr></thead><tbody>
+    ${r.runs.map(x => `<tr><td>${escapeHtml(x.label || '—')}${x.by_user ? `<div style="font-size:11px;color:var(--muted)">${escapeHtml(x.by_user)}</div>` : ''}</td><td style="white-space:nowrap">${_amzD(x.started)}</td><td style="text-align:center">${f(x.n)}</td>
+      ${x.s ? `<td style="text-align:center;color:#15803d;font-weight:700">${f(x.s.ok)}${x.s.with_stock_ok ? `<div style="font-size:11px;font-weight:400">${f(x.s.with_stock_ok)} برصيد</div>` : ''}</td><td style="text-align:center">${f(x.s.approval)}</td><td style="text-align:center">${f(x.s.not_found)}</td>`
+        : `<td colspan="3" style="text-align:center;color:${x.running ? 'var(--muted)' : '#b91c1c'}">${x.running ? '⏳ شغال' : x.error ? '❌ ' + escapeHtml(x.error) : '⚠️ اتقطع (restart)'}</td>`}
+      <td>${x.s || x.running ? `<button class="btn btn-sm" onclick="document.getElementById('amzn-runs').remove();amznScopeWatch('${x.id}',${Number(x.n) || 0})">افتح</button>` : ''}</td></tr>`).join('')}
+    </tbody></table>` : '<div style="color:var(--muted)">لسه مفيش تدويرات</div>';
+}
 // 📋 v1313: ملخص التدوير — بيفضل يتابع لحد ما الفحص يخلص ويعرض النتيجة
 function amznScopeWatch(id, count){
   document.getElementById('amzn-sum')?.remove();
@@ -82334,7 +82356,7 @@ function amznScopeWatch(id, count){
     const S = r.summary, f = n => Number(n || 0).toLocaleString('en-US');
     const ST = { ok:['✅','نقدر نعرضه','#15803d','#ecfdf5'], approval:['🔐','محتاج موافقة الماركة','#b45309','#fffbeb'], not_eligible:['⛔','ممنوع علينا','#b91c1c','#fef2f2'], unknown:['❔','لقيناه — السماح لسه ماتفحصش','#475569','#f1f5f9'], on_amazon:['🅰️','معروض عندنا على أمازون أصلاً','#1d4ed8','#eff6ff'], not_found:['🔍','مالقيناهوش على أمازون','#6b7280','#f9fafb'] };
     const tile = k => S[k] ? `<div style="flex:1;min-width:120px;border-radius:10px;padding:8px 10px;background:${ST[k][3]};color:${ST[k][2]}"><div style="font-size:20px;font-weight:800">${f(S[k])}</div><div style="font-size:12px;font-weight:700">${ST[k][0]} ${ST[k][1]}</div></div>` : '';
-    b.innerHTML = `<div style="margin-bottom:8px">${r.label ? '«' + escapeHtml(r.label) + '» · ' : ''}<b>${f(S.total)}</b> صنف اتفحص${S.with_stock_ok ? ` · <b style="color:#15803d">${f(S.with_stock_ok)}</b> منهم نقدر نعرضه وعندنا منه رصيد` : ''}</div>
+    b.innerHTML = `<div style="margin-bottom:8px">${r.label ? '«' + escapeHtml(r.label) + '» · ' : ''}${r.ended ? _amzD(r.ended) + ' · ' : ''}<b>${f(S.total)}</b> صنف اتفحص${S.with_stock_ok ? ` · <b style="color:#15803d">${f(S.with_stock_ok)}</b> منهم نقدر نعرضه وعندنا منه رصيد` : ''}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">${['ok','approval','not_eligible','unknown','on_amazon','not_found'].map(tile).join('')}</div>
       <div style="font-size:12px;color:var(--muted);margin-bottom:8px">اتلقى بالباركود: ${f(S.by_barcode)} · بالاسم: ${f(S.by_name)}</div>
       <table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th style="text-align:right">الصنف</th><th>الحالة</th><th>ASIN</th><th>اتلقى بـ</th><th>رصيد العبور</th></tr></thead><tbody>
