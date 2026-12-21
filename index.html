@@ -2932,7 +2932,7 @@ tr:hover td{background:#fafbff}
     <div class="card"><div class="card-hd">
       <h3>📍 الطلبات بدون مندوب</h3>
       <span id="assign-count" style="font-size:12px;color:var(--muted)"></span>
-      <button id="amz-assign-btn" onclick="_assignAmzOnly=!_assignAmzOnly;renderAssignPage()" style="display:none;background:#ff9900;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px">🅰️ طلبات أمازون</button>
+      <button id="amz-assign-btn" onclick="amzAssignRun(this)" style="display:none;background:#ff9900;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px">🅰️ طلبات أمازون</button>
       <button id="bpk-btn" onclick="bpkOpen()" style="background:#e5e7eb;color:#475569;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px">🏪 طلبات المحل</button>
       <div id="batch-indicator" style="flex:1;text-align:center;padding:6px 12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;font-size:12px"></div>
       <button onclick="printBatchInvoices()" style="background:#6366f1;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer;margin-left:6px">🖨️ طباعة فواتير الدفعة</button>
@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1309';
+const UI_BUILD = 'v1310';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -16315,9 +16315,22 @@ let _assignAmzOnly = false;
 function amzAssignBtn(u){
   const b = $('amz-assign-btn'); if(!b) return;
   const n = u.filter(isAmzShip).length;
-  b.style.display = n || _assignAmzOnly ? '' : 'none';
-  b.style.background = _assignAmzOnly ? '#1e293b' : '#ff9900'; b.style.color = '#fff';
-  b.innerHTML = _assignAmzOnly ? `🅰️ أمازون بس (${n}) — ✕ اعرض الكل` : `🅰️ طلبات أمازون (${n}) — مش متوزعة`;
+  b.style.display = n ? '' : 'none';
+  b.style.background = '#ff9900'; b.style.color = '#fff';
+  b.title = 'يحط كل طلبات أمازون اللي مش متوزعة على مندوب «أمازون» في الدفعة الحالية';
+  b.innerHTML = `🅰️ أمازون (${n}) — دخّلهم الدفعة`;
+}
+// 🅰️ v1310: زرار واحد — كل طلبات أمازون المتاحة تتحط على مندوب «أمازون» في الدفعة الحالية
+async function amzAssignRun(btn){
+  if(btn) btn.disabled = true;
+  try{
+    const b = await ensureCurrentBatchAsync();
+    const r = await apiFetch('/api/amz/dist/run', 'POST', { batch: b?.code || null });
+    if(r?.error) throw new Error(r.error);
+    toast(r?.done ? `✅ ${r.done} طلب أمازون دخل الدفعة ${r.batch || ''}` : 'مفيش طلبات أمازون جاهزة للتوزيع', r?.done ? 'success' : 'info');
+    await loadOrders(); renderAssignPage();
+  }catch(e){ toast('❌ ' + e.message, 'error'); }
+  finally{ if(btn) btn.disabled = false; }
 }
 function renderAssignPage(){
   updateBatchIndicator();
