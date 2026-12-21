@@ -13277,7 +13277,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1310';
+const UI_BUILD = 'v1311';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -48374,6 +48374,21 @@ function scCount(){
   const p = scParts($('sc-body').value), em = /\p{Extended_Pictographic}/u.test($('sc-body').value);
   $('sc-cnt').innerHTML = `${p.chars} حرف · <b style="color:${p.parts > 1 ? '#b45309' : '#047857'}">${p.parts} رسالة للعميل</b> (${p.uni ? 'عربي: 70 حرف للرسالة، 67 لو أكتر' : 'إنجليزي: 160 حرف'})${em ? ' · ⚠️ الإيموجي بيتشال (SMS Misr مبيقبلوش)' : ''}`;
 }
+// 💰 v1311: رصيد SMS Misr — بالجنيه، وكام رسالة يكفي (لو سعر الرسالة متسجل في الإعدادات sms_msg_price)
+async function scBalance(btn){
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ بجيب الرصيد...'; }
+  try{
+    const r = await apiFetch('/api/sms/status?balance=1', 'GET');
+    let b = r?.balance, j = null; try{ j = JSON.parse(b); }catch(_){}
+    const egp = j && j.Balance != null ? Number(j.Balance) : (b && !isNaN(parseFloat(b)) ? parseFloat(b) : null);
+    if(egp == null) throw new Error(String(b || r?.error || 'مفيش رد من SMS Misr'));
+    const price = Number(r.msg_price) || 0;
+    const msgs = price > 0 ? Math.floor(egp / price) : null;
+    const txt = `💰 ${egp.toLocaleString('en-US', { maximumFractionDigits:2 })} ج` + (msgs != null ? ` ≈ ${msgs.toLocaleString('en-US')} رسالة` : '') + (j?.reserved ? ` · محجوز ${Number(j.reserved).toLocaleString('en-US')}` : '');
+    if(btn){ btn.textContent = txt; btn.title = (price > 0 ? `سعر الرسالة ${price} ج (من الإعدادات sms_msg_price)` : 'سجّل سعر الرسالة في الإعدادات (sms_msg_price) عشان يحسب عدد الرسايل') + ' · دوس تاني للتحديث'; }
+  }catch(e){ if(btn) btn.textContent = '💰 الرصيد ❌'; toast('❌ ' + e.message, 'error'); }
+  finally{ if(btn) btn.disabled = false; }
+}
 async function scPageLoad(){
   const r = await apiFetch('/api/sms/camps', 'GET'); if(!r || r.error){ $('sc-list').innerHTML = `<span style="color:var(--danger)">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
   _sc.d = r;
@@ -48382,7 +48397,8 @@ async function scPageLoad(){
   const chip = (t, c, b) => `<span style="font-size:11.5px;font-weight:700;border-radius:9px;padding:2px 9px;color:${c};background:${b}">${t}</span>`;
   $('sc-status').innerHTML = (r.on ? chip('🟢 SMS شغّال', '#047857', '#ecfdf5') : chip('🔴 SMS مقفول (sms_on)', '#b91c1c', '#fef2f2'))
     + (r.live ? chip('Live', '#1d4ed8', '#eff6ff') : chip('وضع التجربة', '#b45309', '#fffbeb'))
-    + chip(`🕙 بيتبعت من ${escapeHtml(r.hours)} ${r.in_hours ? '(دلوقتي ✓)' : '(دلوقتي برّه الساعات)'}`, '#475569', '#f1f5f9');
+    + chip(`🕙 بيتبعت من ${escapeHtml(r.hours)} ${r.in_hours ? '(دلوقتي ✓)' : '(دلوقتي برّه الساعات)'}`, '#475569', '#f1f5f9')
+    + `<button id="sc-bal" onclick="scBalance(this)" style="font-size:11.5px;font-weight:700;border-radius:9px;padding:2px 9px;color:#7c2d12;background:#fff7ed;border:1px solid #fed7aa;cursor:pointer;font-family:inherit">💰 الرصيد</button>`;
   _sc.lists = r.lists || []; _sc.sel = _sc.sel || new Set(); scListsDraw(); scSrcMode();
   scCount();
   const C = r.camps || [];
