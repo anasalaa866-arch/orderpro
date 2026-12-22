@@ -10366,6 +10366,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       </select>
       <button class="btn btn-ghost btn-sm" onclick="tpSelectAll(true)">☑️ حدد الكل</button>
       <button class="btn btn-ghost btn-sm" onclick="tpSelectAll(false)">⬜ إلغاء الكل</button>
+      <button class="btn btn-ghost btn-sm" onclick="tpDraftReset()" title="امسح تعديلاتك المحفوظة وارجع لاقتراح السيستم">↺ ابدأ من جديد</button>
     </div>
   </div>
 
@@ -13277,7 +13278,7 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1320';
+const UI_BUILD = 'v1321';
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -40222,6 +40223,7 @@ async function tpAnalyze(){
     _tpData = r;
     _tpSelected = {};
     _tpRemoved = {};                 // 🗑️ v905: خطة جديدة → المتشالين يتصفّروا
+    _tpDraftOn = false;
 
     // افتراضياً: حدد كل اللي محتاج تحويل وعنده مصدر كافي
     (r.plan || []).forEach(p => {
@@ -40229,6 +40231,10 @@ async function tpAnalyze(){
         _tpSelected[p.variant_id] = p.suggested_qty;
       }
     });
+    // 💾 v1321: لو فيه مسودة محفوظة لنفس الاتجاه نرجّعها
+    const _dr = tpDraftLoad();
+    _tpDraftOn = true;
+    if(_dr) setTimeout(() => toast('💾 رجّعنا آخر تعديلاتك على التحويل ده (' + new Date(_dr.at).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) + ') — «↺ ابدأ من جديد» يرجّع اقتراح السيستم', 'info', 6000), 300);
 
     tpUpdateStats();
     tpRender();
@@ -40261,7 +40267,35 @@ function tpUpdateStats(){
   tpUpdateSelectionUI();
 }
 
+// 💾 v1321: مسودة التحويل بتتحفظ على الجهاز لكل اتجاه (من → إلى) وبترجع لما تفتح نفس التحويل
+const TP_DRAFT_H = () => Math.max(1, Number(localStorage.getItem('tp_draft_hours')) || 24);
+function tpDraftKey(){ return _tpData?.from?.warehouse_id != null || _tpData?.to?.warehouse_id != null
+  ? 'tp_draft_' + (_tpData.from?.warehouse_id ?? document.getElementById('tp-from')?.value) + '_' + (_tpData.to?.warehouse_id ?? document.getElementById('tp-to')?.value)
+  : 'tp_draft_' + (document.getElementById('tp-from')?.value || '') + '_' + (document.getElementById('tp-to')?.value || ''); }
+let _tpDraftOn = false;   // بيتفعّل بعد ما الخطة تتحمّل (عشان التحميل نفسه مايكتبش فوق المسودة)
+function tpDraftSave(){
+  if(!_tpDraftOn || !_tpData) return;
+  try{ localStorage.setItem(tpDraftKey(), JSON.stringify({ at: Date.now(), sel: _tpSelected, rem: _tpRemoved })); }catch(e){}
+}
+function tpDraftClear(){ try{ localStorage.removeItem(tpDraftKey()); }catch(e){} }
+function tpDraftLoad(){
+  try{
+    const d = JSON.parse(localStorage.getItem(tpDraftKey()) || 'null');
+    if(!d) return false;
+    if(Date.now() - (d.at || 0) > TP_DRAFT_H() * 3600e3){ tpDraftClear(); return false; }
+    const ids = new Set((_tpData?.plan || []).map(p => String(p.variant_id)));
+    _tpSelected = {}; _tpRemoved = {};
+    for(const [k, v] of Object.entries(d.sel || {})) if(ids.has(String(k)) && Number(v) > 0) _tpSelected[k] = Number(v);
+    for(const k of Object.keys(d.rem || {})) if(ids.has(String(k))) _tpRemoved[k] = true;
+    return { at: d.at };
+  }catch(e){ return false; }
+}
+function tpDraftReset(){
+  if(!confirm('نرجّع الخطة زي ما السيستم اقترحها ونمسح التعديلات المحفوظة؟')) return;
+  tpDraftClear(); tpAnalyze();
+}
 function tpUpdateSelectionUI(){
+  tpDraftSave();
   const ids = Object.keys(_tpSelected).filter(k => (_tpSelected[k] || 0) > 0);
   const count = ids.length;
   const totalQty = ids.reduce((sum, k) => sum + (_tpSelected[k] || 0), 0);
@@ -40384,6 +40418,7 @@ function tpRemovedBar(){
   const bar = document.getElementById('tp-removed-bar');
   if(!bar) return;
   const n = Object.keys(_tpRemoved).length;
+  tpDraftSave();
   bar.innerHTML = n ? `<div style="margin-bottom:10px;background:#fef2f2;border:1px solid #fca5a5;
       color:#991b1b;border-radius:9px;padding:8px 12px;font-size:12px;display:flex;gap:9px;
       align-items:center;flex-wrap:wrap">
@@ -40631,6 +40666,7 @@ async function tpCreateBulkTransfer(){
           `رقم التحويل: ${r.transferNumber}\n\nالسبب: ${_errText(sh.error, 'مش معروف')}\n\n` +
           `التحويل موجود عندنا بحالة «قيد الانتظار» — تقدر تبعته لشوبيفاي تاني بعد ما تظبّط السبب.`);
       }
+      tpDraftClear(); _tpDraftOn = false;   // 💾 v1321: التحويل اتعمل → المسودة تتمسح
       toast(`✅ تم إنشاء التحويل: ${items.length} منتج · ${totalQty} قطعة`);
       // أعد التحليل عشان نشوف الأرصدة المحدّثة
       setTimeout(() => tpAnalyze(), 800);
