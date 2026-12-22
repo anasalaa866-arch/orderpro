@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>CAFELAX — اعرف السعر</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&family=Roboto:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root{ --red:#E63027; --ink:#111; --muted:#777; --bg:#fff; }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; background:var(--bg); color:var(--ink); font-family:Cairo, sans-serif; overflow:hidden; user-select:none; -webkit-user-select:none; }
+  .num{ font-family:Roboto, sans-serif; direction:ltr; unicode-bidi:isolate; }
+  #app{ height:100%; display:flex; flex-direction:column; }
+  header{ display:flex; align-items:center; justify-content:space-between; padding:2.2vh 4vw; border-bottom:1px solid #eee; }
+  header .logo{ font-family:Roboto, sans-serif; font-weight:900; font-size:4.2vh; letter-spacing:.06em; }
+  header .st{ font-size:1.8vh; color:var(--muted); display:flex; gap:1.2vw; align-items:center; }
+  .dot{ width:1.2vh; height:1.2vh; border-radius:50%; background:#16a34a; display:inline-block; }
+  .dot.off{ background:#f59e0b; }
+  main{ flex:1; display:flex; align-items:center; justify-content:center; padding:3vh 5vw; }
+  .idle{ text-align:center; }
+  .idle .ico{ font-size:16vh; line-height:1; margin-bottom:3vh; animation:pulse 2.4s ease-in-out infinite; }
+  .idle h1{ font-size:6.5vh; font-weight:900; }
+  .idle p{ font-size:3vh; color:var(--muted); margin-top:1vh; }
+  .idle .en{ font-family:Roboto, sans-serif; font-size:2.6vh; color:#aaa; margin-top:1.5vh; }
+  @keyframes pulse{ 0%,100%{ transform:scale(1); opacity:1 } 50%{ transform:scale(1.06); opacity:.75 } }
+  .res{ display:flex; align-items:center; gap:5vw; width:100%; max-width:1400px; }
+  .res .img{ flex:0 0 38%; aspect-ratio:1; display:flex; align-items:center; justify-content:center; background:#fafafa; border-radius:3vh; overflow:hidden; }
+  .res .img img{ max-width:92%; max-height:92%; object-fit:contain; }
+  .res .img .ph{ font-size:14vh; opacity:.25; }
+  .res .info{ flex:1; min-width:0; }
+  .res .t{ font-family:Roboto, Cairo, sans-serif; font-size:4.6vh; font-weight:700; line-height:1.25; direction:ltr; text-align:left; }
+  .res .v{ font-family:Roboto, Cairo, sans-serif; font-size:3vh; color:var(--muted); margin-top:1vh; direction:ltr; text-align:left; }
+  .res .price{ margin-top:4vh; display:flex; align-items:baseline; gap:2vw; justify-content:flex-start; direction:ltr; }
+  .res .price .now{ font-family:Roboto, sans-serif; font-size:13vh; font-weight:900; color:var(--red); line-height:1; }
+  .res .price .cur{ font-size:4vh; font-weight:700; color:var(--red); }
+  .res .price .was{ font-family:Roboto, sans-serif; font-size:5vh; color:#999; text-decoration:line-through; }
+  .res .save{ display:inline-block; margin-top:2vh; background:var(--red); color:#fff; font-weight:700; font-size:3vh; padding:.8vh 2.2vw; border-radius:99px; }
+  .nf{ text-align:center; }
+  .nf .ico{ font-size:12vh; }
+  .nf h2{ font-size:5.5vh; font-weight:900; margin-top:2vh; }
+  .nf p{ font-size:3vh; color:var(--muted); margin-top:1vh; }
+  .nf .code{ font-family:Roboto, sans-serif; color:#bbb; font-size:2.4vh; margin-top:2vh; }
+  footer{ height:.8vh; background:#f1f1f1; }
+  footer i{ display:block; height:100%; width:0; background:var(--red); }
+  #scan{ position:fixed; opacity:0; pointer-events:none; left:-1000px; top:0; width:10px; }
+  .setup{ max-width:640px; width:100%; text-align:center; }
+  .setup h2{ font-size:4vh; margin-bottom:3vh; }
+  .setup button{ display:block; width:100%; margin:1.2vh 0; padding:2.2vh; font-family:Cairo, sans-serif; font-size:3vh; font-weight:700; border:2px solid #111; background:#fff; border-radius:2vh; cursor:pointer; }
+  .setup button:active{ background:#111; color:#fff; }
+  .setup .err{ color:var(--red); font-size:2.4vh; margin-top:2vh; }
+  .manual{ position:fixed; left:2vw; bottom:3vh; font-size:2vh; color:#ccc; background:none; border:none; cursor:pointer; font-family:Cairo, sans-serif; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">CAFELAX</div>
+    <div class="st"><span id="st-store"></span><span id="st-count" class="num"></span><span class="dot" id="st-dot" title=""></span></div>
+  </header>
+  <main id="main"></main>
+  <footer><i id="bar"></i></footer>
+</div>
+<input id="scan" autocomplete="off" inputmode="none">
+<button class="manual" id="manual" title="كتابة الباركود يدوي">⌨️</button>
+<script>
+(function(){
+  'use strict';
+  // 🖥️ شاشة «اعرف السعر» — CAFELAX
+  //   ?api=   عنوان السيرفر (الافتراضي سيرفر OrderPro)
+  //   ?store= رقم المحل (لو مش موجود بتسأل أول مرة وتفتكره)
+  //   ?hold=  ثواني عرض السعر قبل ما ترجع للشاشة الأساسية (افتراضي 10)
+  //   ?sync=  دقايق تحديث الأسعار (افتراضي 5)
+  //   ?reset=1 تنسى المحل المحفوظ
+  var Q = new URLSearchParams(location.search);
+  var API = String(Q.get('api') || 'https://orderpro-backend-production.up.railway.app').replace(/\/+$/, '');
+  var HOLD = Math.max(3, Number(Q.get('hold')) || 10) * 1000;
+  var SYNC = Math.max(1, Number(Q.get('sync')) || 5) * 60000;
+  var LS = 'cfx_pc_';
+  if(Q.get('reset')) { try{ localStorage.removeItem(LS + 'store'); localStorage.removeItem(LS + 'store_name'); }catch(e){} }
+  var store = Q.get('store') || ls('store') || '';
+  var storeName = ls('store_name') || '';
+  var items = [], index = new Map(), etag = '', lastSync = 0, online = false, timer = null, barT = null;
+
+  var $ = function(id){ return document.getElementById(id); };
+  var main = $('main'), scan = $('scan');
+  function ls(k, v){ try{ if(v === undefined) return localStorage.getItem(LS + k); if(v === null) localStorage.removeItem(LS + k); else localStorage.setItem(LS + k, v); }catch(e){ return null; } }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function fmt(n){ n = Number(n) || 0; return n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+  function norm(c){ return String(c || '').replace(/\s/g, '').replace(/[٠-٩]/g, function(d){ return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }); }
+
+  // ── تخزين الكتالوج على الجهاز (IndexedDB) عشان يشتغل لو النت وقع ──
+  function idb(){ return new Promise(function(res, rej){ var r = indexedDB.open('cfx_pc', 1); r.onupgradeneeded = function(){ r.result.createObjectStore('kv'); }; r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ rej(r.error); }; }); }
+  function dbGet(k){ return idb().then(function(db){ return new Promise(function(res){ var t = db.transaction('kv').objectStore('kv').get(k); t.onsuccess = function(){ res(t.result); }; t.onerror = function(){ res(null); }; }); }).catch(function(){ return null; }); }
+  function dbSet(k, v){ return idb().then(function(db){ return new Promise(function(res){ var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = function(){ res(true); }; tx.onerror = function(){ res(false); }; }); }).catch(function(){ return false; }); }
+
+  function build(list){
+    items = list || []; index = new Map();
+    for(var i = 0; i < items.length; i++){ var c = items[i].c || []; for(var j = 0; j < c.length; j++){ var k = norm(c[j]); if(k && !index.has(k)) index.set(k, items[i]); } }
+    status();
+  }
+  function status(){
+    $('st-store').textContent = storeName || '';
+    $('st-count').textContent = items.length ? items.length.toLocaleString('en-US') + ' صنف' : '';
+    var d = $('st-dot'); d.className = 'dot' + (online ? '' : ' off');
+    d.title = online ? 'متصل — آخر تحديث ' + (lastSync ? new Date(lastSync).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) : '') : 'من غير نت — شغال بالأسعار المحفوظة';
+  }
+
+  function sync(){
+    var h = {}; if(etag && items.length) h['If-None-Match'] = etag;
+    return fetch(API + '/api/price-check/catalog?store=' + encodeURIComponent(store || ''), { headers: h, cache: 'no-store' })
+      .then(function(r){
+        if(r.status === 304){ online = true; lastSync = Date.now(); status(); return; }
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        var et = r.headers.get('ETag') || '';
+        return r.json().then(function(d){
+          if(!d || !Array.isArray(d.items)) throw new Error('bad');
+          etag = et; online = true; lastSync = Date.now(); build(d.items);
+          dbSet('cat_' + (store || '0'), { etag: et, at: lastSync, items: d.items });
+        });
+      })
+      .catch(function(){ online = false; status(); });
+  }
+
+  function lookupRemote(code){
+    return fetch(API + '/api/price-check/lookup?barcode=' + encodeURIComponent(code) + '&store=' + encodeURIComponent(store || ''), { cache: 'no-store' })
+      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){ return d && d.found ? d.item : null; }).catch(function(){ return null; });
+  }
+
+  // ── الشاشات ──
+  function idle(){
+    clearTimeout(timer); bar(0);
+    main.innerHTML = '<div class="idle"><div class="ico">🔍</div><h1>اعرف السعر</h1><p>قرّب باركود المنتج من الماسح</p><div class="en">Scan the barcode to check the price</div></div>';
+    focus();
+  }
+  function bar(ms){
+    var b = $('bar'); clearTimeout(barT);
+    b.style.transition = 'none'; b.style.width = ms ? '100%' : '0';
+    if(ms){ void b.offsetWidth; b.style.transition = 'width ' + ms + 'ms linear'; b.style.width = '0'; }
+  }
+  function show(it, code){
+    clearTimeout(timer);
+    if(!it){
+      main.innerHTML = '<div class="nf"><div class="ico">🤔</div><h2>المنتج ده مش لاقيينه</h2><p>اسأل حد من الفريق وهيساعدك</p><div class="code">' + esc(code) + '</div></div>';
+    } else {
+      var was = Number(it.w) > Number(it.p) ? Number(it.w) : 0;
+      var pct = was ? Math.round((1 - Number(it.p) / was) * 100) : 0;
+      main.innerHTML = '<div class="res">' +
+        '<div class="img">' + (it.i ? '<img src="' + esc(it.i) + '" alt="" onerror="this.replaceWith(Object.assign(document.createElement(\'div\'),{className:\'ph\',textContent:\'☕\'}))">' : '<div class="ph">☕</div>') + '</div>' +
+        '<div class="info"><div class="t">' + esc(it.t) + '</div>' + (it.v ? '<div class="v">' + esc(it.v) + '</div>' : '') +
+        '<div class="price"><span class="now">' + fmt(it.p) + '</span><span class="cur">EGP</span>' + (was ? '<span class="was">' + fmt(was) + '</span>' : '') + '</div>' +
+        (pct > 0 ? '<div class="save">وفّر <span class="num">' + pct + '%</span></div>' : '') + '</div></div>';
+    }
+    bar(HOLD); timer = setTimeout(idle, HOLD); focus();
+  }
+  function handle(raw){
+    var code = norm(raw); if(!code) return;
+    var it = index.get(code);
+    if(it) return show(it, code);
+    // صنف جديد مش في النسخة المحلية — نسأل السيرفر
+    main.innerHTML = '<div class="idle"><div class="ico" style="animation:none">⏳</div><p>بندوّر…</p></div>';
+    lookupRemote(code).then(function(r){ show(r, code); });
+  }
+
+  // ── الماسح (كيبورد): بيكتب الأرقام وبعدها Enter ──
+  var buf = '', bufT = null;
+  function focus(){ try{ if(document.activeElement !== scan) scan.focus({ preventScroll: true }); }catch(e){} }
+  document.addEventListener('keydown', function(e){
+    if(!store) return;
+    if(e.key === 'Enter'){ e.preventDefault(); var v = buf || scan.value; buf = ''; scan.value = ''; if(v) handle(v); return; }
+    if(e.key && e.key.length === 1){ buf += e.key; clearTimeout(bufT); bufT = setTimeout(function(){ if(buf.length >= 6){ var v = buf; buf = ''; scan.value = ''; handle(v); } else { buf = ''; scan.value = ''; } }, 400); }
+  });
+  scan.addEventListener('input', function(){ /* الكتابة بتتجمع من keydown */ });
+  document.addEventListener('click', focus);
+  setInterval(focus, 2000);
+  $('manual').addEventListener('click', function(e){ e.stopPropagation(); var v = prompt('اكتب الباركود'); if(v) handle(v); });
+
+  // ── اختيار المحل أول مرة ──
+  function setup(){
+    main.innerHTML = '<div class="setup"><h2>أنهي محل؟</h2><div id="sl">⏳</div></div>';
+    fetch(API + '/api/price-check/stores').then(function(r){ return r.json(); }).then(function(d){
+      var s = (d && d.stores) || [];
+      if(!s.length) throw new Error('مفيش محلات');
+      if(s.length === 1) return pick(s[0]);
+      $('sl').innerHTML = s.map(function(x){ return '<button data-id="' + esc(x.id) + '" data-n="' + esc(x.name) + '">' + esc(x.name) + '</button>'; }).join('');
+      [].forEach.call($('sl').querySelectorAll('button'), function(b){ b.onclick = function(){ pick({ id: b.dataset.id, name: b.dataset.n }); }; });
+    }).catch(function(e){ $('sl').innerHTML = '<div class="err">مش قادر أوصل للسيرفر — اتأكد من النت</div><button onclick="location.reload()">جرّب تاني</button>'; });
+  }
+  function pick(s){ store = String(s.id); storeName = s.name || ''; ls('store', store); ls('store_name', storeName); start(); }
+
+  function start(){
+    idle();
+    dbGet('cat_' + (store || '0')).then(function(c){ if(c && c.items){ etag = c.etag || ''; lastSync = c.at || 0; build(c.items); } status(); return sync(); });
+    setInterval(sync, SYNC);
+    window.addEventListener('online', sync);
+  }
+
+  if(store){
+    if(!storeName) fetch(API + '/api/price-check/stores').then(function(r){ return r.json(); }).then(function(d){ var m = ((d && d.stores) || []).find(function(x){ return String(x.id) === String(store); }); if(m){ storeName = m.name; ls('store_name', storeName); status(); } }).catch(function(){});
+    start();
+  } else setup();
+  // تحديث الصفحة نفسها مرة في اليوم الساعة 4 الفجر (لو فيه نسخة جديدة)
+  setInterval(function(){ var d = new Date(); if(d.getHours() === 4 && d.getMinutes() < 6 && online) location.reload(); }, 5 * 60000);
+})();
+</script>
+</body>
+</html>
