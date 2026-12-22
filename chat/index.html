@@ -110,6 +110,15 @@ body.chat-open #main{display:flex}
 .recbar .hint{flex:1;color:var(--mu);font-size:13px;text-align:center}
 .recbar.cancel .hint{color:#ea0038;font-weight:600}
 .botp{background:var(--hd);padding:8px 12px 0;flex:none}
+.actp{background:var(--hd);padding:6px 12px 0;flex:none;display:flex;gap:6px;overflow-x:auto;align-items:center;scrollbar-width:none}.actp::-webkit-scrollbar{display:none}.actp[hidden]{display:none}
+.actp button{border:1px solid #86efac;background:#ecfdf5;color:#15803d;border-radius:14px;padding:5px 11px;font-size:12.5px;font-weight:600;white-space:nowrap;flex:none}
+.actp button.m{border-color:transparent;background:var(--side);color:var(--tx);font-weight:400}
+.acts .al{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.acts .al button{border:1px solid #d1d7db;background:transparent;color:inherit;border-radius:14px;padding:6px 11px;font-size:13px}
+.acts .al button.s{border-color:#86efac;background:#ecfdf5;color:#15803d;font-weight:700}.acts .al button[disabled]{opacity:.4}
+.acts input,.acts select{width:100%;border:1px solid #d1d7db;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:14px;background:transparent;color:inherit}
+.acts .w{background:#fffbeb;color:#92400e;border-radius:8px;padding:6px 9px;font-size:13px;margin-top:6px}
+.acts .bb{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}.acts .bb button{border:none;border-radius:16px;padding:8px 16px;font-size:14px;background:#e9edef;color:#111b21}.acts .bb button.p{background:var(--g);color:#fff}
+.acts .pi{display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid #e9edef;cursor:pointer;font-size:13px}.acts .pi img{width:34px;height:34px;object-fit:cover;border-radius:5px}.acts .pi.on{background:#dcfce7;color:#111b21}
 .botc{background:var(--bot);color:var(--bott);border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.6;max-height:40vh;overflow-y:auto}
 .botc .h{display:flex;align-items:center;gap:6px;font-weight:600;font-size:13px;margin-bottom:4px}
 .botc .t{white-space:pre-wrap}
@@ -226,6 +235,7 @@ body.chat-open #main{display:flex}
       <div class="ord" id="c-ord" hidden></div>
       <div class="msgs" id="msgs"></div>
       <div id="c-bars"></div>
+      <div class="actp" id="actp" hidden></div>
       <div class="botp" id="readyp" hidden></div>
       <div class="botp" id="botp" hidden></div>
       <div class="qr" id="qr"></div>
@@ -373,7 +383,7 @@ function renderList(){
 
 async function openChat(id, fromPop){
   if(S.rec) recStop(true);
-  S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true;
+  S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true; S.act = null; S.actOrd = null; $('actp').hidden = true;
   $('msgs').innerHTML = '<div class="empty">⏳</div>'; $('c-name').textContent = ''; $('c-sub').textContent = ''; $('c-ord').hidden = true; $('c-bars').innerHTML = ''; $('qr').innerHTML = ''; $('botp').hidden = true; $('b-bot').hidden = true;
   const li = S.list.find(x => x.wa_id === S.cur); if(li){ $('c-name').textContent = chIco(li.channel) + nameOf(li); li.unread = 0; }
   view('chat'); renderList();
@@ -383,7 +393,7 @@ async function openChat(id, fromPop){
     const r = await api(`/api/wa/conversations/${S.cur}/messages`);
     if(S.cur !== String(id)) return;
     S.proofs = r.proofs || {}; S.msgs = {}; S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); $('msgs').innerHTML = ''; $('msgs').dataset.day = ''; $('msgs').dataset.lastDir = ''; S.lastEv = 0; addMsgs(mergeEv(r.messages || [], r.events), true);
-    markRead(); botAuto();
+    markRead(); botAuto(); actLoad();
   }catch(e){ $('msgs').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   clearInterval(S.ci); S.ci = setInterval(() => { if(!document.hidden) pollChat(); }, 3000);
   sendIcon(); if(desk()) $('txt').focus();
@@ -699,7 +709,7 @@ async function pollChat(){
     for(const u of r.status_updates || []){ const e = document.querySelector(`[data-st="${u.id}"]`); if(e) e.innerHTML = TICK[u.status] || ''; }
     for(const v of r.revokes || []){ const m = (S.msgs || {})[v.id]; if(m && !m.revoked_at){ m.revoked_at = v.revoked_at;
       const el = document.querySelector(`.ln[data-id="${v.id}"] .m`); if(el && !el.querySelector('.rev')){ const meta = el.querySelector('.meta'); meta ? meta.insertAdjacentHTML('beforebegin', revTag(m)) : el.insertAdjacentHTML('beforeend', revTag(m)); } } }
-    if(ins){ markRead(); botAuto(); }
+    if(ins){ markRead(); botAuto(); actLoad(); }
   }catch(_){}
 }
 function markRead(){ if(S.cur) api(`/api/wa/conversations/${S.cur}/read`, { method:'POST', body:{} }).catch(() => {}); }
@@ -852,6 +862,113 @@ async function botUse(send){
   if(S.ai?.suggest) S.ai.suggest.used = true;
   $('botp').hidden = true; S.bot = null;
   if(send) await sendText(); else t.focus();
+}
+
+// ⚡ v29: أزرار Lax Bot — إجراءات على الطلب من جوه المحادثة (نفس اللي في OrderPro)
+async function actLoad(){
+  const id = S.cur; if(!id) return;
+  try{ const r = await api(`/api/wa/actions/${id}${S.actOrd ? '?order=' + encodeURIComponent(S.actOrd) : ''}`); if(S.cur !== id) return; S.act = r && r.on ? r : null; }catch(_){ S.act = null; }
+  actRender();
+}
+const actNo = o => String(o || '').replace(/^SH-/, '');
+function actRender(){
+  const p = $('actp'), d = S.act; if(!d){ p.hidden = true; return; }
+  const sug = d.actions.filter(a => a.sug);
+  p.hidden = false;
+  p.innerHTML = `<button class="m" onclick="actAll()">⚡ ${d.order ? 'طلب <bdi dir="ltr">' + esc(actNo(d.order)) + '</bdi>' : 'Lax Bot'} ▾</button>` + sug.map(a => `<button onclick="actGo('${a.k}')">${a.i} ${esc(a.l)}</button>`).join('');
+}
+function actAll(){
+  const d = S.act; if(!d) return;
+  const ord = d.orders.length ? `<select onchange="S.actOrd=this.value;actLoad().then(()=>actAll())">${d.orders.map(o => `<option value="${esc(o.id)}" ${o.id === d.order ? 'selected' : ''}>${esc(actNo(o.id))} · ${Number(o.total).toLocaleString('en-US')} ج · ${esc(o.status || '')}${o.delivery_type === 'pickup' ? ' · 🏪' : ''}</option>`).join('')}</select>` : '<div style="font-size:13px;opacity:.7">مفيش طلبات على الرقم ده</div>';
+  sheet(`<div class="acts"><b>⚡ Lax Bot — إجراءات</b>${ord}
+    <div class="al">${d.actions.map(a => `<button class="${a.sug ? 's' : ''}" ${a.off ? 'disabled' : ''} title="${esc(a.off || '')}" onclick="actGo('${a.k}')">${a.i} ${esc(a.l)}</button>`).join('')}</div>
+    ${d.actions.some(a => a.off) ? `<div style="font-size:12px;opacity:.7">${d.actions.filter(a => a.off).map(a => `${a.i} ${esc(a.l)}: ${esc(a.off)}`).join('<br>')}</div>` : ''}</div>`);
+}
+function actPut(text){ if(!text) return; const t = $('txt'); t.value = text; autoH(t); sendIcon(); t.focus(); }
+async function actCall(k, kind, body){
+  const id = S.cur;
+  return api(`/api/wa/actions/${id}/${k}/${kind}`, { method:'POST', body:{ order:S.act?.order, ...(body || {}) } });
+}
+async function actRun(k, body){
+  const id = S.cur;
+  try{ const r = await actCall(k, 'run', body); if(S.cur !== id) return r;
+    if(r.msg) toast(r.msg, 5000); (r.warn || []).forEach((w, i) => setTimeout(() => toast(w, 7000), 1500 * (i + 1)));
+    if(r.text) actPut(r.text);
+    actLoad(); return r; }
+  catch(e){ toast('❌ ' + e.message, 6000); return null; }
+}
+const actW = W => (W || []).map(w => `<div class="w">${esc(w)}</div>`).join('');
+const actIn = (id, ph, v, t) => `<input id="${id}" dir="auto" type="${t || 'text'}" placeholder="${esc(ph)}" value="${esc(v || '')}">`;
+function actDlg(title, inner, okL, onOk){
+  sheet(`<div class="acts"><b>${title}</b>${inner}<div class="bb"><button onclick="closeSheet()">رجوع</button><button class="p" id="act-ok">${okL}</button></div></div>`);
+  $('act-ok').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = '⏳'; const ok = await onOk(); if(ok !== false) closeSheet(); else { b.disabled = false; b.textContent = okL; } };
+}
+function actProd(){
+  return `<input id="act-pq" dir="auto" placeholder="🔍 اسم الصنف أو SKU…" oninput="clearTimeout(window._actPT);window._actPT=setTimeout(()=>actProdQ(this.value),300)"><div id="act-pr" style="max-height:220px;overflow:auto;margin-top:6px"></div><input type="hidden" id="act-vid">`;
+}
+async function actProdQ(q){
+  const el = $('act-pr'); if(!el) return; if(String(q).trim().length < 2){ el.innerHTML = ''; return; }
+  try{ const r = await api('/api/wa/actions-products?q=' + encodeURIComponent(q));
+    el.innerHTML = (r.items || []).map(p => `<div class="pi" onclick="document.querySelectorAll('.acts .pi').forEach(x=>x.classList.remove('on'));this.classList.add('on');$('act-vid').value='${esc(p.vid)}';window._actPick&&window._actPick()">${p.img ? `<img src="${esc(p.img)}" alt="">` : ''}<div style="flex:1">${esc(p.t)}${p.vt ? ' — ' + esc(p.vt) : ''}</div><div style="white-space:nowrap">${Number(p.price).toLocaleString('en-US')} · <span style="color:${p.stock > 0 ? '#15803d' : '#dc2626'}">${p.stock > 0 ? 'متاح ' + p.stock : 'خلصان'}</span></div></div>`).join('') || '<div style="opacity:.6;font-size:13px">مفيش</div>';
+  }catch(e){ el.textContent = e.message; }
+}
+async function actGo(k){
+  const d = S.act; if(!d || S.actBusy) return; const a = d.actions.find(x => x.k === k); if(!a) return;
+  if(a.off){ toast(a.off, 4000); return; }
+  const no = actNo(d.order); S.actBusy = true; closeSheet();
+  try{
+    if(k === 'status' || k === 'invoice'){ await actRun(k); return; }
+    if(k === 'code_check'){
+      let r = await actRun(k); if(!r) return;
+      if(r.need_code){ const c = prompt('مالقيتش كود في رسايل العميل — اكتب الكود:'); if(!c) return; r = await actRun(k, { code:c.trim() }); }
+      if(r?.lines) sheet(`<div class="acts"><b>🎟️ ${esc(r.code || '')}</b><div style="white-space:pre-wrap;margin-top:8px">${esc(r.lines.join('\n'))}</div><div style="font-size:12px;opacity:.7;margin-top:6px">الرد اتحط في خانة الكتابة — راجعه وابعته</div><div class="bb"><button onclick="closeSheet()">تمام</button></div></div>`);
+      return;
+    }
+    let p;
+    if(k === 'address'){
+      toast('📍 بطلّع العنوان من الشات…', 3000);
+      try{ p = await actCall(k, 'preview'); }catch(e){ toast('❌ ' + e.message, 6000); return; }
+      actDlg(`📍 تعديل عنوان طلب ${esc(no)}`, `<div style="font-size:12.5px;opacity:.75;margin-top:6px">الحالي: ${esc(p.current || '—')}</div>
+        <div style="font-size:12.5px;margin-top:6px;color:${p.found ? '#15803d' : '#b45309'}">${p.found ? '🤖 ده اللي فهمته من الشات — راجعه:' : '🤖 مالقيتش عنوان جديد واضح — اكتبه بإيدك'}</div>
+        ${actIn('act-a1', 'الشارع ورقم العمارة', p.suggest?.addr1)}${actIn('act-a2', 'الدور / الشقة / علامة مميزة', p.suggest?.addr2)}${actIn('act-city', 'المنطقة / المدينة', p.suggest?.city)}${actW(p.warn)}`,
+        '✅ عدّل', async () => !!(await actRun(k, { addr1:$('act-a1').value, addr2:$('act-a2').value, city:$('act-city').value, loc:p.loc })));
+      return;
+    }
+    if(k === 'restock'){
+      actDlg('🔔 بلّغه لما يتوفر', `<div style="font-size:13px;margin:6px 0">اختار الصنف اللي العميل مستنيه:</div>${actProd()}`, '🔔 سجّل',
+        async () => { const v = $('act-vid').value; if(!v){ toast('اختار الصنف'); return false; } return !!(await actRun(k, { vid:v })); });
+      return;
+    }
+    if(k === 'add_item'){
+      window._actPick = async () => { try{ const p = await actCall(k, 'preview', { vid:$('act-vid').value, qty:$('act-q').value }); if($('act-pv')) $('act-pv').innerHTML = esc(p.msg || '') + actW(p.warn); }catch(e){} };
+      actDlg(`➕ ضيف صنف على طلب ${esc(no)}`, `${actProd()}<div style="display:flex;gap:8px;align-items:center;margin-top:6px">الكمية <input id="act-q" type="number" min="1" value="1" style="width:90px;margin:0" oninput="window._actPick()"></div><div id="act-pv" style="font-size:13px;margin-top:8px"></div>`,
+        '➕ ضيف', async () => { const v = $('act-vid').value; if(!v){ toast('اختار الصنف'); return false; } return !!(await actRun(k, { vid:v, qty:$('act-q').value })); });
+      return;
+    }
+    if(k === 'edit_qty'){
+      toast('⏳ بجيب أصناف الطلب…', 2500);
+      try{ p = await actCall(k, 'preview'); }catch(e){ toast('❌ ' + e.message, 6000); return; }
+      window._actEq = async () => { const v = $('act-l').value, q = $('act-q').value; try{ const r = await actCall(k, 'preview', { vid:v, qty:q }); if($('act-pv')) $('act-pv').innerHTML = esc(r.msg || '') + actW(r.warn); }catch(e){ if($('act-pv')) $('act-pv').textContent = e.message; } };
+      actDlg(`➖ تعديل أصناف طلب ${esc(no)}`, `<select id="act-l" onchange="const o=this.selectedOptions[0];$('act-q').max=o.dataset.q-1;$('act-q').value=0;window._actEq()">${(p.lines || []).map(l => `<option value="${esc(l.vid)}" data-q="${l.q}">${esc(l.t)} × ${l.q}</option>`).join('')}</select>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px">الكمية الجديدة <input id="act-q" type="number" min="0" value="0" style="width:90px;margin:0" oninput="window._actEq()"><span style="font-size:12px;opacity:.7">0 = يتشال</span></div><div id="act-pv" style="font-size:13px;margin-top:8px"></div>`,
+        '✅ عدّل', async () => !!(await actRun(k, { vid:$('act-l').value, qty:$('act-q').value })));
+      setTimeout(() => { const o = $('act-l')?.selectedOptions[0]; if(o){ $('act-q').max = o.dataset.q - 1; window._actEq(); } }, 0);
+      return;
+    }
+    if(k === 'comp'){
+      try{ p = await actCall(k, 'preview', { amount:0 }); }catch(e){ toast('❌ ' + e.message, 6000); return; }
+      actDlg('🎁 كود تعويض', `<div style="font-size:13px;margin-top:6px">${esc(String(p.msg || '').replace('؟ جنيه', 'X جنيه'))}</div>${actIn('act-amt', 'القيمة بالجنيه', '', 'number')}<div style="font-size:12px;opacity:.7;margin-top:4px">أقصى قيمة من غير المدير: ${Number(p.max)} جنيه</div>`,
+        '🎁 اعمل الكود', async () => !!(await actRun(k, { amount:$('act-amt').value })));
+      return;
+    }
+    try{ p = await actCall(k, 'preview'); }catch(e){ toast('❌ ' + e.message, 6000); return; }
+    let extra = '', body = () => ({});
+    if(k === 'cancel'){ extra = actIn('act-r', 'سبب الإلغاء (اختياري)'); body = () => ({ reason:$('act-r').value }); }
+    if(k === 'return'){ extra = `<select id="act-kind"><option value="return">↩️ مرتجع</option><option value="exchange">🔁 استبدال</option></select>${actIn('act-items', 'الأصناف (اختياري)')}${actIn('act-r', 'السبب')}`;
+      body = () => ({ kind:$('act-kind').value, items:$('act-items').value, reason:$('act-r').value }); }
+    if(k === 'courier_call' || k === 'escalate'){ extra = actIn('act-note', 'ملاحظة (اختياري)'); body = () => ({ note:$('act-note').value }); }
+    actDlg(`${a.i} ${esc(a.l)}${d.order && k !== 'escalate' ? ' — طلب ' + esc(no) : ''}`, `<div style="font-size:13.5px;margin-top:6px">${esc(p.msg || '')}</div>${actW(p.warn)}${extra}`, '✅ تأكيد', async () => !!(await actRun(k, body())));
+  } finally { S.actBusy = false; }
 }
 
 // ── الإشعارات ──
