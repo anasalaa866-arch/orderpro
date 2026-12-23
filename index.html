@@ -13308,7 +13308,7 @@ const PAGE_T={'bx-orders':'🧾 طلبات بيتلاكس','bx-products':'🏠 �
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1328';
+const UI_BUILD = 'v1329';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -47499,8 +47499,17 @@ function _poStockHtml(item){
   if(!sold && !whs.length && !bats.length && !ord && !item.shopify_status) return '';
 
   // 📈 v1140: المعدل الجديد (أيام التوفّر، 7+30 بالوزن) — ولو مش متاح نرجع لـ «آخر 30 يوم ÷ 30» ونعلّم «تقريبي»
-  const vel = item.vel && (item.vel.days > 0 || item.vel.rate > 0) ? item.vel : null;
-  const perDay = vel ? Number(vel.rate) || 0 : sold / 30;
+  let vel = item.vel && (item.vel.days > 0 || item.vel.rate > 0) ? item.vel : null;
+  // 🐛 v1329: المعدل بيتحسب بليل لحد امبارح — صنف جديد اتباع النهارده/امبارح كان بيطلع «0.0/يوم · مفيش بيع» جنب «باع 4».
+  //   لو المعدل 0 وفيه بيع فعلي ← البيع ÷ أيام التوفّر من أول يوم دخل لحد النهارده (بالحد الأدنى للأيام زي الحساب الأصلي)
+  let fresh = null;
+  if(vel && !(Number(vel.rate) > 0) && sold > 0){
+    const f0 = vel.first_day ? new Date(vel.first_day + 'T00:00:00') : null;
+    const dIn = f0 ? Math.max(1, Math.floor((Date.now() - f0.getTime()) / 864e5) + 1) : 30;
+    fresh = { days: Math.min(30, dIn), rate: sold / Math.max(Number(vel.min_days) || 8, Math.min(30, dIn)) };
+    vel = null;
+  }
+  const perDay = fresh ? fresh.rate : vel ? Number(vel.rate) || 0 : sold / 30;
   const approx = !vel && sold > 0;
   const days = perDay > 0 ? Math.round(tot / perDay) : null;
   let dc = '#6d7175', dtxt = 'مفيش بيع';
@@ -47518,6 +47527,9 @@ function _poStockHtml(item){
       <span title="مبيعات آخر 30 يوم — أونلاين وكاشير" style="background:#f5f3ff;color:#5b21b6;border:1px solid #ddd6fe;border-radius:7px;padding:3px 8px;font-weight:800">
         📈 باع <b style="font-family:Roboto,sans-serif">${sold}</b> / 30 يوم
       </span>
+      ${fresh ? `<span title="المعدل المحسوب بليل لسه مالحقش بيع الأيام الأخيرة — ده تقدير: ${sold} قطعة ÷ ${Math.max(fresh.days, 8)} يوم (من أول ما الصنف دخل)" style="background:#ecfeff;color:#155e75;border:1px solid #a5f3fc;border-radius:7px;padding:3px 8px;font-weight:800">
+        📊 <b style="font-family:Roboto,sans-serif">${perDay >= 10 ? perDay.toFixed(0) : perDay.toFixed(1)}</b>/يوم · متوفّر من <b style="font-family:Roboto,sans-serif">${fresh.days}</b> يوم <span style="opacity:.7;font-weight:600">(تقديري)</span>
+      </span>` : ''}
       ${vel ? `<span title="معدل البيع في اليوم على أيام التوفّر بس — آخر 7 أيام توفّر ${Number(vel.r7).toFixed(2)}/يوم · آخر 30 يوم توفّر ${Number(vel.r30).toFixed(2)}/يوم · وزن الـ 7 أيام ${Math.round((vel.w7 ?? .5) * 100)}%" style="background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;border-radius:7px;padding:3px 8px;font-weight:800">
         📊 <b style="font-family:Roboto,sans-serif">${perDay >= 10 ? perDay.toFixed(0) : perDay.toFixed(1)}</b>/يوم · متوفّر <b style="font-family:Roboto,sans-serif">${vel.days}</b> من 30 يوم
       </span>` : ''}
