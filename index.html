@@ -9345,6 +9345,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
   <div class="modal" style="max-width:820px">
     <div class="modal-header">
       <h3 style="margin:0">📋 قوالب واتساب — حالتها عند Meta</h3>
+      <select id="wai-tpl-line" class="form-input" style="width:auto;font-size:12px" onchange="window._waTplLine=Number(this.value)||0;waiTplOpen()"><option value="0">كافيلاكس</option></select>
       <button class="modal-close" onclick="closeM('m-wai-tpl')">×</button>
     </div>
     <div class="modal-body" id="wai-tpl-body"></div>
@@ -13316,7 +13317,7 @@ const PAGE_T={'wa-lines':'📞 خطوط واتساب','bx-orders':'🧾 طلبا
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1333';
+const UI_BUILD = 'v1334';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -14525,6 +14526,7 @@ async function apiFetch(path, method='GET', body=null){
     //   فرسايل العميل الجديدة ماكانتش بتظهر غير لما تخرج وترجع. الـ 304 بتاعنا لسه شغال.
     const opts = { method, headers:{'Content-Type':'application/json'}, mode:'cors', cache:'no-store' };
     if(_opStore === 'beitlax') opts.headers['X-Op-Store'] = 'beitlax';   // 🏠 v1325: السيرفر بيحترمه في الصفحات اللي بتدعم بيتلاكس بس
+    if(window._waTplLine && /^\/api\/(wa\/templates|wf\/tpl|wf\/templates)/.test(path)) path += (path.includes('?') ? '&' : '?') + 'wa_line=' + window._waTplLine;   // 📞 v1334: قوالب البراند/الخط
     if(body) opts.body = JSON.stringify(body);
 
     // 🆕 v206: ابعت admin token (إذا كان متاح) — مطلوب لكل /api/* عدا /api/login
@@ -47888,6 +47890,8 @@ async function payAct(id, act, btn){
 // 📋 v1046: حالة القوالب
 async function waiTplOpen(){
   openM('m-wai-tpl'); const b = $('wai-tpl-body');
+  apiFetch('/api/wa/lines').then(r => { const sel = $('wai-tpl-line'); if(!sel || !r?.lines) return; const cur = window._waTplLine || 0;
+    sel.innerHTML = `<option value="0">${escapeHtml(r.main?.name || 'كافيلاكس')}</option>` + r.lines.filter(l => l.enabled && l.waba_id).map(l => `<option value="${l.n}" ${l.n === cur ? 'selected' : ''}>${escapeHtml(l.name)}</option>`).join(''); }).catch(() => {});
   b.innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">⏳ بسأل Meta…</div>';
   const r = await apiFetch('/api/wa/templates', 'GET');
   if(!r || r.error){ b.innerHTML = `<div style="color:#dc2626">❌ ${escapeHtml(r?.error || _errText(_apiLastErr, 'فشل'))}</div>`; return; }
@@ -64716,6 +64720,7 @@ async function wlLoad(){
         ${row('الرقم', l.display)}${row('Phone number ID', l.pid)}${row('WABA ID', l.waba_id)}${main ? '' : row('التوكن', (l.token_env || 'WA_TOKEN') + (l.token_set ? ' ✅' : ' ❌ مش في Railway'))}
         ${main ? '' : row('مين يشوفه', l.users || (l.store === 'beitlax' ? 'مستخدمين بيتلاكس' : 'كل موظفين الواتساب'))}${main ? '' : row('محادثات', l.chats)}
         ${sy.smb_app_state_sync_req ? row('طلب الكونتاكتس', sy.smb_app_state_sync_req.slice(0, 16).replace('T', ' ')) : ''}${sy.contacts_rx ? row('كونتاكتس وصلت', sy.contacts_rx) : ''}
+        ${l.store === 'beitlax' ? `<div style="grid-column:1/-1;margin-top:6px"><button class="btn btn-ghost btn-xs" onclick="wlBx()">🧾 تأكيد طلب BX — الحالة</button> <button class="btn btn-ghost btn-xs" onclick="wlBxTpl()">📤 ابعت قالب التأكيد لـ Meta</button> <span id="wl-bx" style="font-size:12px"></span></div>` : ''}
         ${sy.history_req ? row('طلب المحادثات القديمة', sy.history_req.slice(0, 16).replace('T', ' ')) : ''}${sy.history_rx ? row('رسايل قديمة وصلت', sy.history_rx) : ''}${sy.err ? row('⚠️ خطأ', sy.err) : ''}
       </div></div>`;
   };
@@ -64744,6 +64749,18 @@ async function wlSave(key){
   for(const k of ['name','color','display','pid','waba_id','token_env','users']) b[k] = g(k).value.trim();
   b.store = g('store').value; for(const k of ['coex','bot_on','enabled']) b[k] = g(k).checked;
   try{ await apiFetch('/api/wa/lines', 'POST', b); g('name').closest('[style*=position]')?.remove(); toast('✅ اتحفظ', 'success'); wlLoad(); }catch(e){ toast(e.message, 'error'); }
+}
+async function wlBx(){
+  const el = document.getElementById('wl-bx'); el.textContent = '⏳';
+  try{ const r = await apiFetch('/api/bx/wa/status');
+    el.innerHTML = [r.token_set ? '✅ التوكن' : '❌ WA_TOKEN_BEITLAX مش في Railway', r.secret_set ? '✅ App secret' : '❌ WA_APP_SECRET_BEITLAX مش في Railway',
+      r.template ? `القالب: ${escapeHtml(r.template.status)}${r.template.rejected_reason && r.template.rejected_reason !== 'NONE' ? ' (' + escapeHtml(r.template.rejected_reason) + ')' : ''}` : (r.error ? '⚠️ ' + escapeHtml(r.error) : 'القالب لسه مااتبعتش'),
+      (r.last || []).length ? `آخر ${r.last.length} رسايل: ${r.last.map(x => (x.error ? '❌' : '✅') + escapeHtml(x.order_id)).join(' ')}` : ''].filter(Boolean).join(' · ');
+  }catch(e){ el.textContent = e.message; }
+}
+async function wlBxTpl(){
+  if(!confirm('هيتبعت قالب «تأكيد الطلب» لـ Meta على حساب بيتلاكس للمراجعة (النص من الإعدادات: bx_wa_confirm_text). تكمّل؟')) return;
+  try{ const r = await apiFetch('/api/bx/wa/confirm-tpl', 'POST', {}); toast(r.ok ? '✅ اتبعت — مستني موافقة Meta' : '❌ ' + (r.error || ''), r.ok ? 'success' : 'error', 6000); wlBx(); }catch(e){ toast(e.message, 'error'); }
 }
 async function wlAct(key, act){
   if(act === 'sync_history' && !confirm('استيراد المحادثات القديمة بيتعمل مرة واحدة بس (Meta مش بتسمح بتكراره) — ولازم يبقى خلال 24 ساعة من ربط الرقم. تكمّل؟')) return;
