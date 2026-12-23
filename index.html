@@ -13318,7 +13318,7 @@ const PAGE_T={'wa-lines':'📞 خطوط واتساب','bx-orders':'🧾 طلبا
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1336';
+const UI_BUILD = 'v1337';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -48891,7 +48891,7 @@ function _wfSysDefs(){
       rm:_wfN('act', '🔔 تذكير بعد {{dep_remind_h}} ساعة', 'الساعات بتتحسب بره السكوت ({{dep_quiet}})', ['dep_remind_h','dep_quiet'], null, { out:'ac' }),
       ac:_wfN('act', '⏱️ إلغاء تلقائي بعد {{dep_cancel_h}} ساعة', 'بره ساعات السكوت · نفس رسالة الإلغاء', ['dep_cancel_h'], null, {}) } } },
     // 🏠 v1336: تأكيد طلب بيتلاكس (من رقم بيتلاكس)
-    { key:'bxconfirm', name:'🏠 تأكيد طلب بيتلاكس', on:'bx_wa_confirm_on', group:'🏠 بيتلاكس', g:{ start:'s', nodes:{
+    { key:'bxconfirm', brand:'beitlax', name:'🏠 تأكيد طلب بيتلاكس', on:'bx_wa_confirm_on', group:'🏠 بيتلاكس', g:{ start:'s', nodes:{
       s:_wfN('start', '🆕 أوردر بيتلاكس جديد', 'أول ما يتعمل على CAFELAX — من خط واتساب {{bx_wa_line}}', ['bx_wa_confirm_on','bx_wa_line'], null, { out:'t' }),
       t:_wfN('tpl', '📋 قالب: {{bx_wa_confirm_tpl}}', '{{bx_wa_confirm_text}}', ['bx_wa_confirm_tpl','bx_wa_confirm_lang','bx_wa_confirm_text','bx_wa_confirm_btns'],
         [{ key:'ok', label:(_sv('bx_wa_confirm_btns') || '✅ تمام، أكد الطلب|📞 عايز أكلم حد').split('|')[0] }, { key:'h', label:(_sv('bx_wa_confirm_btns') || '|📞 عايز أكلم حد').split('|')[1] || '📞 عايز أكلم حد' }], { ok:'r', h:'hm' }),
@@ -48903,7 +48903,7 @@ function _wfSysDefs(){
   ];
 }
 function wfSysListHtml(){
-  return `<div style="width:100%;font-size:11.5px;color:var(--muted);margin:6px 0 2px">🔒 فلوهات السيستم</div>` + _wfSysDefs().map(f => {
+  return `<div style="width:100%;font-size:11.5px;color:var(--muted);margin:6px 0 2px">🔒 فلوهات السيستم</div>` + _wfSysDefs().filter(f => (f.brand || 'cafelax') === _wfBr).map(f => {
     const on = f.on ? _sv(f.on) === '1' : true;
     return `<div class="wf-card ${_wf.sys === f.key ? 'on' : ''}" onclick="wfSysOpen('${f.key}')" title="فلو سيستم — النصوص بتتعدّل، الخطوات ثابتة">
       <span>${on ? '🟢' : '⏸️'}</span><b>${escapeHtml(f.name)}</b><span style="font-size:11px">🔒</span></div>`; }).join('');
@@ -48939,7 +48939,7 @@ function wfSysSide(){
   // 📋 v1101: القالب بتفاصيله (النص + الزراير + الحالة) زي الفلوهات العادية
   let tp = '';
   if(n.type === 'tpl'){
-    if(!_wf.tpls){ apiFetch('/api/wf/templates/list', 'GET').then(t => { _wf.tpls = (t && t.templates) || []; if(_wf.sys) wfSysSide(); }); tp = '<div style="color:var(--muted);font-size:12px">⏳ بيحمّل القالب…</div>'; }
+    if(!_wf.tpls){ apiFetch('/api/wf/templates/list?brand=' + _wfBr, 'GET').then(t => { _wf.tpls = (t && t.templates) || []; if(_wf.sys) wfSysSide(); }); tp = '<div style="color:var(--muted);font-size:12px">⏳ بيحمّل القالب…</div>'; }
     else {
       const tk = (d.cfg || []).find(k => /_tpl$/.test(k)) || ({ start:'wa_start_tpl' })[_wf.sys];
       const nm = String(_wfSysCfg[tk]?.value ?? _sv(tk) ?? '').trim();
@@ -48964,9 +48964,17 @@ async function wfSysSave(k, btn){
   if(_wfSysCfg[k]) _wfSysCfg[k].value = el.value;
   toast('✅ اتحفظ'); wfDraw();
 }
+// 🏠 v1337: فلوهات لكل براند (كافيلاكس / بيتلاكس)
+let _wfBr = (() => { try{ return localStorage.getItem('wf_brand') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
+const _WF_BX_TRIG = ['wa_first','wa_keyword','wa_button','order_new','order_delivered','order_returned','order_courier','order_status'];
+function wfBrandSet(b){ if(_wf.dirty && !confirm('فيه تعديلات ما اتحفظتش — تسيبها؟')) return; _wfBr = b === 'beitlax' ? 'beitlax' : 'cafelax'; try{ localStorage.setItem('wf_brand', _wfBr); }catch(e){}
+  _wf.id = null; _wf.sys = null; _wf.tpls = null; _wf.dirty = false; wfPageLoad(); }
 async function wfPageLoad(){
   await _wfSysLoadCfg(true).catch(() => {});   // 🔒 v1098
-  const r = await apiFetch('/api/wf', 'GET');
+  const me = await opStoreMe().catch(() => null); _wf.bxOk = !!me?.stores?.includes('beitlax'); if(!_wf.bxOk) _wfBr = 'cafelax';
+  if(_wfBr === 'beitlax'){ if(!_wf.bxLine){ const L = await apiFetch('/api/wa/lines').catch(() => null); _wf.bxLine = (L?.lines || []).find(l => l.store === 'beitlax' && l.enabled)?.n || 0; } window._waTplLine = _wf.bxLine || 0; }
+  else window._waTplLine = 0;   // 📋 قوالب البراند في «قالب جديد»
+  const r = await apiFetch('/api/wf?brand=' + _wfBr, 'GET');
   if(!r || r.error){ $('wf-list').innerHTML = `<span style="color:var(--danger)">❌ ${escapeHtml(r?.error || 'فشل')}</span>`; return; }
   _wf.list = r.flows || [];
   wfListRender(r.legacy_welcome_on);
@@ -48975,7 +48983,8 @@ async function wfPageLoad(){
 }
 function wfListRender(legacy){
   const L = _wf.list;
-  $('wf-list').innerHTML = (L.length ? L.map(f => `<div class="wf-card ${f.id === _wf.id ? 'on' : ''}" onclick="wfOpen(${f.id})">
+  const sw = _wf.bxOk ? `<div style="width:100%;display:flex;gap:6px;margin-bottom:4px">${[['cafelax','☕ كافيلاكس'],['beitlax','🏠 بيتلاكس']].map(([k, l]) => `<button class="btn btn-sm ${_wfBr === k ? 'btn-primary' : 'btn-ghost'}" onclick="wfBrandSet('${k}')">${l}</button>`).join('')}${_wfBr === 'beitlax' ? '<span style="font-size:11.5px;color:var(--muted);align-self:center">الفلوهات دي بتشتغل على رقم بيتلاكس وأوردرات بيتلاكس بس</span>' : ''}</div>` : '';
+  $('wf-list').innerHTML = sw + (L.length ? L.map(f => `<div class="wf-card ${f.id === _wf.id ? 'on' : ''}" onclick="wfOpen(${f.id})">
       <span>${f.live ? '🟢' : '⚪'}</span><b>${escapeHtml(f.name)}</b>
       ${f.live && f.dirty ? '<span title="فيه تعديلات لسه ما اتنشرتش" style="color:#b45309">● تعديلات</span>' : ''}
       <span style="color:var(--muted);font-size:11px;font-family:Roboto">${f.starts7 || 0} / 7d</span>${_wfRateChip(f)}</div>`).join('')
@@ -48989,7 +48998,7 @@ async function wfOpen(id){
   _wf.sys = null; $('wf-name').disabled = false; $('wf-tb-edit').style.display = 'contents'; $('wf-tb-sys').style.display = 'none';   // 🔒 v1098
   _wf.id = id; _wf.f = r.flow; _wf.g = JSON.parse(JSON.stringify(r.flow.graph || {})); _wf.sel = _wf.g.start; _wf.dirty = false;
   _wf.regions = r.regions || []; _wf.users = r.users || [];
-  if(!_wf.tpls) apiFetch('/api/wf/templates/list', 'GET').then(t => { _wf.tpls = (t && t.templates) || []; wfDraw(); if(_wf.g.nodes[_wf.sel]?.type === 'tpl') wfSide(); }).catch(() => {});
+  if(!_wf.tpls) apiFetch('/api/wf/templates/list?brand=' + _wfBr, 'GET').then(t => { _wf.tpls = (t && t.templates) || []; wfDraw(); if(_wf.g.nodes[_wf.sel]?.type === 'tpl') wfSide(); }).catch(() => {});
   _wf.stats = {}; for(const s of (r.stats || [])){ const k = s.node_id + '|' + s.ev + (s.ev === 'click' ? '|' + s.info : ''); _wf.stats[k] = (_wf.stats[k] || 0) + s.n; }
   $('wf-editor').style.display = ''; $('wf-name').value = r.flow.name || '';
   wfListRender(); wfDraw(); wfSide(); wfBar();
@@ -49200,7 +49209,7 @@ function wfSide(){
   if(n.type === 'start'){
     const t = d.trigger || {};
     if(t.replaces) h += `<div style="background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px 10px;font-size:12px;margin-bottom:8px">🔁 الفلو ده بديل لأوتوماتيك السيستم (<b>${({ wa_pickup_on:'الاستلام من المحل', wa_instapay_on:'InstaPay', wa_store_on:'فاتورة المحل', wa_tal_on:'فاتورة طلبات Talabat' })[t.replaces] || escapeHtml(t.replaces)}</b>).<br>لما تنشره ← القديم بيتقفل لوحده. لو وقّفته ← القديم بيرجع زي ما كان.</div>`;
-    h += `<label>الفلو يبدأ لما…</label><select class="form-input" onchange="_wfSet('data.trigger.type', this.value);wfSide()">${Object.entries(WF_TRIG).map(([k, v]) => `<option value="${k}" ${t.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+    h += `<label>الفلو يبدأ لما…</label><select class="form-input" onchange="_wfSet('data.trigger.type', this.value);wfSide()">${Object.entries(WF_TRIG).filter(([k]) => _wfBr !== 'beitlax' || _WF_BX_TRIG.includes(k) || k === t.type).map(([k, v]) => `<option value="${k}" ${t.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
     // 🎁 v1228: هدف الفلو — بيحدد «النتيجة» في شاشة الأداء
     h += `<label>🎯 هدف الفلو (للنتيجة في «الأداء»)</label><select class="form-input" onchange="_wfSet('data.goal', this.value);wfSide()"><option value="order" ${d.goal !== 'loy_join' ? 'selected' : ''}>🛒 العميل يطلب</option><option value="loy_join" ${d.goal === 'loy_join' ? 'selected' : ''}>🎁 العميل يشترك في CAFELAX Rewards</option></select>`
       + (d.goal === 'loy_join' ? `<label>بنحسب الاشتراك خلال كام يوم من الرسالة</label><input type="number" class="form-input" min="1" max="90" value="${d.goal_days ?? 7}" style="width:110px" oninput="_wfSet('data.goal_days', Number(this.value) || 7)">` : '');
@@ -49358,7 +49367,7 @@ async function wfTest(){
 }
 async function wfNew(){
   const name = prompt('اسم الفلو:', 'فلو جديد'); if(!name) return;
-  const r = await apiFetch('/api/wf', 'POST', { name });
+  const r = await apiFetch('/api/wf', 'POST', { name, brand:_wfBr });
   if(!r || r.error){ toast('❌ ' + (r?.error || 'فشل')); return; }
   _wf.dirty = false; await wfPageLoad(); wfOpen(r.id);
 }
@@ -49636,7 +49645,7 @@ async function wfTplSubmit(){
     if(n?.type === 'tpl'){ n.data = { name:r.name, lang:r.lang, vars:r.vars, url:r.url }; _wf.dirty = true; wfBar(); }
     toast('📤 اتقدّم لـ Meta — هيتراجع في خلال دقايق لساعات');
     closeM('m-wf-tpl');
-    const t = await apiFetch('/api/wf/templates/list?fresh=1', 'GET'); _wf.tpls = (t && t.templates) || [];
+    const t = await apiFetch('/api/wf/templates/list?fresh=1&brand=' + _wfBr, 'GET'); _wf.tpls = (t && t.templates) || [];
     if(!_wf.tpls.some(x => x.name === r.name)) _wf.tpls.push({ name:r.name, lang:r.lang, status:r.status || 'PENDING', category:'UTILITY', body:$('wft-body').value.replace(/\{(\w+)\}/g, (m, k) => { const i = r.vars.indexOf(m); return i >= 0 ? '{{' + (i + 1) + '}}' : m; }), buttons:_wf._tb.map(x => ({ type: x.type === 'qr' ? 'QUICK_REPLY' : 'URL', text:x.text, dyn: x.type === 'call' || x.type === 'wa' })) });
     wfDraw(); wfSide();
   } finally { b.disabled = false; }
