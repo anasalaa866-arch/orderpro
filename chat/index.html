@@ -187,6 +187,8 @@ body.chat-open #main{display:flex}
   .od-e{background:#202c33;color:#e9edef;border-color:#2a3942}
   #sheet .ic{color:#e9edef}
 }
+.ln{display:inline-block;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;margin-inline:4px;vertical-align:middle;white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:4px}
 </style>
 </head>
 <body>
@@ -210,6 +212,7 @@ body.chat-open #main{display:flex}
       <div class="srch"><div><svg viewBox="0 0 24 24" width="18" height="18" style="fill:var(--mu)"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
         <input id="q" placeholder="بحث بالاسم أو الموبايل أو رقم الطلب" oninput="clearTimeout(S.qt);S.qt=setTimeout(loadList,350)"></div></div>
       <div class="chips" id="box"></div>
+      <div id="lines"></div>
       <div class="chips" id="tabs"></div>
       <div id="bulk"></div>
       <div id="push-nudge"></div>
@@ -286,7 +289,11 @@ function ago(t){
 }
 function dayLbl(t){ const d = new Date(t), now = new Date(); if(d.toDateString() === now.toDateString()) return 'النهارده'; const y = new Date(now); y.setDate(now.getDate() - 1); if(d.toDateString() === y.toDateString()) return 'امبارح'; return d.toLocaleDateString('en-GB'); }
 const chIco = c => c === 'fb' ? '📘 ' : c === 'ig' ? '📸 ' : '';
-const nameOf = c => c.name || c.handle || ('+' + c.wa_id);
+// 📞 v31: خطوط متعددة — المحادثة على خط تاني مفتاحها 000N + رقم العميل
+const ph = id => String(id || '').replace(/^000[1-9]/, '');
+const lineOf = id => { const m = /^000([1-9])/.exec(String(id || '')); const n = m ? Number(m[1]) : 0; return (S.lines || []).find(l => l.n === n) || { n, name: n ? 'خط ' + n : 'كافيلاكس', color:'#16a34a' }; };
+const lineTag = id => (S.lines || []).length > 1 ? (l => `<span class="ln" style="background:${esc(l.color || '#64748b')}">${esc(l.name)}</span>`)(lineOf(id)) : '';
+const nameOf = c => c.name || c.handle || ('+' + ph(c.wa_id));
 const agName = u => (S.agents.find(a => a.username === u)?.name || u || '');
 function autoH(t){ t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
 
@@ -335,6 +342,10 @@ function renderTabs(){
   $('box').innerHTML = [['open','مفتوحة',c.open_n],['closed','مقفولة',c.closed_n]].map(([k, l, v]) => `<button class="chip ${F.box === k ? 'on' : ''}" onclick="setF('box','${k}')">${l}${n(v)}</button>`).join('')
     + `<span class="chip ${F.agent ? 'on' : ''}"><select onchange="setF('agent',this.value)"><option value="">👤 كل الموظفين</option>${S.agents.map(a => `<option value="${esc(a.username)}" ${F.agent === a.username ? 'selected' : ''}>${esc(a.name)}${(c.by_agent || {})[a.username] ? ' (' + c.by_agent[a.username] + ')' : ''}</option>`).join('')}${F.agent && !S.agents.some(a => a.username === F.agent) ? `<option selected value="${esc(F.agent)}">${esc(F.agent)}</option>` : ''}</select></span>`
     + (c.meta_total || F.ch ? [['','كل القنوات'],['wa','واتساب',c.ch_wa],['fb','ماسنجر',c.ch_fb],['ig','إنستجرام',c.ch_ig]].map(([k, l, v]) => `<button class="chip ${(F.ch || '') === k ? 'on' : ''}" onclick="setF('ch','${k}')">${l}${n(v)}</button>`).join('') : '');
+  const BL = c.by_line || {};
+  const lineChips = (S.lines || []).length > 1 ? `<div class="chips" style="margin:0 0 6px">${[['', 'كل الخطوط', null, Object.values(BL).reduce((a, b) => a + b, 0)], ...S.lines.map(l => [l.n ? String(l.n) : 'main', l.name, l.color, BL[String(l.n)]])]
+      .map(([k, l, col, v]) => `<button class="chip ${(F.line || '') === k ? 'on' : ''}" onclick="setF('line','${k}')">${col ? `<i class="dot" style="background:${esc(col)}"></i>` : ''}${esc(l)}${n(v)}</button>`).join('')}</div>` : '';
+  if($('lines')) $('lines').innerHTML = lineChips;
   $('tabs').innerHTML = [['all','الكل'],['unassigned','مش متوزّعة',c.unassigned],['mine','بتاعتي',c.mine],['waiting','مستنية رد']]
     .map(([k, l, v]) => `<button class="chip ${F.f === k ? 'on' : ''}" onclick="setF('f','${k}')">${l}${n(v)}</button>`).join('');
   $('b-sel').style.color = S.sel ? 'var(--g)' : '';
@@ -359,8 +370,8 @@ async function bulk(action, value){
 }
 async function loadList(){
   const q = $('q').value.trim();
-  const r = await api(`/api/wa/conversations?f=${F.f}&box=${F.box}${F.ch ? '&ch=' + F.ch : ''}${F.agent ? '&agent=' + encodeURIComponent(F.agent) : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`);
-  S.list = r.conversations || []; S.counts = r.counts || {}; S.me = r.me; S.quick = r.quick || []; S.poll = r.poll_s || 5; S.agents = r.agents || [];
+  const r = await api(`/api/wa/conversations?f=${F.f}&box=${F.box}${F.ch ? '&ch=' + F.ch : ''}${F.agent ? '&agent=' + encodeURIComponent(F.agent) : ''}${F.line != null && F.line !== '' ? '&line=' + encodeURIComponent(F.line) : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`);
+  S.list = r.conversations || []; S.counts = r.counts || {}; S.me = r.me; S.quick = r.quick || []; S.poll = r.poll_s || 5; S.agents = r.agents || []; S.lines = r.lines || [];
   S.statuses = r.statuses || []; S.closed = r.closed; S.alertMin = r.wait_alert_min || 15; S.other = r.other_label || 'الشركة';
   if(S.sel) for(const id of [...S.sel]) if(!S.list.some(x => x.wa_id === id)) S.sel.delete(id);
   renderTabs(); renderList();
@@ -375,7 +386,7 @@ function renderList(){
     return `<div class="row ${S.cur === c.wa_id ? 'cur' : ''}" onclick="${S.sel ? `selToggle('${esc(c.wa_id)}')` : `openChat('${esc(c.wa_id)}')`}">
       ${S.sel ? `<div class="ck ${sel ? 'on' : ''}">${sel ? '✓' : ''}</div>` : ''}
       <div class="av" style="background:${c.avatar ? 'none' : avColor(c.wa_id)}">${avHtml(c, nm)}</div>
-      <div class="rb"><div class="r1"><b>${chIco(c.channel)}${c.name || c.handle ? esc(nm) : `<bdi dir="ltr">${esc(nm)}</bdi>`}</b><span class="tm ${c.unread ? 'n' : ''}">${esc(ago(c.last_msg_at))}</span></div>
+      <div class="rb"><div class="r1"><b>${chIco(c.channel)}${c.name || c.handle ? esc(nm) : `<bdi dir="ltr">${esc(nm)}</bdi>`}</b>${lineTag(c.wa_id)}<span class="tm ${c.unread ? 'n' : ''}">${esc(ago(c.last_msg_at))}</span></div>
         <div class="r2"><span class="lt">${c.last_dir === 'out' ? '✓✓ ' : ''}${esc(c.last_text || '')}</span>${c.mgr_lock ? '🔒' : ''}${c.unread ? `<span class="ub">${c.unread}</span>` : ''}</div>
         <div class="tg">${esc(tags)}${late ? ' · <span style="color:#ea0038">⏰ مستني</span>' : ''}${c.flow === 'proof_review' ? ` · <span style="color:${pc[c.proof_level] || '#7c3aed'}">🧾 صورة تحويل</span>` : ''}${c.standby ? ' · 👀 ' + esc(S.other) : ''}</div></div></div>`;
   }).join('') : `<div class="empty">${F.f === 'mine' ? 'مفيش شاتات متوزّعة عليك 👌' : 'مفيش شاتات هنا'}</div>`;
@@ -435,11 +446,11 @@ async function ordShow(id){
 }
 function closeChat(){ S.cur = null; clearInterval(S.ci); if(S.rec) recStop(true); view('list'); loadList().catch(() => {}); }
 function renderHead(r){
-  const c = r.contact || {}, nm = c.name || c.handle || ('+' + S.cur);
+  const c = r.contact || {}, nm = c.name || c.handle || ('+' + ph(S.cur));
   $('c-name').textContent = chIco(c.channel) + nm;
   renderSub(); closeBtn();
   $('c-av').style.background = c.avatar ? 'none' : avColor(S.cur); $('c-av').innerHTML = avHtml(c, nm);
-  $('c-call').hidden = !!(c.channel && c.channel !== 'wa'); $('c-call').href = 'tel:+' + S.cur;
+  $('c-call').hidden = !!(c.channel && c.channel !== 'wa'); $('c-call').href = 'tel:+' + ph(S.cur);
   const os = r.orders || [];
   $('c-ord').hidden = !os.length;
   $('c-ord').innerHTML = os.slice(0, 5).map(o => `<span onclick='ordShow(${JSON.stringify(String(o.id))})' title="تفاصيل الطلب" style="cursor:pointer">📦 <bdi dir="ltr">${esc(String(o.id).replace(/^SH-/, ''))}</bdi>${o.created_at ? ` · <bdi dir="ltr">${new Date(o.created_at).toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit' })}</bdi>` : ''} · ${esc(o.status || '')} · ${o.paid ? '✅ مدفوع' : Number(o.total || 0).toLocaleString('en-US') + ' ج'}</span>`).join('');
@@ -480,7 +491,7 @@ function menuOpen(ev){
   m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
 }
 function menuClose(){ $('menu')?.remove(); $('menu-bg')?.remove(); }
-function renderSub(){ const c = S.contact || {}; $('c-sub').innerHTML = [c.channel && c.channel !== 'wa' ? '' : `<bdi dir="ltr">+${esc(S.cur)}</bdi>`, c.assigned_to ? esc(agName(c.assigned_to)) : 'مش متوزّعة', c.status ? esc(c.status) : ''].filter(Boolean).join(' · '); }
+function renderSub(){ const c = S.contact || {}; $('c-sub').innerHTML = [c.channel && c.channel !== 'wa' ? '' : `${lineTag(S.cur)}<bdi dir="ltr">+${esc(ph(S.cur))}</bdi>`, c.assigned_to ? esc(agName(c.assigned_to)) : 'مش متوزّعة', c.status ? esc(c.status) : ''].filter(Boolean).join(' · '); }
 function renderBars(){
   const c = S.contact || {}, b = []; let lock = false;
   if(c.mgr_lock && c.mgr_lock !== S.me){ b.push(`<div class="warn r">🔒 المدير قافل الشات ده عليه — مينفعش ترد</div>`); lock = true; }
@@ -596,7 +607,7 @@ function fwdPick(id){
 function fwdList(){
   const q = String($('fwdq')?.value || '').trim().toLowerCase();
   const L = (S.list || []).filter(c => c.wa_id !== S.cur && (!c.channel || c.channel === 'wa') && (!q || String(c.name || '').toLowerCase().includes(q) || String(c.wa_id).includes(q.replace(/\D/g, '') || '§'))).slice(0, 40);
-  $('fwdl').innerHTML = L.length ? L.map(c => `<button onclick="fwdSend('${c.wa_id}')"><b>${esc(c.name || c.wa_id)}</b><span>${esc(c.wa_id)}${c.window_open === false ? ' · 🔒 عدّى 24 ساعة' : ''}</span></button>`).join('') : '<div style="padding:12px;color:#667781">مفيش محادثات — المحادثة لازم تكون في اللستة</div>';
+  $('fwdl').innerHTML = L.length ? L.map(c => `<button onclick="fwdSend('${c.wa_id}')"><b>${esc(c.name || ph(c.wa_id))}</b><span>${esc(ph(c.wa_id))}${c.window_open === false ? ' · 🔒 عدّى 24 ساعة' : ''}</span></button>`).join('') : '<div style="padding:12px;color:#667781">مفيش محادثات — المحادثة لازم تكون في اللستة</div>';
 }
 async function fwdSend(to){
   const m = S.msgs[S.fwd]; if(!m) return;
