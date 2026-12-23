@@ -2932,6 +2932,7 @@ tr:hover td{background:#fafbff}
 
   <!-- ASSIGN -->
   <div class="page" id="page-assign">
+    <div id="dep-banner"></div>
     <div class="card"><div class="card-hd">
       <h3>📍 الطلبات بدون مندوب</h3>
       <span id="assign-count" style="font-size:12px;color:var(--muted)"></span>
@@ -13317,7 +13318,7 @@ const PAGE_T={'wa-lines':'📞 خطوط واتساب','bx-orders':'🧾 طلبا
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1334';
+const UI_BUILD = 'v1335';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -15189,7 +15190,7 @@ function updateStats(){
   $('st-rev').textContent=rev.toLocaleString()+' ج';
   $('nb-orders').textContent=orders.filter(o=>o.status==='جديد').length;
   // 🆕 badge التوزيع يطابق صفحة التوزيع: يستثني اليدوية (مش محتاجة توزيع)
-  $('nb-assign').textContent=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup).length;
+  $('nb-assign').textContent=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup&&!o.depHold).length;
   $('nb-notifs').textContent=notifications.filter(n=>!n.read).length||'';
   // فقط الطلبات الموزعة وفي انتظار الاستلام
   const pickupCount=orders.filter(o=>isPickup(o) && o.courierId && !o.pickedUpAt && o.status!=='مكتمل' && o.status!=='ملغي').length;
@@ -16387,6 +16388,31 @@ async function amzAssignRun(btn){
   }catch(e){ toast('❌ ' + e.message, 'error'); }
   finally{ if(btn) btn.disabled = false; }
 }
+// 💰 v1335: أوردرات مستنية دفع مقدم / عربون (تاج dep / depN) — بره التوزيع لحد ما العميل يدفع أو يلغي
+let _depT = 0;
+async function depBanner(force){
+  const box = document.getElementById('dep-banner'); if(!box) return;
+  if(!force && Date.now() - _depT < 30000 && box.dataset.ok) return; _depT = Date.now();
+  try{ const r = await apiFetch('/api/dep'); const w = (r.rows || []).filter(x => x.state === 'wait'); box.dataset.ok = 1;
+    if(!w.length){ box.innerHTML = ''; return; }
+    const lbl = x => x.kind === 'deposit' ? `عربون ${Number(x.amount).toLocaleString('en-US')} ج` : `كامل ${Number(x.amount).toLocaleString('en-US')} ج`;
+    const left = x => { const m = Math.max(0, r.cancel_h * 60 - (x.active_min || 0)); return r.cancel_h ? `يتلغي بعد ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : ''; };
+    box.innerHTML = `<details class="card" style="padding:10px 12px;margin-bottom:10px;border-inline-start:4px solid #f59e0b" open><summary style="cursor:pointer;font-weight:700">⏳ ${w.length} أوردر مستني دفع مقدم / عربون — مش هيظهر في التوزيع لحد ما يدفع</summary>
+      <div style="display:grid;gap:6px;margin-top:8px">${w.map(x => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px">
+        <b>#${escapeHtml(String(x.order_id).replace(/^SH-/, ''))}</b> <span>${escapeHtml(x.name || '')}</span> <span class="badge">${lbl(x)}</span>
+        <span style="color:var(--muted)">${x.sent_at ? '📨 اتبعت' : '⚠️ الرسالة مااتبعتتش' + (x.err ? ': ' + escapeHtml(x.err) : '')}${x.reminded_at ? ' · 🔔 اتفكّر' : ''} · ${left(x)}</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-ghost btn-xs" onclick="depAct('${x.order_id}','resend')">📨 ابعت تاني</button>
+        <button class="btn btn-ghost btn-xs" onclick="depAct('${x.order_id}','release')">✅ دفع / فك الحجز</button>
+        <button class="btn btn-ghost btn-xs" style="color:#dc2626" onclick="depAct('${x.order_id}','cancel')">❌ إلغاء</button></div>`).join('')}</div></details>`;
+  }catch(e){ box.innerHTML = ''; }
+}
+async function depAct(id, act){
+  if(act === 'cancel' && !confirm('الأوردر هيتلغي على شوبيفاي والمخزون يرجع. تكمّل؟')) return;
+  if(act === 'release' && !confirm('الأوردر هيرجع للتوزيع (اعتبره اتدفع أو اتفك حجزه). تكمّل؟')) return;
+  try{ const r = await apiFetch(`/api/dep/${encodeURIComponent(id)}/${act}`, 'POST', {}); toast(r.ok ? '✅ تمام' : '❌ ' + (r.error || ''), r.ok ? 'success' : 'error');
+    if(act !== 'resend' && typeof syncOrders === 'function') syncOrders(); depBanner(true); }catch(e){ toast(e.message, 'error'); }
+}
 function renderAssignPage(){
   updateBatchIndicator();
   // 🔧 v215 FIX: السماح للطلبات pickup بالظهور في صفحة التوزيع
@@ -16398,10 +16424,11 @@ function renderAssignPage(){
   //   التوزيع خالص — بالعلامة نفسها مش بالحالة. قبل كده كان الاستثناء
   //   معلّق على status='مكتمل'، فأول ما حد يغيّر الحالة الطلب كان بيرجع
   //   يدخل التوزيع والطباعة وهو متسلّم أصلاً. (حصل في ١٩٢٤٩٩)
-  const u=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup);   // 🏪 v1111: طلبات المحل ليها زرار لوحدها · 🛍️ v1089: بيتحضّر في الفرع
+  const u=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup&&!o.depHold);   // 🏪 v1111: طلبات المحل ليها زرار لوحدها · 🛍️ v1089: بيتحضّر في الفرع
   amzAssignBtn(u);
   if(_assignAmzOnly){ const ua = u.filter(isAmzShip); u.length = 0; u.push(...ua); }
   $('assign-count').textContent=u.length+' طلب';
+  depBanner();   // 💰 v1335
   dpLoad(); _dpBar(u); bpkLoad();
   const probCount=u.filter(o=>o.hasProblem).length;
   const probBtn=$('assign-prob-btn');
@@ -36760,7 +36787,7 @@ async function buildPackingSlipHtml(o){
 
 function startBatch(){
   // 🆕 استثني الطلبات اليدوية — بتروح Shopify fulfilled، مش محتاجة توزيع
-  const unassigned=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&o.status!=='مدمج'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup);   // 🏪 v1111
+  const unassigned=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&o.status!=='مدمج'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup&&!o.depHold);   // 🏪 v1111
   if(!unassigned.length){toast('❗ لا توجد طلبات للتوزيع');return;}
   batchOrders=[...unassigned].sort((a,b)=>{
     const na=parseInt((a.shopifyId||a.id.replace('SH-','')||0));
