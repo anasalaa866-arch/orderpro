@@ -11581,7 +11581,7 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
 <div class="page" id="page-collection-sort">
   <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
     <div>
-      <h2 style="margin:0">🔀 ترتيب الكوليكشنز</h2>
+      <h2 style="margin:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">🔀 ترتيب الكوليكشنز <span id="cs-store-sw" class="op-store-sw" style="display:none;border:1px solid var(--border);border-radius:9px;overflow:hidden"></span></h2>
       <div style="font-size:12px;color:var(--muted);margin-top:3px">
         ثبّت أصناف فوق، والباقي يترتب لوحده. الترتيب بيتعاد كل ٦ ساعات.
       </div>
@@ -13280,7 +13280,20 @@ const PAGE_T={'content':'📅 تقويم المحتوى','stk-reports':'📄 ت�
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1324';
+const UI_BUILD = 'v1325';
+// 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
+let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
+let _opMe = null;
+async function opStoreMe(){ if(_opMe) return _opMe; try{ _opMe = await apiFetch('/api/op-store/me', 'GET'); }catch(e){} if(!_opMe?.stores?.includes('beitlax') && _opStore === 'beitlax'){ _opStore = 'cafelax'; } return _opMe || { stores:['cafelax'] }; }
+function opStoreSet(st, after){ _opStore = st === 'beitlax' ? 'beitlax' : 'cafelax'; try{ localStorage.setItem('op_store', _opStore); }catch(e){} document.querySelectorAll('.op-store-sw').forEach(opStoreRender); if(typeof after === 'function') after(); }
+function opStoreRender(el){
+  if(!el) return; const on = (_opMe?.stores || []).includes('beitlax');
+  if(!on){ el.innerHTML = ''; el.style.display = 'none'; return; }
+  el.style.display = 'inline-flex';
+  const b = (k, l) => `<button onclick="opStoreSet('${k}', window['${el.dataset.after || ''}'])" style="border:none;padding:5px 12px;font-family:Cairo,sans-serif;font-size:12px;font-weight:800;cursor:pointer;${_opStore === k ? (k === 'beitlax' ? 'background:#111;color:#fff;' : 'background:var(--gold,#c8a24a);color:#000;') : 'background:transparent;color:var(--muted);'}">${l}</button>`;
+  el.innerHTML = b('cafelax', '☕ CAFELAX') + b('beitlax', '🏠 Beitlax');
+}
+async function opStoreMount(id, after){ const el = document.getElementById(id); if(!el) return; el.dataset.after = after || ''; await opStoreMe(); opStoreRender(el); }
 let _srvVer = null;
 async function verLoad(){
   const el = document.getElementById('sb-ver');
@@ -14475,6 +14488,7 @@ async function apiFetch(path, method='GET', body=null){
     // 🔄 v1053: no-store — Safari كان بيرجّع ردود GET قديمة من الكاش (الهيدر Last-Modified)
     //   فرسايل العميل الجديدة ماكانتش بتظهر غير لما تخرج وترجع. الـ 304 بتاعنا لسه شغال.
     const opts = { method, headers:{'Content-Type':'application/json'}, mode:'cors', cache:'no-store' };
+    if(_opStore === 'beitlax') opts.headers['X-Op-Store'] = 'beitlax';   // 🏠 v1325: السيرفر بيحترمه في الصفحات اللي بتدعم بيتلاكس بس
     if(body) opts.body = JSON.stringify(body);
 
     // 🆕 v206: ابعت admin token (إذا كان متاح) — مطلوب لكل /api/* عدا /api/login
@@ -64568,8 +64582,11 @@ function maExcel(){
   XLSX.writeFile(wb, `margins-${_todayCairo()}.xlsx`);
 }
 
+// 🏠 v1325: بدّلت المتجر ← قايمة كوليكشنز المتجر التاني من الأول
+function csStoreChanged(){ _csPickGid = ''; _csCols = []; const i = $('cs-pick'); if(i) i.value = ''; const bx = $('cs-body'); if(bx) bx.innerHTML = 'اختار كوليكشن ' + (_opStore === 'beitlax' ? 'من بيتلاكس' : '') + ' من فوق'; const l = $('cs-links'); if(l) l.style.display = 'none'; csList(); }
 async function csList(){
   const inp = $('cs-pick'); if(!inp) return;
+  opStoreMount('cs-store-sw', 'csStoreChanged');
   try{
     const r = await apiFetch('/api/collection-sort/list','GET');
     if(!r?.ok) throw new Error(r?.error||'فشل');
@@ -64601,11 +64618,11 @@ function csUpdateLinks(){
   // الموقع محتاج handle — لو ناقص لأي سبب بنخفي الزرار بدل ما نبني
   //   لينك غلط يوديه صفحة 404
   if(c.handle && site){
-    site.href = 'https://cafelax.com/collections/' + encodeURIComponent(c.handle);
+    site.href = (_opStore === 'beitlax' ? 'https://beitlax.com' : 'https://cafelax.com') + '/collections/' + encodeURIComponent(c.handle);
     site.style.display = '';
   } else if(site) site.style.display = 'none';
   if(num && /^\d+$/.test(num) && admin){
-    admin.href = 'https://admin.shopify.com/store/cafelax/collections/' + num;
+    admin.href = 'https://admin.shopify.com/store/' + (_opStore === 'beitlax' && _opMe?.bx_admin ? _opMe.bx_admin : 'cafelax') + '/collections/' + num;
     admin.style.display = '';
   } else if(admin) admin.style.display = 'none';
   box.style.display = 'inline-flex';
