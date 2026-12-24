@@ -3536,6 +3536,17 @@ tr:hover td{background:#fafbff}
       </div>
       <div id="noi-list" style="padding:6px 14px;overflow-x:auto"></div>
     </div>
+    <div class="card" style="margin-top:12px">
+      <div style="padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border)">
+        <span style="font-weight:800">➕ أصناف نعرضها على نون</span>
+        <input type="text" id="nca-q" class="form-input" style="max-width:220px" placeholder="🔍 الاسم / SKU / باركود" onkeydown="if(event.key==='Enter')ncaLoad()">
+        <select id="nca-f" class="form-input" style="width:auto;padding:4px 6px;font-size:12px" onchange="ncaLoad()"><option value="in">🏭 فيه مخزون في العبور</option><option value="all">الكل</option><option value="tried">اللي جرّبنا نعرضه</option></select>
+        <button class="btn btn-sm btn-ghost" onclick="ncaLoad()">🔄</button>
+        <span id="nca-sum" style="font-size:12px;color:var(--muted);margin-inline-start:auto"></span>
+      </div>
+      <div style="padding:8px 14px 0;font-size:12px;color:var(--muted)">أصنافنا اللي ليها باركود ومش موجودة في كتالوجنا على نون — مرتبة بالمبيعات عندنا آخر 60 يوم. «اعرضه على نون» بيربط الباركود بمنتج نون الموجود (تجريبي — لو المنتج مش موجود على نون خالص، محتاج إضافة كاملة من البورتال).</div>
+      <div id="nca-list" style="padding:6px 14px;overflow-x:auto"><div style="color:var(--muted);padding:10px">دوس 🔄 عشان تعرض القايمة</div></div>
+    </div>
   </div>
   <div class="page" id="page-amz-items">
     <!-- 🆕 v1260: جدول واحد زي طلبات — ربط + كمية + سعر + مبيعات -->
@@ -13365,7 +13376,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1341';
+const UI_BUILD = 'v1342';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -64904,6 +64915,34 @@ function noiRender(){
         <button class="btn btn-ghost btn-xs" title="${r.sync_on === false ? 'شغّل' : 'وقّف'} المزامنة" onclick="noiAct('${sk(r.partner_sku)}','${r.sync_on === false ? 'sync_on' : 'sync_off'}')">${r.sync_on === false ? '▶️' : '⏸️'}</button>
         <button class="btn btn-ghost btn-xs" title="عدد القطع في العرض" onclick="noiMult('${sk(r.partner_sku)}',${r.mult || 1})">📦</button>` : ''}
         <button class="btn btn-ghost btn-xs" title="الربط" onclick="noonMap('${sk(r.partner_sku)}')">${r.vid ? '✏️' : '🔗 اربط'}</button></td></tr>`; }).join('')}</tbody></table>`;
+}
+async function ncaLoad(){
+  const el = $('nca-list'); if(!el) return; el.innerHTML = '⏳';
+  try{ const r = await apiFetch('/api/noon/candidates?f=' + ($('nca-f')?.value || 'in') + '&q=' + encodeURIComponent($('nca-q')?.value || ''));
+    $('nca-sum').textContent = `${_nN(r.in_stock)} فيهم مخزون · ${_nN(r.total)} إجمالي`;
+    const R = r.rows || [];
+    if(!R.length){ el.innerHTML = '<div style="color:var(--muted);padding:10px">مفيش</div>'; return; }
+    el.innerHTML = `<table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th></th><th>الصنف</th><th>الباركود</th><th>العبور</th><th>اتباع 60 يوم</th><th>سعر الموقع</th><th>المقترح على نون</th><th>يوصلنا</th><th></th></tr></thead><tbody>${R.map(x => `<tr>
+      <td style="width:52px">${x.image_url ? `<img src="${escapeHtml(x.image_url)}${/\?/.test(x.image_url) ? '&' : '?'}width=96" loading="lazy" style="width:44px;height:44px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid var(--border)">` : ''}</td>
+      <td style="max-width:320px">${escapeHtml(String(x.product_title || '').slice(0, 70))}${x.variant_title && x.variant_title !== 'Default Title' ? ' — ' + escapeHtml(x.variant_title) : ''}<div style="font-size:11px;color:var(--muted)">${escapeHtml(x.sku || '')}${x.vendor ? ' · ' + escapeHtml(x.vendor) : ''}</div>
+        ${x.list_status ? `<div style="font-size:11.5px;margin-top:3px;color:${x.list_status === 'listed' ? '#15803d' : '#b45309'}">${x.list_status === 'listed' ? '✅ اتعرض' : x.list_status === 'failed' ? '❌ نون رفضت' : '⚠️ ' + escapeHtml(x.list_note || x.list_status)}</div>` : ''}</td>
+      <td><bdi dir="ltr" style="font-size:11.5px">${escapeHtml((x.barcodes || []).join(', '))}</bdi></td><td><b style="color:${x.avail > 0 ? '#15803d' : '#b91c1c'}">${_nN(x.avail)}</b></td><td>${_nN(x.sold60)}</td>
+      <td>${_nN(x.site_price)}</td><td><b>${x.t_price != null ? _nN(x.t_price) : '—'}</b>${x.floor ? `<div style="font-size:11px;color:var(--muted)">أقل حاجة ${_nN(x.floor)}</div>` : ''}</td><td>${x.net != null ? _nN(x.net) : ''}</td>
+      <td>${x.list_status === 'listed' ? '' : `<button class="btn btn-xs btn-primary" onclick="ncaList('${x.vid}',this)">➕ اعرضه على نون</button>`}</td></tr>`).join('')}</tbody></table>`;
+  }catch(e){ el.innerHTML = `<span style="color:var(--red)">${escapeHtml(e.message)}</span>`; }
+}
+async function ncaList(vid, btn){
+  try{ const p = await apiFetch('/api/noon/list', 'POST', { vid });
+    const P = p.plan || {};
+    const v = prompt(`اعرض «${String(P.title || '').slice(0, 60)}» على نون؟\nالباركود: ${P.barcode}\nالكمية: ${P.qty}\nأقل سعر مسموح: ${P.floor ?? '—'}\n\nالسعر على نون (تقدر تغيّره):`, String(P.price ?? ''));
+    if(v === null) return;
+    btn.disabled = true; btn.textContent = '⏳';
+    const r = await apiFetch('/api/noon/list', 'POST', { vid, price:Number(v) || undefined, confirm:true });
+    if(r.ok && r.nsku) toast('✅ اتعرض على نون — ' + r.partner_sku);
+    else if(r.ok) toast('⚠️ الباركود اتربط بس نون مالقتش المنتج — غالباً محتاج إضافة من البورتال');
+    else toast('❌ ' + (r.error || 'فشل'));
+    ncaLoad(); noiLoad();
+  }catch(e){ toast('❌ ' + e.message); btn.disabled = false; btn.textContent = '➕ اعرضه على نون'; }
 }
 async function noiAct(sku, act, extra){
   try{ await apiFetch('/api/noon/item/' + encodeURIComponent(sku), 'POST', { act, ...(extra || {}) }); toast('✅'); noiLoad(); }catch(e){ toast('❌ ' + e.message); }
