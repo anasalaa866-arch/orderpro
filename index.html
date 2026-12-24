@@ -13381,7 +13381,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1344';
+const UI_BUILD = 'v1345';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -64878,7 +64878,16 @@ async function noiLoad(){
   try{ _NOI = await apiFetch('/api/noon/items'); }catch(e){ if(el) el.innerHTML = `<span style="color:var(--red)">${escapeHtml(e.message)}</span>`; return; }
   const R = _NOI.rows || [], f = _NOI.fm || {};
   const pend = R.filter(r => r.pend_price != null).length, blk = R.filter(r => r.blocked).length, err = R.filter(r => r.push_err).length, unm = R.filter(r => !r.vid).length;
-  $('noi-st').innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  const tg = (k, on, lab) => `<button class="btn btn-sm ${on ? 'btn-primary' : ''}" onclick="noiCfg('${k}', ${on ? 0 : 1})">${lab}: <b>${on ? 'شغّال ✅' : 'مقفول ⏸️'}</b> — ${on ? 'اقفل' : 'شغّل'}</button>`;
+  const ed = (k, v, lab, unit) => `<span style="display:inline-flex;align-items:center;gap:4px;font-size:12px">${lab} <input type="number" class="form-input" value="${v}" style="width:72px;padding:3px 6px" onchange="noiCfg('${k}', this.value)"> ${unit}</span>`;
+  const howto = `<div style="border:1px dashed var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;line-height:1.9;font-size:12.5px">
+    <b>إزاي تبعت الكميات والأسعار لنون؟</b><br>
+    1️⃣ راجع الجدول: «هتتبعت» = الكمية اللي هتتبعت، «المقترح» = السعر اللي هيتبعت (الأزرق = مختلف عن نون).<br>
+    2️⃣ جرّب على صنف واحد: دوس 🚀 في آخر السطر ← يتبعت هو بس.<br>
+    3️⃣ لما تتطمن: شغّل المزامنة الأوتوماتيك تحت — بتبعت كل ${_NOI.sync_min || 15} دقيقة لوحدها (والسعر اللي بيتغير أكتر من ${_NOI.max_change}% بيستنى موافقتك).
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">${tg('noon_sync_qty', _NOI.sync_qty, '🔁 الكمية')} ${tg('noon_sync_price', _NOI.sync_price, '💲 السعر')}
+      ${ed('noon_max_qty', _NOI.max_qty || 0, '📦 أقصى كمية للصنف', '(0 = كل رصيد العبور)')} ${ed('noon_reserve', _NOI.reserve || 0, '🛟 احتياطي', 'قطعة')} ${ed('noon_price_markup_pct', _NOI.markup || 0, '💹 ربح زيادة', '%')}</div></div>`;
+  $('noi-st').innerHTML = howto + `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
     <span class="badge" style="${_NOI.sync_qty ? 'background:#dcfce7;color:#166534' : ''}">🔁 الكمية: ${_NOI.sync_qty ? 'شغالة' : 'مقفولة'}</span>
     <span class="badge" style="${_NOI.sync_price ? 'background:#dcfce7;color:#166534' : ''}">💲 السعر: ${_NOI.sync_price ? 'شغال' : 'مقفول'}</span>
     <span class="badge">🚚 صافي الشحن للشحنة: ${_nN(f.ship)} ج (${f.ship_src === 'actual' ? `فعلي من ${f.ship_n} شحنة` : f.ship_src === 'setting' ? 'من الإعدادات' : 'افتراضي'})</span>
@@ -64916,7 +64925,8 @@ function noiRender(){
       <td>${_nN(r.live_price)}${r.noon_sale ? ' 🏷️' : ''}</td>
       <td style="font-size:11.5px">${r.fee_src === 'actual' ? `<b>${r.fee_pct}%</b> فعلي` : `${r.fee_rule ? (r.fee_rule.at != null ? `${Math.round(r.fee_rule.lo * 1000) / 10}%/${Math.round(r.fee_rule.hi * 1000) / 10}%` : Math.round(r.fee_rule.lo * 1000) / 10 + '%') : ''} + ضريبة`}</td>
       <td>${r.net != null ? _nN(r.net) : ''}${r.fees != null ? `<div style="font-size:11px;color:var(--muted)">رسوم ${_nN(r.fees)}</div>` : ''}</td><td>${_nN(r.sold30)}</td>
-      <td style="white-space:nowrap">${r.vid ? `<button class="btn btn-ghost btn-xs" title="ثبّت سعر" onclick="noiPin('${sk(r.partner_sku)}',${r.price_override != null ? 1 : 0})">📌</button>
+      <td style="white-space:nowrap">${r.vid ? `<button class="btn btn-primary btn-xs" title="ابعت الكمية والسعر للصنف ده دلوقتي" onclick="noiOne('${sk(r.partner_sku)}',this)">🚀</button>
+        <button class="btn btn-ghost btn-xs" title="ثبّت سعر" onclick="noiPin('${sk(r.partner_sku)}',${r.price_override != null ? 1 : 0})">📌</button>
         <button class="btn btn-ghost btn-xs" title="${r.sync_on === false ? 'شغّل' : 'وقّف'} المزامنة" onclick="noiAct('${sk(r.partner_sku)}','${r.sync_on === false ? 'sync_on' : 'sync_off'}')">${r.sync_on === false ? '▶️' : '⏸️'}</button>
         <button class="btn btn-ghost btn-xs" title="عدد القطع في العرض" onclick="noiMult('${sk(r.partner_sku)}',${r.mult || 1})">📦</button>` : ''}
         <button class="btn btn-ghost btn-xs" title="الربط" onclick="noonMap('${sk(r.partner_sku)}')">${r.vid ? '✏️' : '🔗 اربط'}</button></td></tr>`; }).join('')}</tbody></table>`;
@@ -64948,6 +64958,18 @@ async function ncaList(vid, btn){
     else toast('❌ ' + (r.error || 'فشل'));
     ncaLoad(); noiLoad();
   }catch(e){ toast('❌ ' + e.message); btn.disabled = false; btn.textContent = '➕ اعرضه على نون'; }
+}
+async function noiCfg(key, value){
+  try{ await cfgSet(key, value); toast('✅ اتحفظ'); noiLoad(); }catch(e){ toast('❌ ' + e.message); }
+}
+async function noiOne(sku, btn){
+  const r = (_NOI?.rows || []).find(x => x.partner_sku === sku); if(!r) return;
+  if(!confirm(`ابعت لنون دلوقتي:\n${String(r.product_title || r.noon_title).slice(0, 60)}\n\nالكمية: ${_nN(r.live_qty)} ← ${_nN(r.t_qty)}\nالسعر: ${_nN(r.live_price)} ← ${_nN(r.t_price)}${r.below ? '\n⛔ السعر أقل من الحد الأدنى — مش هيتبعت' : ''}`)) return;
+  btn.disabled = true; btn.textContent = '⏳';
+  try{ const x = await apiFetch('/api/noon/push', 'POST', { only:[sku] });
+    toast(x.errors?.length ? '❌ ' + x.errors[0] : `✅ كمية ${x.qty ? 'اتبعتت' : 'زي ما هي'} · سعر ${x.price ? 'اتبعت' : x.pending ? '⏳ مستني موافقتك (تغيير كبير)' : x.blocked ? '⛔ أقل من الحد' : 'زي ما هو'}`);
+    noiLoad();
+  }catch(e){ toast('❌ ' + e.message); btn.disabled = false; btn.textContent = '🚀'; }
 }
 async function noiAct(sku, act, extra){
   try{ await apiFetch('/api/noon/item/' + encodeURIComponent(sku), 'POST', { act, ...(extra || {}) }); toast('✅'); noiLoad(); }catch(e){ toast('❌ ' + e.message); }
