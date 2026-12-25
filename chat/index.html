@@ -734,7 +734,16 @@ async function sendText(){
   try{ const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) } }); if(r.message && S.cur === cid) addMsgs([r.message], true);
     if(ready){ if(S.cur === cid){ S.ready = null; S.readySend = false; readyRender(); }
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
-  catch(e){ toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
+  catch(e){
+    // 🚫 v35: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين الرسالة برقمه الجديد
+    if(ready && e.data?.code === 'cancelled' && confirm(e.message + '\n\nأعمل أوردر بديل مدفوع (InstaPay) بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟')){
+      try{ const old = String(e.data.order).replace(/^SH-/, ''), rr = await api('/api/orders/' + encodeURIComponent(e.data.order) + '/recreate-paid', { method:'POST', body:{} });
+        const nn = String(rr.name).replace('#', ''); toast('✅ اتعمل أوردر بديل ' + nn, 5000);
+        const r2 = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:text.split(old).join(nn), ready:true } }); if(r2.message && S.cur === cid) addMsgs([r2.message], true);
+        if(S.cur === cid){ S.ready = null; S.readySend = false; readyRender(); } return;
+      }catch(e2){ toast('❌ ' + e2.message, 6000); }
+    }
+    toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
 }
 async function sendMedia(blob, mime, filename, extra){
   const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });

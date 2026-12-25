@@ -13397,7 +13397,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1348';
+const UI_BUILD = 'v1349';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -50756,6 +50756,16 @@ async function waiSend(force){
     if(_wai.readySend && _wai.ready) body.ready = true;
     let r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/send', 'POST', body);
     if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;   // 🔒 v1091: 409 (مقفولة على موظف/عدّى 24 ساعة) بقى بيوصل
+    if(r?.code === 'cancelled' && body.ready){   // 🚫 v1349: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع
+      _wai.busy = false; if(btn) btn.disabled = false;
+      if(!confirm(r.error + '\n\nأعمل أوردر بديل مدفوع (InstaPay) بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟')) return;
+      const rr = await apiFetch('/api/orders/' + encodeURIComponent(r.order) + '/recreate-paid', 'POST', {});
+      if(!rr?.ok){ toast('❌ ' + (_apiLastErr?.data?.error || 'الأوردر البديل ماتعملش'), 'warn', 6000); return; }
+      const old = String(r.order).replace(/^SH-/, ''), nn = String(rr.name).replace('#', '');
+      toast('✅ اتعمل أوردر بديل ' + nn);
+      const inp = $('wai-input') || $('wai-text'); if(inp) inp.value = text.split(old).join(nn);
+      return waiSend(force);
+    }
     if(r?.ok && body.ready){ _wai.ready = null; _wai.readySend = false; if(_wai.contact) _wai.contact.flow = 'paid_ok';
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', r.zero.ok && !/⚠️/.test(r.zero.result) ? undefined : 'warn', 7000); }
     if(r && r.locked_to){
