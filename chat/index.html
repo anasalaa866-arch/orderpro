@@ -109,6 +109,9 @@ body.chat-open #main{display:flex}
 @keyframes bl{50%{opacity:.2}}
 .recbar .hint{flex:1;color:var(--mu);font-size:13px;text-align:center}
 .recbar.cancel .hint{color:#ea0038;font-weight:600}
+.recbar .rb{border:0;border-radius:16px;padding:6px 12px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;background:transparent;color:var(--tx)}
+.recbar .rb.del{color:#ea0038}
+.recbar.done .dot{animation:none;background:var(--mu)}
 .botp{background:var(--hd);padding:8px 12px 0;flex:none}
 .actp{background:var(--hd);padding:6px 12px 0;flex:none;display:flex;gap:6px;overflow-x:auto;align-items:center;scrollbar-width:none}.actp::-webkit-scrollbar{display:none}.actp[hidden]{display:none}
 .actp button{border:1px solid #86efac;background:#ecfdf5;color:#15803d;border-radius:14px;padding:5px 11px;font-size:12.5px;font-weight:600;white-space:nowrap;flex:none}
@@ -248,7 +251,7 @@ body.chat-open #main{display:flex}
         <button class="ic" id="b-att" onclick="$('file').click()" aria-label="مرفق" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg></button>
         <input type="file" id="file" accept="image/*,video/*,application/pdf" hidden onchange="sendFile(this)">
         <textarea id="txt" rows="1" placeholder="اكتب رسالة" onfocus="botHideOnType()" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&matchMedia('(pointer:fine)').matches){event.preventDefault();sendText()}" oninput="autoH(this);sendIcon()"></textarea>
-        <div class="recbar" id="recbar" hidden><span class="dot"></span><span id="rec-t" style="font-variant-numeric:tabular-nums;direction:ltr">0:00</span><span class="hint" id="rec-h">‹ اسحب لبره عشان تلغي</span></div>
+        <div class="recbar" id="recbar" hidden><span class="dot"></span><span id="rec-t" style="font-variant-numeric:tabular-nums;direction:ltr">0:00</span><span class="hint" id="rec-h">دوس ⏹ عشان توقف</span><button class="rb del" id="rec-del" hidden onclick="recDiscard()">🗑️ امسح</button><button class="rb" id="rec-play" hidden onclick="recPlay()">▶️ اسمع</button></div>
         <button class="send" id="snd" aria-label="إرسال"></button>
       </div>
     </div>
@@ -393,7 +396,7 @@ function renderList(){
 }
 
 async function openChat(id, fromPop){
-  if(S.rec) recStop(true);
+  if(S.rec || S.recDone) recStop(true);
   S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true; S.act = null; S.actOrd = null; $('actp').hidden = true;
   $('msgs').innerHTML = '<div class="empty">⏳</div>'; $('c-name').textContent = ''; $('c-sub').textContent = ''; $('c-ord').hidden = true; $('c-bars').innerHTML = ''; $('qr').innerHTML = ''; $('botp').hidden = true; $('b-bot').hidden = true;
   const li = S.list.find(x => x.wa_id === S.cur); if(li){ $('c-name').textContent = chIco(li.channel) + nameOf(li); li.unread = 0; }
@@ -444,7 +447,7 @@ async function ordShow(id){
       </div>`);
   }catch(x){ sheet(`<div class="sh-h"><b>📦 طلب</b><button class="ic" onclick="closeSheet()">✕</button></div><div style="padding:16px;color:#ea0038">${esc(x.message)}</div>`); }
 }
-function closeChat(){ S.cur = null; clearInterval(S.ci); if(S.rec) recStop(true); view('list'); loadList().catch(() => {}); }
+function closeChat(){ S.cur = null; clearInterval(S.ci); if(S.rec || S.recDone) recStop(true); view('list'); loadList().catch(() => {}); }
 function renderHead(r){
   const c = r.contact || {}, nm = c.name || c.handle || ('+' + ph(S.cur));
   $('c-name').textContent = chIco(c.channel) + nm;
@@ -769,22 +772,17 @@ function zoom(src){ const d = document.createElement('div'); d.className = 'zoom
 const ICO_SEND = '<svg viewBox="0 0 24 24" style="transform:scaleX(-1)"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
 const ICO_MIC = '<svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/></svg>';
 const canRec = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
-function sendIcon(){ if(S.rec) return; const has = $('txt').value.trim().length > 0, b = $('snd'); const mic = !has && canRec() && !(S.contact?.channel && S.contact.channel !== 'wa'); b.dataset.mode = mic ? 'mic' : 'send'; b.innerHTML = mic ? ICO_MIC : ICO_SEND; b.setAttribute('aria-label', mic ? 'اضغط مع الاستمرار للتسجيل' : 'إرسال'); }
+function sendIcon(){ if(S.rec || S.recDone) return; const has = $('txt').value.trim().length > 0, b = $('snd'); const mic = !has && canRec() && !(S.contact?.channel && S.contact.channel !== 'wa'); b.dataset.mode = mic ? 'mic' : 'send'; b.innerHTML = mic ? ICO_MIC : ICO_SEND; b.setAttribute('aria-label', mic ? 'دوس عشان تسجّل' : 'إرسال'); }
 (function(){
   const b = $('snd');
+  // 🎤 v36: دوسة تبدأ التسجيل · دوسة توقفه ← «🗑️ امسح» أو «📤 ابعت» (مش لازم تفضل دايس)
   b.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if(S.recDone){ recSendDone(); return; }
+    if(S.rec){ recStop(false); return; }
     if(b.dataset.mode !== 'mic'){ sendText(); return; }
-    try{ b.setPointerCapture(e.pointerId); }catch(_){}
-    S.recStart = { x:e.clientX, y:e.clientY }; recStart();
+    recStart();
   });
-  b.addEventListener('pointermove', e => {
-    if(!S.rec || !S.recStart) return;
-    const d = Math.hypot(e.clientX - S.recStart.x, e.clientY - S.recStart.y);
-    S.recCancel = d > 90; $('recbar').classList.toggle('cancel', S.recCancel); $('rec-h').textContent = S.recCancel ? 'سيب عشان تلغي' : '‹ اسحب لبره عشان تلغي';
-  });
-  const up = () => { const st = S.recStart; S.recStart = null; if(S.rec) recStop(!!S.recCancel); else if(st) S.recPending = 'up'; };
-  b.addEventListener('pointerup', up); b.addEventListener('pointercancel', () => { S.recStart = null; if(S.rec) recStop(true); });
   b.addEventListener('contextmenu', e => e.preventDefault());
 })();
 async function recStart(){
@@ -792,32 +790,46 @@ async function recStart(){
   let stream;
   try{ stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } }); }
   catch(e){ toast('لازم تسمح للمايك من إعدادات المتصفح', 4000); return; }
-  if(S.recPending === 'up' || !S.recStart){ stream.getTracks().forEach(t => t.stop()); S.recPending = null; toast('اضغط مع الاستمرار وانت بتتكلم'); return; }
+  if(S.rec || S.recDone){ stream.getTracks().forEach(t => t.stop()); return; }
   const mt = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
   const rec = new MediaRecorder(stream, mt ? { mimeType:mt } : undefined), chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   S.rec = { rec, stream, chunks, t0:Date.now(), mime:rec.mimeType || mt || 'audio/webm' }; S.recCancel = false;
   rec.start(250);
   if(navigator.vibrate) navigator.vibrate(30);
-  $('txt').hidden = true; $('b-att').hidden = true; $('b-bot').hidden = true; $('recbar').hidden = false; $('recbar').classList.remove('cancel'); $('rec-h').textContent = '‹ اسحب لبره عشان تلغي'; $('rec-t').textContent = '0:00';
-  $('snd').classList.add('rec');
+  $('txt').hidden = true; $('b-att').hidden = true; $('b-bot').hidden = true; $('recbar').hidden = false; $('recbar').classList.remove('cancel', 'done'); $('rec-h').hidden = false; $('rec-h').textContent = 'بيسجّل… دوس ⏹ عشان توقف'; $('rec-del').hidden = true; $('rec-play').hidden = true; $('rec-t').textContent = '0:00';
+  $('snd').classList.add('rec'); $('snd').innerHTML = '<span style="display:block;width:16px;height:16px;border-radius:3px;background:#fff;margin:auto"></span>'; $('snd').setAttribute('aria-label', 'وقّف التسجيل');
   const max = S.voiceMax || 180;
   S.recT = setInterval(() => { if(!S.rec) return; const s = Math.floor((Date.now() - S.rec.t0) / 1000); $('rec-t').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); if(s >= max) recStop(false); }, 250);
 }
+function recBarOff(){
+  $('txt').hidden = false; $('b-att').hidden = false; $('b-bot').hidden = !(S.ai && S.ai.can); $('recbar').hidden = true; $('recbar').classList.remove('done'); $('snd').classList.remove('rec'); sendIcon();
+}
 function recStop(cancel){
+  if(cancel && S.recDone){ recDiscard(true); }
   const R = S.rec; if(!R) return; S.rec = null; clearInterval(S.recT);
-  $('txt').hidden = false; $('b-att').hidden = false; $('b-bot').hidden = !(S.ai && S.ai.can); $('recbar').hidden = true; $('snd').classList.remove('rec'); sendIcon();
   const dur = Date.now() - R.t0, cur = S.cur;
-  R.rec.onstop = async () => {
+  R.rec.onstop = () => {
     R.stream.getTracks().forEach(t => t.stop());
-    if(cancel){ toast('اتلغى'); return; }
-    if(dur < 800){ toast('اضغط مع الاستمرار وانت بتتكلم'); return; }
+    if(cancel){ recBarOff(); return; }
+    if(dur < 800){ recBarOff(); toast('التسجيل قصير أوي'); return; }
     const mime = R.mime.split(';')[0], blob = new Blob(R.chunks, { type:mime });
-    toast('⏳ الرسالة الصوتية بتتبعت…', 15000);
-    try{ if(S.cur !== cur) return; await sendMedia(blob, mime, 'voice.' + (/mp4/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : 'webm'), { voice:true }); toast('🎤 اتبعتت ✓'); }
-    catch(e){ toast(e.message, 5000); }
+    // ⏸️ اتوقف ← تختار: امسح أو ابعت
+    S.recDone = { blob, mime, cur };
+    $('recbar').classList.add('done'); $('rec-h').hidden = true; $('rec-del').hidden = false; $('rec-play').hidden = false;
+    $('snd').classList.remove('rec'); $('snd').dataset.mode = 'send'; $('snd').innerHTML = ICO_SEND; $('snd').setAttribute('aria-label', 'ابعت الرسالة الصوتية');
   };
-  try{ R.rec.stop(); }catch(_){ R.stream.getTracks().forEach(t => t.stop()); }
+  try{ R.rec.stop(); }catch(_){ R.stream.getTracks().forEach(t => t.stop()); recBarOff(); }
+}
+function recDiscard(silent){ if(S.recAudio){ try{ S.recAudio.pause(); }catch(_){} S.recAudio = null; } S.recDone = null; recBarOff(); if(!silent) toast('🗑️ اتمسح'); }
+function recPlay(){ const D = S.recDone; if(!D) return; if(S.recAudio){ S.recAudio.pause(); S.recAudio = null; $('rec-play').textContent = '▶️ اسمع'; return; }
+  const a = new Audio(URL.createObjectURL(D.blob)); S.recAudio = a; $('rec-play').textContent = '⏸️'; a.onended = () => { S.recAudio = null; $('rec-play').textContent = '▶️ اسمع'; }; a.play().catch(() => { S.recAudio = null; $('rec-play').textContent = '▶️ اسمع'; }); }
+async function recSendDone(){
+  const D = S.recDone; if(!D) return; if(S.recAudio){ try{ S.recAudio.pause(); }catch(_){} S.recAudio = null; } S.recDone = null; recBarOff();
+  if(S.cur !== D.cur){ toast('المحادثة اتغيرت — الرسالة ماتبعتتش'); return; }
+  toast('⏳ الرسالة الصوتية بتتبعت…', 15000);
+  try{ await sendMedia(D.blob, D.mime, 'voice.' + (/mp4/.test(D.mime) ? 'm4a' : /ogg/.test(D.mime) ? 'ogg' : 'webm'), { voice:true }); toast('🎤 اتبعتت ✓'); }
+  catch(e){ toast(e.message, 5000); }
 }
 
 // ── 🤖 Lax Bot ──
@@ -1065,7 +1077,7 @@ window.addEventListener('popstate', e => {
   else if(S.cur && !desk()) closeChat();
 });
 window.addEventListener('resize', () => { $('b-back').hidden = desk(); });
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(S.cur){ pollChat(); markRead(); } if(S.token) loadList().catch(() => {}); } else if(S.rec) recStop(true); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(S.cur){ pollChat(); markRead(); } if(S.token) loadList().catch(() => {}); } else if(S.rec) recStop(false); });
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', ev => {
