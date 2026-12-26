@@ -174,7 +174,7 @@ body.chat-open #main{display:flex}
 .m{position:relative}.myr{position:absolute;bottom:-12px;inset-inline-start:8px;background:#fff;border-radius:12px;padding:0 5px;font-size:15px;box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .ln:has(.myr){margin-bottom:14px}
 @media (max-width:899px){#msgs .m{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
-.od{display:flex;flex-direction:column;gap:2px;font-size:13.5px}.od-r{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #f0f2f5}.od-r span{color:#667781;flex:none}.od-r b{font-weight:600;text-align:end}
+.od{display:flex;flex-direction:column;gap:2px;font-size:13.5px}.od-r{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #f0f2f5}.od-r span{color:#667781;flex:none}.od-r b{font-weight:600;text-align:end}.od-s{display:block;font-weight:400;font-size:12px;color:#667781}
 .od-tot b{font-size:16px;font-weight:800}.od-n{background:#fff8e1;border-radius:8px;padding:8px;margin:6px 0;font-size:13px}
 .od-items{display:flex;flex-direction:column;gap:6px;margin:8px 0}.od-i{display:flex;gap:8px;align-items:center}.od-i img,.od-ph{width:46px;height:46px;object-fit:contain;border-radius:6px;background:#fff;border:1px solid #eee;flex:none;display:flex;align-items:center;justify-content:center}
 .od-t{flex:1;min-width:0;font-size:13px}.od-t small{display:block;color:#667781}.od-q{flex:none;font-size:12.5px;color:#111b21;white-space:nowrap}
@@ -184,7 +184,7 @@ body.chat-open #main{display:flex}
 @media (prefers-color-scheme:dark){
   #sheet .sh{background:#111b21;color:#e9edef}
   .sh-a button{background:#202c33;color:#e9edef}
-  .od-r{border-bottom-color:#222d34}.od-r span,.od-t small{color:#8696a0}
+  .od-r{border-bottom-color:#222d34}.od-r span,.od-t small,.od-s{color:#8696a0}
   .od-q{color:#e9edef}.od-n{background:#3a3110;color:#f5e6b0}
   .od-i img,.od-ph{border-color:#2a3942}
   .od-e{background:#202c33;color:#e9edef;border-color:#2a3942}
@@ -416,6 +416,17 @@ async function openChat(id, fromPop){
 function ordEdit(id){
   window.open('../?edit=' + encodeURIComponent(id) + '&solo=1', '_blank');
 }
+// 🧾 v38: الطلب اتسوّى امتى + آخر تاريخ تسليم/قفل. undefined = سيرفر قديم · null = الاستعلام فشل
+function ordSettle(s, row){
+  if(s === undefined) return '';
+  if(!s) return row('التسوية', '⚠️ ماقدرناش نجيبها دلوقتي');
+  const at = t => `<bdi dir="ltr">${new Date(t).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' })}</bdi>`;
+  const x = s.settled, c = s.closed;
+  const by = x && [x.kind === 'courier' ? 'تسوية مندوب' : x.kind === 'cashier' ? 'تصفية كاشير' : '', x.no ? `<bdi dir="ltr">#${esc(String(x.no))}</bdi>` : '', x.by ? esc(x.by) : ''].filter(Boolean).join(' · ');
+  const none = { bosta:'شحنة بوسطة — مالهاش تسوية مندوب', no_courier:'مفيش تسوية — مش متسجل على مندوب', pending:'⏳ لسه ماتسوّاش' }[s.why];
+  return (c ? row(c.delivered ? 'اتسلّم' : 'اتقفل «مكتمل»', at(c.at) + (c.by ? ' · ' + esc(c.by) : '') + (c.why ? `<small class="od-s">${esc(c.why)}</small>` : '') + (c.delivered ? '' : '<small class="od-s">ده مش تأكيد إن العميل استلم</small>')) : '')
+    + (x ? row('اتسوّى', '✅ ' + at(x.at) + (by ? `<small class="od-s">${by}</small>` : '')) : none ? row('التسوية', none) : '');
+}
 // 📦 v26: تفاصيل الطلب جوه لاكس شات (من غير ما يفتح OrderPro)
 async function ordShow(id){
   sheet(`<div class="sh-h"><b>📦 طلب ${esc(String(id).replace(/^SH-/, ''))}</b><button class="ic" onclick="closeSheet()">✕</button></div><div style="padding:20px;text-align:center;color:#667781">…</div>`);
@@ -432,6 +443,7 @@ async function ordShow(id){
         ${row('الدفع', esc([o.payment_gateway, o.paid ? '✅ مدفوع' : 'مش مدفوع'].filter(Boolean).join(' · ')))}
         ${row('التوصيل', esc(o.delivery_type || o.shipping_method || ''))}
         ${row('المندوب / الشحن', ship)}
+        ${ordSettle(o.settle, row)}
         ${row('الاسم', esc(o.name || ''))}
         ${row('الموبايل', o.phone ? `<bdi dir="ltr">${esc(o.phone)}</bdi>` : '')}
         ${row('العنوان', addr)}
