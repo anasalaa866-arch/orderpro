@@ -13397,7 +13397,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1353';
+const UI_BUILD = 'v1355';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -14858,7 +14858,7 @@ async function syncUsersFromDB(){
   try{
     const data = await apiFetch('/api/users');
     if(data && data.users && data.users.length > 0){
-      // 🔐 v1353: المستخدمين من السيرفر بس — كان بيرجّع يعمل أي مستخدم اتمسح لو لسه محفوظ على جهاز قديم
+      // 🔐 v1355: المستخدمين من السيرفر بس — كان بيرجّع يعمل أي مستخدم اتمسح لو لسه محفوظ على جهاز قديم
       const updated = data;
       if(updated && updated.users){
         sysUsers = updated.users.map(u=>{
@@ -35472,7 +35472,7 @@ function getBatchName(){
 // Layer 1: Pre-Print Verification
 // Compares the local orders array with the DB for selected batches
 // Returns: 'cancel' | 'refresh' | { dbOrderIds: [...] }
-async function _verifyBatchesBeforePrint(selectedBatchCodes, currentOrderIds, optSkipUnassigned){
+async function _verifyBatchesBeforePrint(selectedBatchCodes, currentOrderIds, optSkipUnassigned, scope = 'all'){
   if(!API_URL) return 'continue';  // لو مفيش backend، اتجاهل
   
   toast('🔍 جاري التحقق من البيانات...');
@@ -35483,7 +35483,7 @@ async function _verifyBatchesBeforePrint(selectedBatchCodes, currentOrderIds, op
     for(const code of selectedBatchCodes){
       try {
         const r = await apiFetch('/api/batches/' + encodeURIComponent(code) + '/verify');
-        if(r) allDbResults.push({ code, ...r });
+        if(r) allDbResults.push({ code, ..._scopeBatchVerify(r, scope) });
       } catch(e) {
         console.warn('verify failed for batch', code, e);
       }
@@ -35628,7 +35628,7 @@ async function _verifyBatchesBeforePrint(selectedBatchCodes, currentOrderIds, op
 
 // Layer 3: Post-Print Audit
 // بعد ما الطباعة تخلص، نتحقق إن كل اللي في الـ DB اتطبع فعلاً
-async function _auditBatchPrintResults(selectedBatchCodes, printedOrderIds){
+async function _auditBatchPrintResults(selectedBatchCodes, printedOrderIds, scope = 'all'){
   if(!API_URL) return;
   
   try {
@@ -35637,7 +35637,7 @@ async function _auditBatchPrintResults(selectedBatchCodes, printedOrderIds){
     for(const code of selectedBatchCodes){
       try {
         const r = await apiFetch('/api/batches/' + encodeURIComponent(code) + '/verify');
-        if(r) allDbResults.push({ code, ...r });
+        if(r) allDbResults.push({ code, ..._scopeBatchVerify(r, scope) });
       } catch(e){}
     }
     
@@ -35679,6 +35679,7 @@ async function _auditBatchPrintResults(selectedBatchCodes, printedOrderIds){
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px';
     
     const allGood = missedIds.length === 0;
+    const otherStage = allDbResults.reduce((n, r) => n + (r.other_stage_count || 0), 0);
     const headerColor = allGood ? '#16a34a' : '#dc2626';
     const headerIcon = allGood ? '✅' : '⚠️';
     const headerText = allGood 
@@ -35741,10 +35742,14 @@ async function _auditBatchPrintResults(selectedBatchCodes, printedOrderIds){
             </div>
           ` : `
             <div style="background:#dcfce7;border:1px solid #16a34a;border-radius:8px;padding:12px;text-align:center;color:#14532d;margin-bottom:14px;font-weight:700">
-              ✅ كل الطلبات اتطبعت بنجاح
+              ✅ ${otherStage ? 'كل طلبات المرحلة دي اتبعتت للطباعة' : 'كل الطلبات اتطبعت بنجاح'}
             </div>
           `}
           
+          ${otherStage ? `
+            <div style="background:#fef3c7;border:1px solid #fbbf24;border-radius:8px;padding:10px;font-size:13px;font-weight:700;color:#78350f;margin-bottom:14px">
+              📌 دي مرحلة «${BATCH_PRINT_SCOPES[scope]}» بس. المرحلة التانية: «${BATCH_PRINT_SCOPES[scope === 'bosta' ? 'rest' : 'bosta']}» (${otherStage} طلب)
+            </div>` : ''}
           <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
             ${missedIds.length > 0 ? `
               <button id="audit-retry" style="padding:9px 14px;border-radius:7px;border:none;background:#dc2626;color:#fff;font-family:Cairo,sans-serif;font-weight:700;cursor:pointer;font-size:13px">🖨️ اطبع الـ ${missedIds.length} الناقصين</button>
@@ -35798,8 +35803,7 @@ async function _retryMissingPrints(orderIds){
     }
     
     // افتح نافذة طباعة بسيطة
-    const w = window.open('','_blank','width=900,height=1000');
-    w.document.write(`<!DOCTYPE html><html lang="en"><head>
+    const html = `<!DOCTYPE html><html lang="en"><head>
       <meta charset="UTF-8"><title>Retry Print - ${pages.length} orders</title>
       <style>
         body{font-family:Cairo,sans-serif;margin:0;padding:0;color:#000}
@@ -35813,8 +35817,8 @@ async function _retryMissingPrints(orderIds){
       <script>
         window.addEventListener('load', () => setTimeout(() => window.print(), 500));
       <\/script>
-    </body></html>`);
-    w.document.close();
+    </body></html>`;
+    if(!(await _openPrintHtml(html, pages.length))) return;
     
     // سجل الطباعة لكل طلب
     orderIds.forEach(id => _logPrintAction(id, 'invoice'));
@@ -35891,7 +35895,7 @@ async function _prefetchBatchImages(allPagesArr){
   const fetchOne = async (url, retries = 2) => {
     for(let attempt = 0; attempt <= retries; attempt++){
       try {
-        const resp = await fetch(url, { mode: 'cors', cache: 'force-cache' });
+        const resp = await fetch(url, { mode: 'cors', cache: 'force-cache', signal: AbortSignal.timeout(10000) });
         if(!resp.ok) throw new Error('HTTP ' + resp.status);
         const blob = await resp.blob();
         // ما نحفظ ش حاجة أكبر من 2MB (احتياط)
@@ -35961,6 +35965,21 @@ async function _prefetchBatchImages(allPagesArr){
   } else {
     toast(`✅ ${done} صورة جاهزة`, 'success');
   }
+}
+
+// 🚚 v1354: طباعة الدفعة على مرحلتين. الاختيار مابيتحفظش عمداً — كل مرة بيبدأ بـ«طباعة الكل»
+const BATCH_PRINT_SCOPES = { all: 'طباعة الكل', bosta: '🚚 بوسطة فقط', rest: '🚴 بقية المناديب كلهم' };
+// بيقصّ رد /verify على المرحلة المختارة، عشان المرحلة التانية ماتتحسبش «طلبات ناقصة»
+function _scopeBatchVerify(r, scope){
+  if(!scope || scope === 'all') return r;
+  const courierIds = new Set((r.couriers || []).flatMap(c => c.order_ids));
+  const bosta = new Set((r.assigned_order_ids || []).filter(id => !courierIds.has(id)));
+  const keep = id => scope === 'bosta' ? bosta.has(id) : !bosta.has(id);
+  return { ...r,
+    couriers: scope === 'bosta' ? [] : r.couriers,
+    all_order_ids: (r.all_order_ids || []).filter(keep),
+    assigned_order_ids: (r.assigned_order_ids || []).filter(keep),
+    other_stage_count: (r.assigned_order_ids || []).filter(id => !keep(id)).length };
 }
 
 async function printBatchInvoices(){
@@ -36072,6 +36091,14 @@ async function printBatchInvoices(){
         </div>
 
         <div style="background:var(--bg);border-radius:10px;padding:12px;margin-bottom:14px">
+          <div style="font-weight:700;font-size:12px;margin-bottom:8px">📦 هتطبع إيه؟</div>
+          <div style="display:flex;gap:8px 18px;flex-wrap:wrap">
+            ${Object.entries(BATCH_PRINT_SCOPES).map(([v, l]) => `<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px"><input type="radio" name="opt-scope" value="${v}" ${v==='all'?'checked':''} style="width:16px;height:16px;accent-color:var(--accent)">${l}</label>`).join('')}
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:6px">الدفعة الكبيرة ممكن تتطبع على مرحلتين: بوسطة، وبعدها بقية المناديب (ومعاهم أمازون)</div>
+        </div>
+
+        <div style="background:var(--bg);border-radius:10px;padding:12px;margin-bottom:14px">
           <div style="font-weight:700;font-size:12px;margin-bottom:8px">⚙️ خيارات الطباعة</div>
           <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer;font-size:13px">
             <input type="checkbox" id="opt-summary" checked style="width:15px;height:15px;accent-color:var(--accent)">
@@ -36080,10 +36107,6 @@ async function printBatchInvoices(){
           <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer;font-size:13px">
             <input type="checkbox" id="opt-divider" checked style="width:15px;height:15px;accent-color:var(--accent)">
             📄 صفحة فاصل بين كل مندوب (اسمه + عدد طلباته)
-          </label>
-          <label style="display:flex;align-items:center;gap:8px;margin-bottom:6px;cursor:pointer;font-size:13px">
-            <input type="checkbox" id="opt-bosta" checked style="width:15px;height:15px;accent-color:var(--accent)">
-            🚚 اشمل طلبات بوسطة كمندوب منفصل
           </label>
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
             <input type="checkbox" id="opt-skip-unassigned" checked style="width:15px;height:15px;accent-color:var(--accent)">
@@ -36100,18 +36123,77 @@ async function printBatchInvoices(){
   document.body.appendChild(ov);
 }
 
-async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } — طباعة طلبات المحل من غير دفعة
+// 🖨️ v1354: أي خطأ في الطباعة لازم يبان للموظف — قبل كده كان بيتبلع وآخر حاجة بتظهر «جاري بناء الصفحات»
+async function doBatchPrint(custom){
+  try{ return await _doBatchPrint(custom); }
+  catch(e){
+    console.error('[v1354] batch print failed:', e);
+    ['batch-progress-popup','img-prefetch-overlay'].forEach(id => document.getElementById(id)?.remove());
+    infoModal('❌ الطباعة وقفت', 'الفواتير ماتطبعتش. جرّب تاني، ولو اتكررت ابعت الرسالة دي للدعم:\n\n' + _errText(e));
+  }
+}
+
+// 🖨️ v1354: كروم بيمنع window.open لو عدّى حوالي 5 ثواني على آخر ضغطة، وتجهيز الدفعة بياخد أكتر.
+//   لو اتمنعت: زرار بضغطة جديدة، ولو لسه ممنوعة نطبع من جوه الصفحة. بترجّع false لو المستخدم لغى.
+function _writePrintWindow(html){
+  const w = window.open('','_blank','width=900,height=1000');
+  if(!w) return false;
+  w.document.write(html);
+  w.document.close();
+  return true;
+}
+function _printInFrame(html){
+  document.getElementById('batch-print-frame')?.remove();
+  const f = document.createElement('iframe');
+  f.id = 'batch-print-frame';
+  f.style.cssText = 'position:fixed;left:-10000px;top:0;width:900px;height:1000px;border:0';
+  document.body.appendChild(f);
+  f.contentDocument.open();
+  f.contentDocument.write(html);
+  f.contentDocument.close();
+}
+async function _openPrintHtml(html, count){
+  if(_writePrintWindow(html)) return true;
+  return await new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.id = 'print-ready-popup';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px';
+    ov.innerHTML = `
+      <div style="background:var(--card);color:var(--text);border-radius:14px;width:min(420px,95vw);padding:24px;text-align:center;font-family:Cairo,sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+        <div style="font-size:40px">🖨️</div>
+        <div style="font-weight:800;font-size:17px;margin:6px 0">الفواتير جاهزة (${count} صفحة)</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:16px">اضغط الزرار عشان تفتح شاشة الطباعة</div>
+        <button id="print-ready-go" style="width:100%;padding:12px;border:none;border-radius:9px;background:#16a34a;color:#fff;font-family:Cairo,sans-serif;font-weight:800;font-size:15px;cursor:pointer">🖨️ افتح الطباعة</button>
+        <button id="print-ready-cancel" style="margin-top:8px;padding:8px;border:none;background:none;color:var(--muted);font-family:Cairo,sans-serif;font-weight:700;cursor:pointer">إلغاء</button>
+      </div>`;
+    document.body.appendChild(ov);
+    document.getElementById('print-ready-go').onclick = () => {
+      ov.remove();
+      if(!_writePrintWindow(html)) _printInFrame(html);
+      resolve(true);
+    };
+    document.getElementById('print-ready-cancel').onclick = () => { ov.remove(); resolve(false); };
+  });
+}
+// وعد بمهلة — apiFetch مالوش timeout، فطلب معلّق كان بيوقف الطباعة للأبد
+function _withTimeout(promise, ms){
+  let t;
+  return Promise.race([promise, new Promise(r => { t = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(t));
+}
+
+async function _doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } — طباعة طلبات المحل من غير دفعة
   const selected = custom ? [custom.label] : [...document.querySelectorAll('.batch-chk:checked')].map(c=>c.value);
   if(!selected.length){ toast('❗ اختر دفعة واحدة على الأقل'); return; }
 
   const optSummary = custom ? false : document.getElementById('opt-summary').checked;
   const optDivider = custom ? false : document.getElementById('opt-divider').checked;
-  const optBosta = custom ? false : document.getElementById('opt-bosta').checked;
+  const scope = custom ? 'all' : (document.querySelector('input[name="opt-scope"]:checked')?.value || 'all');
   const optSkipUnassigned = custom ? true : (document.getElementById('opt-skip-unassigned')?.checked ?? true);
 
   if(!custom) document.getElementById('batch-print-popup').remove();
   // 🅰️ v1298: طلبات أمازون اللي في الدفعة → Fulfilled على شوبيفاي أول ما الدفعة تتطبع
-  if(!custom) apiFetch('/api/amz/dist/fulfil', 'POST', { batches: selected }).then(r => { if(r?.done) toast(`🅰️ ${r.done} طلب أمازون اتعمل Fulfilled`); }).catch(() => {});
+  //   (إلا لو «بوسطة فقط» — أمازون مابيتطبعش في المرحلة دي)
+  if(!custom && scope !== 'bosta') apiFetch('/api/amz/dist/fulfil', 'POST', { batches: selected }).then(r => { if(r?.done) toast(`🅰️ ${r.done} طلب أمازون اتعمل Fulfilled`); }).catch(() => {});
 
   // اجمع كل الطلبات المطلوبة
   const allPages = []; // مصفوفة صفحات HTML
@@ -36149,7 +36231,8 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
       else groups[key].normal.push(o);
     });
 
-    if(!optBosta) delete groups['bosta'];
+    if(scope === 'rest' || custom) delete groups['bosta'];
+    if(scope === 'bosta') Object.keys(groups).forEach(k => { if(k !== 'bosta') delete groups[k]; });
 
     const sortedKeys = Object.keys(groups).sort((a,b)=>{
       if(a==='bosta') return 1;
@@ -36208,7 +36291,7 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
     <div style="font-family:Cairo,sans-serif">
       <div style="font-weight:700;margin-bottom:10px;font-size:14px">✅ المراجعة قبل الطباعة</div>
       <div style="background:#f0fdf4;border:1px solid #16a34a;border-radius:8px;padding:10px;margin-bottom:10px">
-        <div style="font-size:13px;font-weight:700;color:#166534">إجمالي هيتطبع: ${totalToPrint} طلب</div>
+        <div style="font-size:13px;font-weight:700;color:#166534">${scope === 'all' ? '' : BATCH_PRINT_SCOPES[scope] + ' — '}إجمالي هيتطبع: ${totalToPrint} طلب</div>
         ${totalUnassignedSkipped > 0 ? `<div style="font-size:12px;color:#dc2626;margin-top:4px">⚠️ تم استبعاد ${totalUnassignedSkipped} طلب غير موزع</div>` : ''}
       </div>
       <div style="background:#fff;border:1px solid #e5e5e5;border-radius:8px;padding:10px;max-height:280px;overflow-y:auto">
@@ -36241,7 +36324,7 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
   // 🆕 v261 LAYER 1: Pre-Print Verification
   // قبل ما نطبع، نتحقق من الـ DB إن الـ orders array مش stale
   // ═══════════════════════════════════════════════════════════════
-  const verifyResult = custom ? 'continue' : await _verifyBatchesBeforePrint(selected, allOrderIds, optSkipUnassigned);
+  const verifyResult = custom ? 'continue' : await _verifyBatchesBeforePrint(selected, allOrderIds, optSkipUnassigned, scope);
   if(verifyResult === 'cancel') return;
   
   // لو الـ user اختار "جدد البيانات"، اعد التحميل و وقف
@@ -36309,58 +36392,43 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
   };
   
   const invoicesMap = {}; // orderId -> html
-  let fetchStats = { tookSec: 0, missing: 0 };
-  
-  // poll progress في background
-  let pollInterval = null;
-  let pollStartTs = Date.now();
-  pollInterval = setInterval(async () => {
-    try {
-      const p = await apiFetch('/api/invoices/batch-progress?sessionId=' + sessionId);
-      if (p && p.active) {
-        updateProg(p.done || 0, p.total || allOrderIds.length, p.label);
-        const elapsed = Math.round((Date.now() - pollStartTs) / 1000);
-        const timeEl = document.getElementById('bp-prog-time');
-        if(timeEl) timeEl.textContent = `${elapsed}s`;
-      }
-    } catch(e) {}
-  }, 800);
-
+  // 🖨️ v1354: على دفعات صغيرة بدل طلب واحد كبير — الرد الواحد (صور مدمجة) كان بيقع كله مع بعض،
+  //   والسيرفر بيرفض أكتر من 300 طلب. كل جزء ليه مهلة ومحاولة تانية.
   if(API_URL){
-    try{
-      const startTs = Date.now();
-      // الـ endpoint الجديد يرجع كل الفواتير + يولّد المفقود تلقائياً
-      const r = await apiFetch('/api/invoices/batch-html','POST',{ orderIds: allOrderIds, sessionId });
-      if(r && r.invoices){
+    const startTs = Date.now();
+    const CHUNK = 25, total = allOrderIds.length;
+    let failedChunks = 0;
+    for(let i = 0; i < total && failedChunks < 2; i += CHUNK){
+      let ok = false;
+      const ids = allOrderIds.slice(i, i + CHUNK);
+      updateProg(i, total, `جاري تحضير الفواتير... (${i}/${total})`);
+      for(let attempt = 0; attempt < 2; attempt++){
+        const t0 = Date.now();
+        const r = await _withTimeout(apiFetch('/api/invoices/batch-html','POST',{ orderIds: ids, sessionId }), 60000);
+        if(!r || !r.invoices){
+          if(Date.now() - t0 >= 59000) break;   // معلّق مش مرفوض — الإعادة هتضيّع دقيقة كمان
+          continue;
+        }
         r.invoices.forEach(inv => {
-          if(inv.html){
-            // استخرج body content فقط
-            const bodyMatch = inv.html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-            invoicesMap[inv.orderId] = bodyMatch ? bodyMatch[1] : inv.html;
-          }
+          if(!inv.html) return;
+          // استخرج body content فقط
+          const bodyMatch = inv.html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
+          invoicesMap[inv.orderId] = bodyMatch ? bodyMatch[1] : inv.html;
         });
-        fetchStats = { tookSec: r.tookSec || 0, missing: r.missing || 0 };
-        const took = ((Date.now() - startTs) / 1000).toFixed(1);
-        updateProg(allOrderIds.length, allOrderIds.length, `✅ تم في ${took}s`);
-        // أبق على الـ progress overlay لمدة 600ms عشان المستخدم يشوف "تم"
-        await new Promise(rs => setTimeout(rs, 600));
-        console.log('batch-html:', r);
+        ok = true;
+        break;
       }
-    }catch(e){
-      console.warn('batch-html failed, falling back to old method:', e);
-      toast('⚠️ تعذر التحضير السريع — هيستخدم الطريقة القديمة');
+      failedChunks = ok ? 0 : failedChunks + 1;
+      const timeEl = document.getElementById('bp-prog-time');
+      if(timeEl) timeEl.textContent = Math.round((Date.now() - startTs) / 1000) + 's';
     }
+    updateProg(total, total, '✅ تم التحضير');
   }
-  
-  // وقف polling
-  if(pollInterval) clearInterval(pollInterval);
-  
-  // اقفل progress overlay
-  const ov2 = document.getElementById('batch-progress-popup');
-  if(ov2) ov2.remove();
 
   // ===== الخطوة 2: حضّر الصفحات =====
   toast('⏳ جاري بناء الصفحات...');
+  const _slowTotal = batchesData.reduce((n, bd) => n + bd.sortedKeys.reduce((m, k) => m + bd.groups[k]._ordered.filter(o => !invoicesMap[o.id]).length, 0), 0);
+  let _slowDone = 0, _slowTimeouts = 0;
 
   for(const bd of batchesData){
     const { batchCode, sortedKeys, groups } = bd;
@@ -36381,7 +36449,12 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
 
         // Fallback للطريقة القديمة لو الـ bulk ما رجعهاش
         if(!html){
-          html = await buildPackingSlipHtml(o);
+          updateProg(_slowDone, _slowTotal, `السيرفر مارجّعش ${_slowTotal} فاتورة — بنجهّزهم واحدة واحدة`);
+          // بعد 3 مهلات ورا بعض السيرفر واقع — كمّل من البيانات اللي على الجهاز
+          html = _slowTimeouts < 3 ? await _withTimeout(buildPackingSlipHtml(o), 15000) : null;
+          _slowTimeouts = html ? 0 : _slowTimeouts + 1;
+          if(!html) html = await buildPackingSlipHtml(o, true);
+          _slowDone++;
         }
 
         // 🆕 v185: استخرج الـ body content فقط، عشان الـ CSS مايتسربش بين الفواتير
@@ -36400,6 +36473,9 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
     }
   }
 
+  // اقفل progress overlay (فضل ظاهر لحد هنا عشان التجهيز البطيء يبان)
+  progOv.remove();
+
   if(!allPages.length){ toast('❗ لا توجد صفحات للطباعة'); return; }
 
   // 🆕 v379: prefetch كل الصور وحولها لـ blob URLs قبل فتح نافذة الطباعة
@@ -36408,8 +36484,7 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
   await _prefetchBatchImages(allPages);
 
   // ===== الخطوة 3: افتح نافذة الطباعة =====
-  const w = window.open('','_blank','width=900,height=1000');
-  w.document.write(`<!DOCTYPE html><html lang="en"><head>
+  const printHtml = `<!DOCTYPE html><html lang="en"><head>
     <meta charset="UTF-8"><title>Batch Print — ${selected.join(', ')}</title>
     <style>
       @font-face{
@@ -36567,8 +36642,8 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
         }, 25000);
       })();
     <\/script>
-  </body></html>`);
-  w.document.close();
+  </body></html>`;
+  if(!(await _openPrintHtml(printHtml, allPages.length))){ toast('❗ الطباعة اتلغت'); return; }
   toast('✅ تم تجهيز '+allPages.length+' صفحة');
   
   // ═══════════════════════════════════════════════════════════════
@@ -36576,7 +36651,7 @@ async function doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } �
   // بعد 4 ثوان (لما الـ print dialog يكون فتح)، نتحقق إن كله اتطبع
   // ═══════════════════════════════════════════════════════════════
   setTimeout(() => {
-    _auditBatchPrintResults(selected, allOrderIds).catch(e => 
+    _auditBatchPrintResults(selected, allOrderIds, scope).catch(e =>
       console.warn('[v261] post-print audit error:', e.message)
     );
   }, 4000);
@@ -36699,7 +36774,7 @@ function renderCourierDividerPage(batchCode, g){
   `;
 }
 
-async function buildPackingSlipHtml(o){
+async function buildPackingSlipHtml(o, offline = false){
   // استخرج HTML الفاتورة من الـ function الموجودة بدون نافذة جديدة
   let lineItems = [];
   if(o.lineItemsJson){
@@ -36708,7 +36783,7 @@ async function buildPackingSlipHtml(o){
 
   // لو مفيش صور، جيبهم
   const hasAllImages = lineItems.length > 0 && lineItems.every(i=>i.image);
-  if(!hasAllImages && o.src==='shopify' && o.shopifyId && API_URL){
+  if(!offline && !hasAllImages && o.src==='shopify' && o.shopifyId && API_URL){
     try{
       // 🔧 v278: السيرفر يستخدم credentials اللي عنده
       const r = await apiFetch('/api/shopify/fetch-line-items','POST',{
@@ -36734,7 +36809,7 @@ async function buildPackingSlipHtml(o){
   if(!lineItems.length) lineItems=[{name:o.details||'—', quantity:1, price:o.total||0, totalPrice:o.total||0}];
   // 🆕 v479: باركودات كل بند من الكتالوج (Shopify + الإضافية) للطباعة
   try{
-    const bc = await apiFetch('/api/catalog/barcodes-for-items', 'POST', {
+    const bc = offline ? null : await apiFetch('/api/catalog/barcodes-for-items', 'POST', {
       items: lineItems.map(i => ({ sku: i.sku || '', barcode: i.barcode || '', name: (i.name || '') })),
     });
     if(bc && Array.isArray(bc.codes)) lineItems.forEach((i, idx) => { i._codes = bc.codes[idx] || ''; });
