@@ -13426,7 +13426,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1357';
+const UI_BUILD = 'v1358';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -48075,7 +48075,7 @@ async function payLoad(){
           <span>${escapeHtml(x.cust || x.wa_name || '')}</span>
           <span style="font-family:Roboto,sans-serif;color:var(--muted);direction:ltr">${escapeHtml(x.phone || '')}</span>
         </div>
-        <div>💰 إجمالي الطلب: <b style="font-family:Roboto,sans-serif">${fmt(x.order_total ?? x.amount)}</b> ج · التحصيل قبل التصفير: <b style="font-family:Roboto,sans-serif">${fmt(x.cod_before)}</b> ج</div>
+        ${x.deposit ? `<div style="font-weight:700;color:#b45309">💰 ده عربون: المفروض يكون وصل <b style="font-family:Roboto,sans-serif">${fmt(x.amount)}</b> ج بس</div>` : ''}<div>💰 إجمالي الطلب: <b style="font-family:Roboto,sans-serif">${fmt(x.order_total ?? x.amount)}</b> ج · التحصيل قبل التصفير: <b style="font-family:Roboto,sans-serif">${fmt(x.cod_before)}</b> ج</div>
         ${lv ? `<div style="color:${lv[2]}"><b>${lv[0]} ${lv[1]}</b> <span style="font-family:Roboto,sans-serif;direction:ltr;color:var(--muted)">${(res.amounts||[]).join('/') || '—'} EGP${res.ref ? ' · ref ' + escapeHtml(res.ref) : ''}${res.date ? ' · ' + escapeHtml(res.date) : ''}</span></div>
           ${[...(p.reasons||[]).map(t=>'❌ '+t), ...(p.warn||[]).map(t=>'⚠️ '+t)].length ? `<div style="font-size:11.5px;color:var(--muted)">${[...(p.reasons||[]).map(t=>'❌ '+t), ...(p.warn||[]).map(t=>'⚠️ '+t)].map(escapeHtml).join(' · ')}</div>` : ''}` : '<div style="color:var(--muted)">⚪ الصورة مااتفحصتش</div>'}
         <div style="font-size:12px;color:var(--muted)">💳 اتصفّر بواسطة <b>${escapeHtml(x.zeroed_by || '')}</b> · <span style="font-family:Roboto,sans-serif">${dt(x.zeroed_at)}</span> · ${escapeHtml(x.zero_result || '')}</div>
@@ -48095,7 +48095,8 @@ async function payAct(id, act, btn){
   if(btn){ btn.disabled = true; }
   const r = await apiFetch('/api/wa/pay-reviews/' + id + '/' + act, 'POST', { note });
   if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل'))); if(btn) btn.disabled = false; return; }
-  if(act === 'confirm') toast(r.shopify_paid === false ? '✅ اتأكد — بس شوبيفاي لسه مش Paid: ' + (r.shopify_error || 'فشل') : '✅ اتأكد', r.shopify_paid === false ? 'warn' : undefined, 6000);
+  if(act === 'confirm') toast(r.shopify_paid === false ? '✅ اتأكد — بس شوبيفاي ماتحدّثش: ' + (r.shopify_error || 'فشل') : '✅ اتأكد', r.shopify_paid === false ? 'warn' : undefined, 6000);
+  else if(r.deposit) toast('❌ العربون اترفض' + (r.held ? ' — الأوردر رجع محجوز' : ' — ⚠️ الأوردر خرج أو اتقفل') + (r.local ? '، والتحصيل رجع كامل' : '. شيل الدفع الجزئي من شوبيفاي بإيدك'), 'warn', 8000);
   else toast('❌ اترفض — التحصيل رجع' + (r.cod_back && r.cod_back.ok === false ? ' (⚠️ بوسطة: ' + (r.cod_back.error || 'عدّل بإيدك') + ')' : ''), 'warn', 6000);
   payLoad();
 }
@@ -50506,6 +50507,9 @@ function _waiNeedsReply(){
   for(let i = M.length - 1; i >= 0; i--){ const m = M[i]; if(m.dir === 'in') return true; if(m.sent_by) return !!_wai.forceSug; }
   return !!_wai.forceSug;
 }
+// 💰 v1358: طلب عليه عربون ← بيتسجّل العربون بس (rd.deposit = { amount, left })
+const _egp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits:2 });
+const _depTxt = d => `هيتسجّل عربون ${_egp(d.amount)} ج بس، والباقي ${_egp(d.left)} ج يتحصّل عند الاستلام`;
 function _waiAiRender(){
   const a = _wai.ai || {};
   const sb = $('wai-aisum');
@@ -50517,9 +50521,9 @@ ${a.sumBusy ? '' : `<div style="display:flex;gap:6px;margin-top:4px;white-space:
   if(rd){ const L = { ship:'🚚 شحن', pickup:'🏪 استلام من الفرع', express:'⚡ Same Day', transit:'📦 استلام من العبور' }[rd.kind] || '';
     const rk = rd.risk ? `<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:8px;padding:6px 9px;margin-bottom:6px;color:#b91c1c;font-size:12px;font-weight:700">⚠️ ${rd.risk.declined ? 'آخر إيصال: InstaPay رفض التحويل' : 'آخر إيصال اتفحص «مشبوه»'} — راجع قبل التأكيد${(rd.risk.reasons || []).length ? '<div style="font-weight:500;margin-top:2px">' + rd.risk.reasons.map(x => '• ' + escapeHtml(x)).join('<br>') + '</div>' : ''}</div>` : '';
     box.innerHTML = `<div class="wai-sug" style="background:#eff6ff;border-color:${rd.risk ? '#dc2626' : '#3b82f6'}">${rk}<div style="font-size:11px;color:#1d4ed8;font-weight:700;margin-bottom:2px">✅ رد جاهز بعد مراجعة التحويل · ${L} · طلب <span style="font-family:Roboto,sans-serif">${escapeHtml(String(rd.order_id).replace(/^SH-/,''))}</span></div><div class="tx" style="color:#1e3a8a">${escapeHtml(rd.text)}</div>
-    <div style="display:flex;gap:6px;margin-top:5px"><button class="btn btn-sm" style="background:#25d366;color:#fff;border-color:#25d366;padding:2px 12px" onclick="waiReadyUse(true)">${rd.zero ? '✅ تأكيد الدفع + إرسال' : '➤ إرسال'}</button>
+    <div style="display:flex;gap:6px;margin-top:5px"><button class="btn btn-sm" style="background:#25d366;color:#fff;border-color:#25d366;padding:2px 12px" onclick="waiReadyUse(true)">${rd.zero ? (rd.deposit ? `✅ تأكيد عربون ${_egp(rd.deposit.amount)} + إرسال` : '✅ تأكيد الدفع + إرسال') : '➤ إرسال'}</button>
     <button class="btn btn-ghost btn-sm" style="padding:2px 10px" onclick="waiReadyUse(false)">✏️ تعديل</button></div>
-    ${rd.zero ? '<div style="font-size:11px;color:#1d4ed8;margin-top:4px">الزرار ده بيبعت الرد للعميل، وبيعلّم الطلب <b>Paid على شوبيفاي</b> (التحصيل بيتصفّر في أوردر برو/بوسطة/المندوب)، وبيبعت التحويل لمراجعة المحاسب.</div>' : ''}</div>`;
+    ${rd.zero && rd.deposit ? `<div style="font-size:11px;color:#1d4ed8;margin-top:4px">الزرار ده بيبعت الرد للعميل. ${_depTxt(rd.deposit)}، والتحويل بيروح لمراجعة المحاسب.</div>` : rd.zero ? '<div style="font-size:11px;color:#1d4ed8;margin-top:4px">الزرار ده بيبعت الرد للعميل، وبيعلّم الطلب <b>Paid على شوبيفاي</b> (التحصيل بيتصفّر في أوردر برو/بوسطة/المندوب)، وبيبعت التحويل لمراجعة المحاسب.</div>' : ''}</div>`;
     return; }
   if(!a.can){ box.innerHTML = ''; return; }
   const s = a.suggest, fresh = s && !s.used && s.last_id >= (_waiLastIn()?.id || 0);
@@ -50701,7 +50705,7 @@ async function waiAi(kind, force, hint){
 }
 async function waiReadyUse(send){
   const rd = _wai.ready, ta = $('wai-text'); if(!rd || !ta) return;
-  if(send && rd.risk && !confirm(`🚨🚨 تحذير — التحويل ده ${rd.risk.declined ? 'InstaPay رفضه' : 'مشبوه'} 🚨🚨\n\n${(rd.risk.reasons || []).map(x => '• ' + x).join('\n')}\n\nلو أكدت: الطلب ${String(rd.order_id).replace(/^SH-/, '')} هيتعلّم Paid على شوبيفاي، والتحصيل هيتصفّر، والعميل هيوصله «وصل التحويل».\n\nاتأكدت من وصول الفلوس فعلاً في البنك؟`)) return;
+  if(send && rd.risk && !confirm(`🚨🚨 تحذير — التحويل ده ${rd.risk.declined ? 'InstaPay رفضه' : 'مشبوه'} 🚨🚨\n\n${(rd.risk.reasons || []).map(x => '• ' + x).join('\n')}\n\nلو أكدت: الطلب ${String(rd.order_id).replace(/^SH-/, '')} ${rd.deposit ? _depTxt(rd.deposit) : 'هيتعلّم Paid على شوبيفاي، والتحصيل هيتصفّر'}، والعميل هيوصله «وصل التحويل».\n\nاتأكدت من وصول الفلوس فعلاً في البنك؟`)) return;
   ta.value = rd.text; ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px';
   _wai.readySend = true;
   if(send) await waiSend(); else ta.focus();
@@ -50892,7 +50896,7 @@ async function waiSend(force){
     if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;   // 🔒 v1091: 409 (مقفولة على موظف/عدّى 24 ساعة) بقى بيوصل
     if(r?.code === 'cancelled' && body.ready){   // 🚫 v1349: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع
       _wai.busy = false; if(btn) btn.disabled = false;
-      if(!confirm(r.error + '\n\nأعمل أوردر بديل مدفوع (InstaPay) بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟')) return;
+      if(!confirm(r.error + '\n\nأعمل أوردر بديل ' + (_wai.ready?.deposit ? `بعربون ${_egp(_wai.ready.deposit.amount)} ج` : 'مدفوع (InstaPay)') + ' بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟')) return;
       const rr = await apiFetch('/api/orders/' + encodeURIComponent(r.order) + '/recreate-paid', 'POST', {});
       if(!rr?.ok){ toast('❌ ' + (_apiLastErr?.data?.error || 'الأوردر البديل ماتعملش'), 'warn', 6000); return; }
       const old = String(r.order).replace(/^SH-/, ''), nn = String(rr.name).replace('#', '');
@@ -50900,8 +50904,9 @@ async function waiSend(force){
       const inp = $('wai-input') || $('wai-text'); if(inp) inp.value = text.split(old).join(nn);
       return waiSend(force);
     }
+    const dep = body.ready ? _wai.ready?.deposit : null;
     if(r?.ok && body.ready){ _wai.ready = null; _wai.readySend = false; if(_wai.contact) _wai.contact.flow = 'paid_ok';
-      if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', r.zero.ok && !/⚠️/.test(r.zero.result) ? undefined : 'warn', 7000); }
+      if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : dep ? `⚠️ العربون ماتسجّلش: ${r.zero.error} — ماتعلّموش Paid على شوبيفاي، الباقي لسه هيتحصّل` : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', r.zero.ok && !/⚠️/.test(r.zero.result) ? undefined : 'warn', 7000); }
     if(r && r.locked_to){
       _wai.busy = false; if(btn) btn.disabled = false;
       const nm = ((_wai.meta.agents||[]).find(a => a.username === r.locked_to)?.name) || r.locked_to;
