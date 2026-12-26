@@ -96,6 +96,9 @@ body.chat-open #main{display:flex}
 .day{display:flex;justify-content:center;margin:10px 0 6px}.day span{background:var(--side);color:var(--mu);font-size:12.5px;padding:5px 12px;border-radius:7.5px;box-shadow:0 1px .5px rgba(11,20,26,.13)}
 .warn{padding:8px 14px;font-size:13px;text-align:center;flex:none;background:#fff7d6;color:#54430e}
 .warn.r{background:#fde8e8;color:#8a1c1c}
+.btn.reop{display:block;width:auto;margin:8px auto 2px;padding:9px 22px}
+.reop-f{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;margin:0 0 8px;background:transparent;color:inherit;font:inherit;font-size:16px}
+.reop-p{white-space:pre-wrap;line-height:1.7;font-size:14.5px;padding:10px 12px;border-radius:10px;background:#d9fdd3;color:#111b21}.reop-b{margin-top:8px;padding:7px;border-radius:8px;background:#fff;color:#0b7a5c;font-weight:600;text-align:center}
 @media (prefers-color-scheme:dark){.warn{background:#3a3110;color:#f5e6b0}.warn.r{background:#4a1515;color:#fbcaca}}
 .qr{display:flex;gap:6px;overflow-x:auto;padding:6px 12px 0;background:var(--hd);flex:none;scrollbar-width:none}
 .qr button{border:none;background:var(--side);border-radius:16px;padding:6px 12px;font-size:13px;white-space:nowrap}
@@ -511,9 +514,50 @@ function renderBars(){
   const c = S.contact || {}, b = []; let lock = false;
   if(c.mgr_lock && c.mgr_lock !== S.me){ b.push(`<div class="warn r">🔒 المدير قافل الشات ده عليه — مينفعش ترد</div>`); lock = true; }
   else if(c.standby){ b.push(`<div class="warn">المحادثة دي مع ${esc(S.other || 'جهة تانية')} — للعرض بس</div>`); lock = true; }
-  else if(c.window_open === false){ b.push(`<div class="warn">⏰ عدّى ${c.channel && c.channel !== 'wa' ? '' : '24 '}ساعة من آخر رسالة من العميل — ابعت قالب من OrderPro</div>`); lock = true; }
+  else if(c.window_open === false){
+    const wa = !c.channel || c.channel === 'wa', can = wa && !/^000[1-9]/.test(String(S.cur));   // القالب بيطلع من الخط الأساسي بس
+    b.push(`<div class="warn">⏰ عدّى ${wa ? '24 ' : ''}ساعة من آخر رسالة من العميل${can ? '<button class="btn reop" onclick="reopenOpen()">📤 افتح المحادثة تاني</button>' : wa ? ' — ابعت قالب من OrderPro' : ' — استنى لما العميل يبعت'}</div>`); lock = true; }
   $('c-bars').innerHTML = b.join('');
   $('cmp').hidden = lock; $('qr').hidden = lock || !(S.quick || []).length; if(lock) $('botp').hidden = true;
+}
+// 📤 v40: بعد 24 ساعة — قالب معتمد من جوه الشات، ولما العميل يرد الكتابة بتتفتح لوحدها
+async function reopenOpen(){
+  const id = S.cur, head = '<div class="sh-h"><b>📤 افتح المحادثة تاني</b><button class="ic" onclick="closeSheet()">✕</button></div>';
+  sheet(head + '<div style="padding:20px;text-align:center;color:#667781">…</div>');
+  try{
+    const r = await api('/api/wa/start/templates');
+    if(S.cur !== id || !$('sheet') || $('sheet').hidden) return;
+    const L = (r.templates || []).filter(t => t.status === 'APPROVED' && !t.dynUrl).sort((x, y) => (y.name === r.def) - (x.name === r.def));
+    if(!L.length){ sheet(head + '<div style="padding:12px;color:#667781">مفيش قالب موافق عليه من Meta دلوقتي</div>'); return; }
+    S.reop = { id, list:L, i:0 };
+    sheet(head + (L.length > 1 ? `<select id="reop-t" class="reop-f" onchange="reopenPick(+this.value)">${L.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select>` : '')
+      + `<div id="reop-v"></div><div id="reop-p" class="reop-p"></div>
+      <div style="font-size:12.5px;color:#667781;margin:8px 2px 12px">بعد 24 ساعة واتساب بيسمح بقالب جاهز بس. أول ما العميل يرد أو يدوس الزرار، تقدر تكتبله عادي.</div>
+      <button class="btn" id="reop-go" onclick="reopenSend()">📤 ابعت للعميل</button>`);
+    reopenPick(0);
+  }catch(e){ if(S.cur === id) sheet(head + `<div style="padding:12px;color:#ea0038">${esc(e.message)}</div>`); }
+}
+function reopenPick(i){
+  const t = S.reop.list[i]; S.reop.i = i;
+  const nm = String(S.contact?.name || '').trim().split(/\s+/)[0] || 'حضرتك';
+  $('reop-v').innerHTML = Array.from({ length:t.nvars }, (_, k) => `<input class="reop-f" data-v placeholder="${k ? 'خانة ' + (k + 1) : 'اسم العميل'}" value="${k ? '' : esc(nm)}" oninput="reopenPrev()">`).join('');
+  reopenPrev();
+}
+const reopenVals = () => [...document.querySelectorAll('#reop-v [data-v]')].map(x => x.value.trim());
+function reopenPrev(){
+  const t = S.reop.list[S.reop.i], v = reopenVals();
+  $('reop-p').innerHTML = esc(t.body.replace(/\{\{(\d+)\}\}/g, (m, k) => v[k - 1] || m)) + (t.buttons || []).map(x => `<div class="reop-b">${esc(x)}</div>`).join('');
+}
+async function reopenSend(){
+  const R = S.reop, t = R.list[R.i], vars = reopenVals(), go = $('reop-go');
+  if(S.cur !== R.id) return closeSheet();
+  if(vars.some(v => !v)) return toast('املا كل الخانات');
+  go.disabled = true; go.textContent = 'ببعت…';
+  try{
+    const r = await api('/api/wa/start', { method:'POST', body:{ phone:R.id, name:S.contact?.name || '', tpl:t.name, lang:t.lang, vars } });
+    closeSheet(); if(r.message && S.cur === R.id) addMsgs([r.message], true);
+    toast('📤 اتبعت — أول ما العميل يرد هتقدر تكتبله', 4000); loadList().catch(() => {});
+  }catch(e){ toast('❌ ' + e.message, 5000); go.disabled = false; go.textContent = '📤 ابعت للعميل'; }
 }
 function useQuick(i){ const t = $('txt'); t.value = S.quick[i]; autoH(t); sendIcon(); t.focus(); }
 function mediaUrl(m){ return m.media_url && /^https?:/.test(m.media_url) ? m.media_url : m.media_id ? `${API}/api/wa/media/${encodeURIComponent(m.media_id)}?token=${encodeURIComponent(S.token)}` : ''; }
