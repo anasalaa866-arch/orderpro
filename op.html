@@ -13759,16 +13759,11 @@ async function syncUsersFromDB(){
   try{
     const data = await apiFetch('/api/users');
     if(data && data.users && data.users.length > 0){
-      const dbUsernames = new Set(data.users.map(u=>u.username));
-      const localOnly = sysUsers.filter(u=>!dbUsernames.has(u.username));
-      for(const u of localOnly){
-        await apiFetch('/api/users','POST',{username:u.username,name:u.name,passHash:u.passHash,pages:u.pages||[],active:u.active!==false}).catch(()=>{});
-      }
-      const updated = localOnly.length > 0 ? await apiFetch('/api/users') : data;
+      // 🔐 v1353: المستخدمين من السيرفر بس — كان بيرجّع يعمل أي مستخدم اتمسح لو لسه محفوظ على جهاز قديم
+      const updated = data;
       if(updated && updated.users){
         sysUsers = updated.users.map(u=>{
-          const local = sysUsers.find(l=>l.username===u.username);
-          return {...u, passHash: local?.passHash || ''};
+          return {...u, pages: u.pages || []};
         });
         localStorage.setItem('sys_users', JSON.stringify(sysUsers));
       }
@@ -29816,7 +29811,6 @@ async function unassignBosta(id){
 
 const ADMIN_USER = {
   username: 'admin',
-  passHash: 'b6623210b82535beb2fe64e288d05a937d29da5d73522814631ca811de9f0ba5',
   role: 'admin',
   name: 'المدير'
 };
@@ -29872,12 +29866,6 @@ async function doLogin(){
         serverToken = r.token; // 🆕 v206: token من السيرفر
       }
     }catch(e){}
-  }
-
-  // Fallback: admin محلي لو السيرفر مش متصل
-  if(!user && username === ADMIN_USER.username && passHash === ADMIN_USER.passHash){
-    user = {...ADMIN_USER};
-    // ⚠️ بدون السيرفر، الـ admin هيقدر يدخل بس مش هيقدر يعمل API calls
   }
 
   // Fallback: localStorage users (للـ offline mode)
@@ -30191,7 +30179,7 @@ async function saveUser(){
 
       const r = await apiFetch('/api/users','POST', payload);
       if(!r){
-        toast('❌ فشل الحفظ - شيك على الإنترنت');
+        toast('❌ ' + (typeof _errText === 'function' ? _errText(_apiLastErr, 'فشل الحفظ - شيك على الإنترنت') : 'فشل الحفظ - شيك على الإنترنت'));
         return;
       }
       if(r.error){
