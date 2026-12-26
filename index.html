@@ -13397,7 +13397,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1354';
+const UI_BUILD = 'v1355';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -14858,16 +14858,11 @@ async function syncUsersFromDB(){
   try{
     const data = await apiFetch('/api/users');
     if(data && data.users && data.users.length > 0){
-      const dbUsernames = new Set(data.users.map(u=>u.username));
-      const localOnly = sysUsers.filter(u=>!dbUsernames.has(u.username));
-      for(const u of localOnly){
-        await apiFetch('/api/users','POST',{username:u.username,name:u.name,passHash:u.passHash,pages:u.pages||[],active:u.active!==false}).catch(()=>{});
-      }
-      const updated = localOnly.length > 0 ? await apiFetch('/api/users') : data;
+      // 🔐 v1355: المستخدمين من السيرفر بس — كان بيرجّع يعمل أي مستخدم اتمسح لو لسه محفوظ على جهاز قديم
+      const updated = data;
       if(updated && updated.users){
         sysUsers = updated.users.map(u=>{
-          const local = sysUsers.find(l=>l.username===u.username);
-          return {...u, passHash: local?.passHash || ''};
+          return {...u, pages: u.pages || []};
         });
         localStorage.setItem('sys_users', JSON.stringify(sysUsers));
       }
@@ -31333,7 +31328,6 @@ async function unassignBosta(id){
 
 const ADMIN_USER = {
   username: 'admin',
-  passHash: 'b6623210b82535beb2fe64e288d05a937d29da5d73522814631ca811de9f0ba5',
   role: 'admin',
   name: 'المدير'
 };
@@ -31419,12 +31413,6 @@ async function doLogin(){
         serverToken = r.token; // 🆕 v206: token من السيرفر
       }
     }catch(e){}
-  }
-
-  // Fallback: admin محلي لو السيرفر مش متصل
-  if(!user && username === ADMIN_USER.username && passHash === ADMIN_USER.passHash){
-    user = {...ADMIN_USER};
-    // ⚠️ بدون السيرفر، الـ admin هيقدر يدخل بس مش هيقدر يعمل API calls
   }
 
   // Fallback: localStorage users (للـ offline mode)
@@ -31775,7 +31763,7 @@ async function saveUser(){
 
       const r = await apiFetch('/api/users','POST', payload);
       if(!r){
-        toast('❌ فشل الحفظ - شيك على الإنترنت');
+        toast('❌ ' + (typeof _errText === 'function' ? _errText(_apiLastErr, 'فشل الحفظ - شيك على الإنترنت') : 'فشل الحفظ - شيك على الإنترنت'));
         return;
       }
       if(r.error){
@@ -49996,7 +49984,7 @@ async function myPwOpen(){
   document.body.appendChild(m); openM('m-my-pw');
   const r = await apiFetch('/api/sec/me'); if(!r || r.error){ $('sec-st').textContent = r?.error || ''; return; }
   window._secMin = r.min;
-  $('sec-st').innerHTML = `${r.mfa ? '✅ MFA متفعّل' : '⚠️ MFA مش متفعّل'} · ${r.pw_ok ? `✅ الباسورد قوي (يتغيّر بعد ${r.pw_days_left} يوم)` : '⚠️ الباسورد لازم يتغيّر لباسورد قوي'}${r.enforced ? '' : '<div style="font-size:11px;color:var(--muted);margin-top:4px">الإجبار لسه مقفول من الإعدادات</div>'}`;
+  $('sec-st').innerHTML = `${r.pw_leaked ? '<div style="color:#b91c1c;font-weight:700;margin-bottom:6px">🚨 الباسورد ده متسرّب — غيّره دلوقتي</div>' : ''}${r.mfa ? '✅ MFA متفعّل' : '⚠️ MFA مش متفعّل'} · ${r.pw_ok ? `✅ الباسورد قوي (يتغيّر بعد ${r.pw_days_left} يوم)` : '⚠️ الباسورد لازم يتغيّر لباسورد قوي'}${r.enforced ? '' : '<div style="font-size:11px;color:var(--muted);margin-top:4px">الإجبار لسه مقفول من الإعدادات</div>'}`;
   $('mpw-hint').textContent = _SEC_RULE(r.min);
   $('sec-mfa').innerHTML = r.mfa ? '<b>📱 MFA</b><div style="font-size:12px;color:#15803d;margin-top:4px">متفعّل على حسابك. لو غيّرت الموبايل، المدير يقدر يعيد ضبطه.</div>'
     : `<b>📱 فعّل MFA</b><div style="font-size:12px;color:var(--muted);margin:4px 0 8px">نزّل Google Authenticator أو Microsoft Authenticator على موبايلك، وبعدين اضغط.</div><button class="btn" onclick="secMfaStart()">ابدأ</button>`;
