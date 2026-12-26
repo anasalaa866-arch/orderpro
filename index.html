@@ -9085,6 +9085,8 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <button class="btn btn-secondary btn-sm" onclick="document.getElementById('po-imp-file').click()">📥 استيراد من Zoho</button>
       <input type="file" id="po-imp-file" accept=".csv" style="display:none" onchange="poImpPick(this.files[0])">
       <button class="btn btn-primary btn-sm" onclick="openNewPO()">➕ أمر شراء جديد</button>
+      <!-- 📄 v1356: فاتورة المورد PDF بتتحول لأمر شراء -->
+      <button class="btn btn-sm" onclick="siOpen()" style="background:#0f766e;color:#fff;font-weight:700" title="ارفع فاتورة المورد وكلود يقراها ويطابق الأصناف ويجهّز أمر الشراء">📄 ارفع فاتورة مورد</button>
       <!-- 🆕 v634: منتج جديد من غير أمر شراء -->
       <button class="btn btn-sm" onclick="openNewProductSolo()" style="background:#7c3aed;color:#fff;font-weight:700" title="اعمل منتج على Shopify من غير ما ترتبط بأمر شراء">🆕 منتج جديد</button>
       <!-- 🔄 v586 -->
@@ -9703,6 +9705,33 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
       <button class="btn btn-ghost" onclick="closeM('m-po-add-item')">إلغاء</button>
       <button class="btn btn-primary" onclick="addPOItem()">➕ إضافة</button>
     </div>
+  </div>
+</div>
+
+<!-- 📄 v1356: فاتورة مورد PDF ← أمر شراء -->
+<div id="m-sinv" class="modal-overlay" style="display:none">
+  <style>
+    .si-row{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--card)}
+    .si-row.off{opacity:.45}
+    .si-row.ask{border-color:#f59e0b}
+    .si-top{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+    .si-main{flex:1;min-width:210px}
+    .si-nums{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap}
+    .si-nums label,.si-grid label{display:block;font-size:10.5px;color:var(--muted);font-weight:700}
+    .si-nums input{padding:5px 4px;font-size:12.5px;text-align:center;font-family:Roboto,sans-serif}
+    .si-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:7px;margin-top:9px;padding-top:9px;border-top:1px dashed var(--border)}
+    .si-grid input{width:100%;font-size:12.5px;padding:6px 8px}
+    .si-chip{display:inline-block;border-radius:999px;padding:1px 9px;font-size:10.5px;font-weight:800;white-space:nowrap}
+    .si-warn{font-size:11.5px;color:#b45309;font-weight:700;margin-top:4px}
+    .si-box{border-radius:9px;padding:9px 12px;font-size:12.5px;line-height:1.8;margin-bottom:10px}
+  </style>
+  <div class="modal" style="max-width:1000px">
+    <div class="modal-header">
+      <h3 style="margin:0">📄 فاتورة مورد PDF</h3>
+      <button class="modal-close" onclick="siClose()">×</button>
+    </div>
+    <div class="modal-body" id="si-body"></div>
+    <div class="modal-footer" id="si-foot"></div>
   </div>
 </div>
 
@@ -13397,7 +13426,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1354';
+const UI_BUILD = 'v1356';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -14260,7 +14289,7 @@ function saveOfflineQueue(){
 //   من الأول) ماينفعش يتعاد إرساله من الطابور بعد دقايق — النسخة اللي
 //   في الطابور لقطة قديمة، ولو اتبعتت بترجّع حالة قديمة فوق أحدث منها.
 //   لو الحفظ فشل، المستخدم يعيد المحاولة وهو شايف، مش في الخفا.
-const _NO_REPLAY = ['/api/products/new', '/api/purchase-orders'];
+const _NO_REPLAY = ['/api/products/new', '/api/purchase-orders', '/api/supplier-invoices'];
 
 // 🚑 v862: الطابور كان بيعيد إرسال نسخة قديمة فوق حفظ أحدث منها.
 //   أي طلب بيستبدل الحالة كلها (زي PUT /api/purchase-orders/:id اللي
@@ -45141,6 +45170,7 @@ async function viewPO(id){
     let actionButtons = '';
     // 🆕 v287: زرار طباعة PDF لكل أمر شراء (متاح في كل الحالات)
     actionButtons += `<button class="btn btn-secondary btn-sm" onclick="printPO(${po.id})" style="background:#d4af37;border-color:#d4af37;color:#000;font-weight:800">🖨️ طباعة PDF</button>`;
+    actionButtons += `<span id="po-sinv-${po.id}" style="display:contents"></span>`;   // 📄 v1356
     
     // 🆕 v296: زرار إرسال لـ Shopify كـ Inventory Transfer
     if(po.shopify_transfer_id){
@@ -45352,6 +45382,7 @@ async function viewPO(id){
     
     document.getElementById('po-detail-content').innerHTML = html;
     openM('m-po-detail');
+    siPoLink(po.id);   // 📄 v1356
     
     // 🆕 v300: load pricing/batches section async
     if(items.length > 0){
@@ -81006,6 +81037,316 @@ async function pnpCreate(){
     btn.disabled = false;
     btn.textContent = _pnpSolo ? '🚀 اعمل المنتج' : '🚀 اعمله وضيفه للأمر';
   }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// 📄 v1356: فاتورة المورد PDF ← أمر شراء مسودة (backend v1592 · sup-inv.js)
+//   السيرفر بيقرا ويطابق ويقترح. هنا الموظف بيراجع، وبعد الضغطة:
+//   المنتجات الجديدة بتتعمل Draft على Shopify، وبعدها أمر الشراء بيتحفظ مسودة.
+// ══════════════════════════════════════════════════════════════════
+let _si = null, _siTimer = null, _siBusy = false;
+const _siErr = d => _errText(_apiLastErr, d);
+const _siUnit = l => (parseFloat(l.price) || 0) / (l.mult || 1);
+const _siQty  = l => (parseFloat(l.qty) || 0) * (l.mult || 1);
+const _siNet  = l => _poNet({ unitCost: _siUnit(l), discountPct: l.discount_pct, taxPct: l.tax_pct }).net;
+const _siOn   = () => _si.lines.filter(l => !l.off);
+
+async function siOpen(){
+  clearTimeout(_siTimer); _si = null;
+  openM('m-sinv');
+  $('si-foot').innerHTML = '';
+  $('si-body').innerHTML = `
+    <div id="si-drop" onclick="$('si-file').click()" ondragover="event.preventDefault();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor=''"
+         ondrop="event.preventDefault();this.style.borderColor='';siUpload(event.dataTransfer.files[0])"
+         style="border:2px dashed var(--border);border-radius:12px;padding:30px 16px;text-align:center;cursor:pointer;margin-bottom:14px">
+      <div style="font-size:34px">📄</div>
+      <div style="font-weight:800">اختار فاتورة المورد أو اسحبها هنا</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">PDF أو صورة واضحة، لحد 15 ميجا</div>
+    </div>
+    <input type="file" id="si-file" accept="application/pdf,image/jpeg,image/png,image/webp" style="display:none" onchange="siUpload(this.files[0])">
+    <div id="si-recent" style="font-size:12.5px;color:var(--muted)">⏳ آخر الفواتير...</div>`;
+  const r = await apiFetch('/api/supplier-invoices?_v=' + Date.now());
+  const box = $('si-recent'); if(!box) return;
+  if(!r) return box.innerHTML = '❌ ' + escapeHtml(_siErr('السيرفر مش بيرد'));
+  const st = { reading: ['⏳ بتتقري', '#2563eb'], error: ['❌ فشلت', '#dc2626'], ready: ['📝 مستنية المراجعة', '#b45309'] };
+  box.innerHTML = !r.invoices.length ? '' : '<div style="font-weight:800;color:var(--text);margin-bottom:6px">آخر الفواتير</div>' + r.invoices.map(v => {
+    const [t, c] = v.po_id ? ['✅ ' + v.po_number, '#16a34a'] : (st[v.status] || [v.status, '#64748b']);
+    return `<div onclick="siLoad(${v.id})" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 11px;border:1px solid var(--border);border-radius:9px;margin-bottom:6px;cursor:pointer">
+      <b style="color:var(--text);flex:1;min-width:150px">${escapeHtml(v.supplier_text || v.file_name || 'فاتورة')}${v.invoice_no ? ' · رقم ' + escapeHtml(v.invoice_no) : ''}</b>
+      <span>${v.total ? Number(v.total).toLocaleString('en-US') + ' ج' : ''}</span>
+      <span>${new Date(v.created_at).toLocaleDateString('ar-EG-u-nu-latn')} · ${escapeHtml(v.created_by || '')}</span>
+      <span class="si-chip" style="background:${c}1a;color:${c}">${escapeHtml(t)}</span></div>`; }).join('');
+}
+
+function siClose(){
+  if(_siBusy) return toast('⏳ استنى لحد ما المنتجات تخلص');
+  clearTimeout(_siTimer); _si = null; closeM('m-sinv');
+}
+
+async function siUpload(file){
+  if(!file) return;
+  if(file.size > 15 * 1048576) return toast('❌ الملف أكبر من 15 ميجا');
+  $('si-body').innerHTML = '<div style="text-align:center;padding:40px">⏳ الفاتورة بتترفع...</div>';
+  try{
+    const data = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(',')[1] || ''); f.onerror = () => no(new Error('مش قادر أقرا الملف')); f.readAsDataURL(file); });
+    const r = await apiFetch('/api/supplier-invoices', 'POST', { name: file.name, mime: file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : ''), data });
+    if(!r) throw new Error(_siErr('الرفع فشل'));
+    if(r.again) toast('📄 الملف ده اترفع قبل كده — فتحته لك');
+    siLoad(r.id);
+  }catch(e){ toast('❌ ' + escapeHtml(e.message)); siOpen(); }
+}
+
+async function siLoad(id){
+  clearTimeout(_siTimer);
+  const r = await apiFetch(`/api/supplier-invoices/${id}?_v=${Date.now()}`);
+  if($('m-sinv').style.display === 'none') return;
+  if(!r){ toast('❌ ' + escapeHtml(_siErr('السيرفر مش بيرد'))); return siOpen(); }
+  const v = r.invoice;
+  if(v.status === 'reading'){
+    $('si-foot').innerHTML = '';
+    $('si-body').innerHTML = `<div style="text-align:center;padding:40px;line-height:2"><div style="font-size:34px">🤖</div>
+      <b>كلود بيقرا الفاتورة ويطابق الأصناف</b><div style="font-size:12.5px;color:var(--muted)">الفاتورة الكبيرة بتاخد كام دقيقة. تقدر تقفل الشاشة وترجع لها من «آخر الفواتير».</div></div>`;
+    _siTimer = setTimeout(() => siLoad(id), 4000);
+    return;
+  }
+  if(v.status === 'error'){
+    $('si-body').innerHTML = `<div class="si-box" style="background:#fef2f2;color:#991b1b;border:1px solid #fca5a5">❌ ماقدرتش أقرا الفاتورة: ${escapeHtml(v.error || '')}</div>`;
+    $('si-foot').innerHTML = `<button class="btn btn-ghost" onclick="siOpen()">رجوع</button><button class="btn btn-secondary" onclick="siFile(${v.id})">📄 افتح الملف</button><button class="btn btn-primary" onclick="siRetry(${v.id})">🔄 اقرا تاني</button>`;
+    return;
+  }
+  if(v.po_id){ closeM('m-sinv'); toast('✅ الفاتورة دي اتعمل لها ' + escapeHtml(v.po_number)); return viewPO(v.po_id); }
+  _si = { id: v.id, inv: v, head: r.read, lines: r.read.lines, dups: r.duplicates || [], supplier: v.supplier_id || '', warehouse: r.warehouse_id || '', ack: false };
+  npInit();
+  const [s, w] = await Promise.all([apiFetch('/api/suppliers?zohoOnly=1'), _poInvWarehouses.length ? _poInvWarehouses : apiFetch('/api/inventory/warehouses')]);
+  if(s?.suppliers){ _suppliers = s.suppliers; _poRequireZohoVendor = s.requireZohoVendor !== false; }
+  if(Array.isArray(w)) _poInvWarehouses = w;
+  if(_si?.id === v.id) siRender();
+}
+
+async function siRetry(id){
+  if(await apiFetch(`/api/supplier-invoices/${id}/retry`, 'POST', {})) siLoad(id); else toast('❌ ' + escapeHtml(_siErr('فشل')));
+}
+
+async function siFile(id){
+  const w = window.open('', '_blank');   // قبل أي await عشان المتصفح مايمنعهاش
+  try{
+    const r = await fetch((API_URL || BACKEND_URL).replace(/\/$/, '') + `/api/supplier-invoices/${id}/file`, { headers: { Authorization: 'Bearer ' + window._adminToken } });
+    if(!r.ok) throw new Error('الملف مش موجود');
+    const u = URL.createObjectURL(await r.blob());
+    if(w) w.location = u; else window.open(u);
+    setTimeout(() => URL.revokeObjectURL(u), 120000);
+  }catch(e){ if(w) w.close(); toast('❌ ' + escapeHtml(e.message)); }
+}
+
+const _SI_KIND = { match: ['✅ موجود', '#16a34a'], existing: ['🏷️ موجود بباركود جديد', '#2563eb'], pack: ['📦 باكدج', '#7c3aed'], new: ['🆕 منتج جديد', '#d97706'] };
+const _siAsk = l => !l.off && (l.kind !== 'match' || l.warn.length > 0) && !l.made;
+
+function siRowHtml(l, i){
+  const [kt, kc] = _SI_KIND[l.kind], p = l.product, f = l.fresh, x = escapeHtml;
+  const inp = (k, w, extra = '') => `<input class="form-input" value="${x(String(l[k] ?? ''))}" style="width:${w}px" ${extra} onchange="siSet(${i},'${k}',this.value)">`;
+  const fr = (k, lb, list) => `<div><label>${lb} *</label><input class="form-input" value="${x(String(f[k] ?? ''))}" ${list ? `list="${list}"` : ''} style="${f[k] ? '' : 'border-color:#dc2626'}" onchange="siFresh(${i},'${k}',this.value)"></div>`;
+  return `<div class="si-row ${l.off ? 'off' : _siAsk(l) ? 'ask' : ''}">
+    <div class="si-top">
+      <span style="font-size:11px;color:var(--muted);min-width:20px;padding-top:3px">${l.n}</span>
+      ${_poThumb(p || {}, 40)}
+      <div class="si-main">
+        <div style="font-weight:700;font-size:13px">${x(p ? [p.title, p.variant].filter(Boolean).join(' - ') : f.title || l.name)} <span class="si-chip" style="background:${kc}1a;color:${kc}">${l.made ? '🆕 اتعمل' : kt}</span></div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:2px">${x(l.name)}${l.barcode ? ' · <span style="font-family:Roboto,sans-serif">' + x(l.barcode) + '</span>' : ''}</div>
+        ${l.reason ? `<div style="font-size:11.5px;color:#475569;margin-top:3px">🤖 ${l.sure ? '' : '<b style="color:#b45309">مش متأكد:</b> '}${x(l.reason)}</div>` : ''}
+        ${l.warn.map(w => `<div class="si-warn">⚠️ ${x(w)}</div>`).join('')}
+        ${l.err ? `<div class="si-warn" style="color:#dc2626">❌ ${x(l.err)}</div>` : ''}
+      </div>
+      <div class="si-nums">
+        <div><label>الكمية</label>${inp('qty', 58, 'inputmode="numeric"')}</div>
+        <div><label>السعر</label>${inp('price', 72, 'inputmode="decimal"')}</div>
+        ${l.kind === 'new' ? '' : `<div><label>قطع/وحدة</label>${inp('mult', 52, 'inputmode="numeric"')}</div>`}
+        <div><label>الصلاحية</label><input type="date" class="form-input" value="${x(l.expiry || '')}" style="width:122px" onchange="siSet(${i},'expiry',this.value)"></div>
+      </div>
+    </div>
+    ${(l.mult > 1 || l.discount_pct || l.tax_pct) ? `<div style="font-size:12px;font-weight:700;color:#6d28d9;margin-top:6px">في أمر الشراء: ${_siQty(l)} قطعة × ${_siNet(l).toFixed(2)} ج${l.discount_pct ? ` · خصم ${l.discount_pct}%` : ''}${l.tax_pct ? ` · ضريبة ${l.tax_pct}%` : ''}</div>` : ''}
+    ${l.kind === 'new' && !l.off ? `<div class="si-grid">
+      <div style="grid-column:1/-1"><label>اسم المنتج *</label><input class="form-input" dir="ltr" value="${x(f.title)}" onchange="siFresh(${i},'title',this.value)"></div>
+      ${fr('vendor', 'البراند', 'np-vendors')}${fr('product_type', 'النوع', 'np-types')}${fr('cat_tag', 'الكاتيجوري', 'np-t-cat')}${fr('sub_tag', 'الساب كاتيجوري', 'np-t-sub')}
+      ${fr('price', 'سعر البيع (مقترح)')}
+      <div><label>الباركود *</label><input class="form-input" dir="ltr" value="${x(l.barcode)}" onchange="siSet(${i},'barcode',this.value.trim())"></div></div>` : ''}
+    ${l.made ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+      <button class="btn btn-ghost btn-xs" onclick="siFind(${i})">🔎 ${p ? 'صنف تاني' : 'ده صنف موجود عندنا'}</button>
+      ${l.kind === 'new' ? '' : `<button class="btn btn-ghost btn-xs" onclick="siAsNew(${i})">🆕 ده منتج جديد</button>`}
+      <button class="btn btn-ghost btn-xs" onclick="siSet(${i},'off',${!l.off})">${l.off ? '↩️ رجّعه' : '🚫 شيله من الأمر'}</button></div>
+      <div id="si-find-${i}"></div>`}
+  </div>`;
+}
+
+function _siTotals(){
+  const sum = _siOn().reduce((a, l) => a + _siQty(l) * _siNet(l), 0) + (_si.head.tax || 0) + (_si.head.shipping || 0);
+  // توزيع خصم الفاتورة على السطور بيقرّب لقرش في القطعة، فالسماح بيزيد معاه
+  const tol = 1 + (_si.head.discount || _si.lines.some(l => l.discount_pct || l.tax_pct || l.mult > 1) ? _siOn().reduce((a, l) => a + _siQty(l), 0) * 0.005 : 0);
+  return { sum, diff: _si.head.total ? sum - _si.head.total : 0, bad: !_si.head.total || Math.abs(sum - _si.head.total) > tol };
+}
+
+function siRender(){
+  const body = $('si-body'), top = body.scrollTop, h = _si.head, x = escapeHtml, t = _siTotals();
+  const m = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const ask = [], ok = [];
+  _si.lines.forEach((l, i) => ((_si.pinned ||= new Set(_si.lines.flatMap((q, j) => _siAsk(q) ? [j] : []))).has(i) ? ask : ok).push(siRowHtml(l, i)));
+  const fresh = _siOn().filter(l => l.kind === 'new').length;
+  const okOpen = body.querySelector('#si-ok')?.open;
+  body.innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px">
+      <div><label style="font-size:11.5px;font-weight:700">المورد * <span style="color:var(--muted);font-weight:400">(على الفاتورة: ${x(h.supplier || '—')})</span></label>
+        <select class="form-input" id="si-sup" style="width:100%" onchange="siSupplier(this.value)"><option value="">-- اختار --</option>${_suppliers.map(s => `<option value="${s.id}" ${String(s.id) === String(_si.supplier) ? 'selected' : ''}>${x(s.name)}</option>`).join('')}</select></div>
+      <div><label style="font-size:11.5px;font-weight:700">المخزن *</label>
+        <select class="form-input" id="si-wh" style="width:100%" onchange="_si.warehouse=this.value"><option value="">-- اختار --</option>${_poInvWarehouses.map(w => `<option value="${w.id}" ${String(w.id) === String(_si.warehouse) ? 'selected' : ''}>${x(w.name)}</option>`).join('')}</select></div>
+      <div style="font-size:12.5px;line-height:1.9">رقم <b>${x(h.invoice_no || '—')}</b> · ${x(h.invoice_date || '—')}${h.payment ? ' · ' + x(h.payment) : ''}<br>
+        <button class="btn btn-ghost btn-xs" onclick="siFile(${_si.id})">📄 افتح الفاتورة الأصلية</button></div>
+    </div>
+    ${_si.dups.length ? `<div class="si-box" style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b"><b>🚨 الفاتورة دي غالباً متسجّلة قبل كده:</b> ${_si.dups.map(d => `<a href="#" onclick="event.preventDefault();siClose();viewPO(${d.id})" style="color:#991b1b;font-weight:800">${x(d.po_number)}</a> (${m(d.total)} ج)`).join(' · ')}</div>` : ''}
+    ${h.missing?.length ? `<div class="si-box" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e">⚠️ أرقام السطور ${h.missing.join('، ')} مش مقرية — راجعها على الفاتورة.</div>` : ''}
+    <div class="si-box" style="background:${t.bad ? '#fffbeb' : '#f0fdf4'};border:1px solid ${t.bad ? '#fcd34d' : '#86efac'};color:${t.bad ? '#92400e' : '#166534'}">
+      ${t.bad ? '⚠️' : '✅'} إجمالي الأمر <b>${m(t.sum)}</b> ج · إجمالي الفاتورة <b>${h.total ? m(h.total) : 'مش مقري'}</b>${t.bad && h.total ? ` ج · الفرق <b>${m(t.diff)}</b> ج` : h.total ? ' ج · متطابقين' : ''}</div>
+    ${ask.length ? `<h4 style="margin:14px 0 8px">👀 محتاج مراجعتك (${ask.length})</h4>${ask.join('')}` : ''}
+    ${ok.length ? `<details id="si-ok" ${okOpen || !ask.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:800;margin:14px 0 8px">✅ متطابق بالباركود (${ok.length})</summary>${ok.join('')}</details>` : ''}`;
+  body.scrollTop = top;
+  $('si-foot').innerHTML = `${_si.dups.length || t.bad ? `<label style="font-size:12.5px;display:flex;gap:6px;align-items:center;margin-inline-end:auto"><input type="checkbox" ${_si.ack ? 'checked' : ''} onchange="_si.ack=this.checked"> راجعت التحذير وعايز أكمّل</label>` : ''}
+    <button class="btn btn-ghost" onclick="siOpen()">رجوع</button>
+    <button class="btn btn-primary" id="si-go" onclick="siCreate()">${fresh ? `🚀 اعمل ${fresh} منتج جديد وأمر الشراء` : '📋 اعمل أمر الشراء'}</button>`;
+}
+
+function siSet(i, k, v){
+  const l = _si.lines[i];
+  if(k === 'qty' || k === 'price') v = Math.max(0, parseFloat(v) || 0);
+  if(k === 'mult') v = Math.max(1, parseInt(v, 10) || 1);
+  l[k] = v; l.err = '';
+  if(k === 'mult' && l.kind !== 'new' && l.kind !== 'match') l.kind = v > 1 ? 'pack' : 'existing';
+  if(k === 'mult') l.touched = true;
+  siRender();
+}
+function siFresh(i, k, v){
+  const l = _si.lines[i]; v = v.trim();
+  l.fresh[k] = k === 'price' ? (parseFloat(v) || '') : k === 'title' ? _titleCase(v) : k === 'vendor' ? _tcSnap(v, _npMeta?.vendors) : k === 'product_type' ? _tcSnap(v, _npMeta?.product_types) : _tcSnap(v, _npMeta?.tags);
+  l.err = ''; siRender();
+}
+function siAsNew(i){
+  const l = _si.lines[i];
+  Object.assign(l, { kind: 'new', product: null, mult: 1, reason: '', err: '', fresh: l.fresh || { title: l.name_en, vendor: '', product_type: '', cat_tag: '', sub_tag: '', price: '' } });
+  _si.pinned.add(i); siRender();
+}
+function siFind(i){
+  const b = $('si-find-' + i); if(!b) return;
+  if(b.innerHTML){ b.innerHTML = ''; return; }
+  b.innerHTML = `<input class="form-input" placeholder="🔎 اسم / SKU / باركود" oninput="siSearch(${i},this.value)" style="width:100%;margin-top:7px"><div id="si-res-${i}"></div>`;
+  b.firstChild.focus();
+}
+let _siFindTimer = null;
+function siSearch(i, q){
+  clearTimeout(_siFindTimer);
+  _siFindTimer = setTimeout(async () => {
+    const box = $('si-res-' + i); if(!box || q.trim().length < 2) return;
+    const r = await apiFetch('/api/inventory/search?q=' + encodeURIComponent(q.trim()) + '&limit=12');
+    box.innerHTML = (r?.results || []).map(v => `<div onclick="siPick(${i},'${_argPut(v)}')" style="display:flex;gap:8px;align-items:center;padding:7px;border-bottom:1px solid var(--border);cursor:pointer;font-size:12px">${_poThumb(v, 30)}
+      <div><b>${escapeHtml(v.product_title || '')}${v.variant_title && v.variant_title !== 'Default Title' ? ' - ' + escapeHtml(v.variant_title) : ''}</b><div style="color:var(--muted)">${escapeHtml(v.sku || '')}</div></div></div>`).join('')
+      || '<div style="padding:8px;color:var(--muted);font-size:12px">مفيش نتائج</div>';
+  }, 300);
+}
+function siPick(i, key){
+  const v = _argTake(key), l = _si.lines[i]; if(!v) return;
+  Object.assign(l, { kind: l.mult > 1 ? 'pack' : 'existing', reason: '', sure: true, err: '', touched: true,
+    product: { variant_id: String(v.variant_id), title: v.product_title, variant: v.variant_title && v.variant_title !== 'Default Title' ? v.variant_title : '', sku: v.sku || '', barcode: v.barcode || '', image_url: v.image_url || '' } });
+  siRender();
+}
+async function siSupplier(id){
+  const s = _si; s.supplier = id; s.ack = false; if(!id) return;
+  const r = await apiFetch(`/api/supplier-invoices/${s.id}?supplier_id=${id}&_v=${Date.now()}`);
+  if(_si !== s || s.supplier !== id || !r?.read) return;
+  s.dups = r.duplicates || [];
+  if(!s.warehouse) s.warehouse = r.warehouse_id || '';
+  siRender();
+}
+
+function _siCheck(){
+  if(!_si.supplier) return 'اختار المورد';
+  if(!_si.warehouse) return 'اختار المخزن';
+  const on = _siOn(); if(!on.length) return 'مفيش أصناف في الأمر';
+  let bad = 0;
+  for(const l of on){
+    const q = _siQty(l), miss = [];
+    if(!(q > 0) || q % 1) miss.push('الكمية لازم رقم صحيح');
+    if(l.kind === 'new'){
+      for(const [k, n] of [['title', 'الاسم'], ['vendor', 'البراند'], ['product_type', 'النوع'], ['cat_tag', 'الكاتيجوري'], ['sub_tag', 'الساب كاتيجوري'], ['price', 'سعر البيع']]) if(!l.fresh[k]) miss.push('ناقص ' + n);
+      if(!/^[0-9A-Za-z-]{4,}$/.test(l.barcode || '')) miss.push('الباركود ناقص أو مش مظبوط');
+      if(l.fresh.price && l.fresh.price <= _siNet(l)) miss.push('سعر البيع أقل من التكلفة أو قدّها');
+    }
+    l.err = miss.join(' · '); if(l.err) bad++;
+  }
+  if(bad) return `${bad} صنف ناقص بيانات — متعلّمين بالأحمر`;
+  if((_si.dups.length || _siTotals().bad) && !_si.ack) return 'راجع التحذير اللي فوق وعلّم «راجعت التحذير» الأول';
+  return '';
+}
+
+async function siCreate(){
+  if(_siBusy) return;
+  const s = _si, why = _siCheck();
+  if(why){ siRender(); return toast('❌ ' + why); }
+  _siBusy = true;
+  const say = t => { const b = $('si-go'); if(b){ b.disabled = true; b.textContent = t; } $('si-body').style.pointerEvents = 'none'; $('si-body').style.opacity = '.6'; };
+  const adopt = (l, p) => { for(const o of s.lines) if(o === l || (o.kind === 'new' && !o.off && o.barcode === l.barcode)) Object.assign(o, { kind: 'match', product: p, made: true, warn: [], err: '' }); };
+  const notes = [];
+  try{
+    say('⏳ بيتأكد...');
+    // محاولة قبل كده ممكن تكون عملت المنتج والرد ضاع — نشوف الأول إيه بقى موجود
+    if(_siOn().some(l => l.kind === 'new')){
+      const f = await apiFetch(`/api/supplier-invoices/${s.id}?supplier_id=${s.supplier}&_v=${Date.now()}`);
+      if(!f) throw new Error(_siErr('السيرفر مش بيرد'));
+      if(f.invoice.po_id) throw new Error(`الفاتورة دي اتعمل لها ${f.invoice.po_number} خلاص`);
+      for(const l of _siOn()){ const g = l.kind === 'new' && !l.touched && f.read?.lines.find(y => y.n === l.n && y.barcode === l.barcode); if(g && g.kind === 'match') adopt(l, g.product); }
+    }
+    const total = _siOn().filter(l => l.kind === 'new').length;
+    let done = 0, failed = 0;
+    for(const l of _siOn()){
+      if(l.kind !== 'new') continue;
+      say(`⏳ بيعمل المنتجات الجديدة ${++done}/${total}`);
+      const f = l.fresh, r = await apiFetch('/api/products/new', 'POST', { title: f.title, vendor: f.vendor, product_type: f.product_type,
+        tags: [f.vendor, f.cat_tag, f.sub_tag], supplier_id: s.supplier, handle: npSlug(f.title),
+        variants: [{ sku: l.barcode, barcode: l.barcode, price: f.price, cost: _siNet(l) }] });
+      const v = r?.product?.variants?.[0];
+      if(!v){ l.err = _siErr('المنتج ماتعملش'); failed++; continue; }
+      if(r.channels?.failed?.length) notes.push(`${f.title}: ماتنشرش على كل القنوات`);
+      adopt(l, { variant_id: String(v.variant_id), title: r.product.title, variant: '', sku: v.sku || l.barcode, barcode: v.barcode || l.barcode, image_url: '' });
+    }
+    if(failed) throw new Error(`${failed} منتج ماتعملش — السبب على كل واحد. أمر الشراء لسه ماتعملش`);
+
+    // صنف موجود جه بباركود جديد: يتضاف عليه. باركود الباكدج لأ — الكاشير هيبيع بيه القطعة
+    for(const l of _siOn()){
+      if(l.kind !== 'existing' || l.mult > 1 || !l.barcode) continue;
+      say('⏳ بيضيف الباركودات الجديدة');
+      const r = await apiFetch(`/api/products/${l.product.variant_id}/add-barcode`, 'POST', { barcode: l.barcode, notes: 'من فاتورة مورد' });
+      if(!r && !_apiLastErr?.data?.already) notes.push(`باركود ${l.barcode} ماتضافش: ${_siErr('')}`);
+    }
+    say('⏳ بيحفظ أمر الشراء');
+    const h = s.head, r = await apiFetch('/api/purchase-orders', 'POST', { warehouseId: parseInt(s.warehouse), supplierId: parseInt(s.supplier), status: 'draft',
+      taxAmount: h.tax || 0, shippingCost: h.shipping || 0,
+      notes: ['فاتورة ' + (h.supplier || ''), h.invoice_no && 'رقم ' + h.invoice_no, h.invoice_date && 'بتاريخ ' + h.invoice_date.split('-').reverse().join('-'), h.payment].filter(Boolean).join(' · '),
+      items: _siOn().map(l => ({ variantId: l.product.variant_id, productTitle: l.product.title, variantTitle: l.product.variant, sku: l.product.sku, barcode: l.product.barcode,
+        orderedQty: _siQty(l), unitCost: _siUnit(l), discountPct: l.discount_pct, taxPct: l.tax_pct, expDate: l.expiry || null, notes: l.mult > 1 ? `${l.qty} باكدج × ${l.mult}` : '' })) });
+    if(!r?.order) throw new Error('أمر الشراء ماتحفظش: ' + _siErr('') + ' — بص في قايمة الأوامر قبل ما تعيد');
+    const d = await apiFetch(`/api/supplier-invoices/${s.id}/done`, 'POST', { po_id: r.order.id,
+      learn: _siOn().filter(l => l.barcode && !l.made && (l.kind !== 'match' || l.touched)).map(l => ({ barcode: l.barcode, variant_id: l.product.variant_id, mult: l.mult })) });
+    if(!d) notes.push('الأمر اتحفظ بس ملف الفاتورة ماتربطش بيه: ' + _siErr(''));
+    _siBusy = false; siClose(); loadPurchaseOrdersPage(); viewPO(r.order.id);
+    toast(`✅ ${escapeHtml(r.order.po_number)} اتحفظ مسودة${total ? ` · ${total} منتج جديد (Draft)` : ''}`);
+    if(notes.length) infoModal('⚠️ الأمر اتحفظ، بس راجع دول', notes.join('\n'));
+  }catch(e){
+    if(_si) siRender();
+    infoModal('❌ لسه ماخلصش', e.message);
+  }finally{
+    _siBusy = false; $('si-body').style.pointerEvents = ''; $('si-body').style.opacity = '';
+  }
+}
+
+// زرار الفاتورة الأصلية جوه تفاصيل أمر الشراء
+async function siPoLink(poId){
+  const r = await apiFetch('/api/supplier-invoices?po_id=' + poId), box = $('po-sinv-' + poId);
+  if(box && r?.invoices?.length) box.innerHTML = r.invoices.map(v => `<button class="btn btn-secondary btn-sm" onclick="siFile(${v.id})">📄 فاتورة المورد${v.invoice_no ? ' ' + escapeHtml(v.invoice_no) : ''}</button>`).join(' ');
 }
 
 // ── باركود جديد لمنتج موجود ────────────────────────────────────
