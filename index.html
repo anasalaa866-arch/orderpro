@@ -13397,7 +13397,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1349';
+const UI_BUILD = 'v1350';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -49104,7 +49104,7 @@ function _wfOuts(n){
   if(n.type === 'start' && d.trigger?.type === 'wa_start') return [{ key:'q0', label:'الزرار الأول' }, { key:'q1', label:'الزرار التاني' }];
   if(n.type === 'act' && d.kind === 'to_ship') return [{ key:'ok', label:'✅ اتحوّل', cls:'yes' }, { key:'no', label:'⚠️ كان اتوزّع', cls:'no' }];
   if(n.type === 'ship') return [{ key:'out', label:'بعد ما يختار المنطقة' }];
-  if(n.type === 'wait') return [{ key:'out', label:`بعد ${_wfDur(d.minutes)}` }];
+  if(n.type === 'wait') return [{ key:'out', label: d.until === 'hours' ? 'أول المواعيد' : `بعد ${_wfDur(d.minutes)}` }];
   if(n.type === 'tpl'){ const t = _wfTpl(d); const q = (t?.buttons || []).map((b, i) => b.type === 'QUICK_REPLY' ? { key:'q' + i, label:b.text } : null).filter(Boolean); return q.length ? q : [{ key:'out', label:'' }]; }
   return [{ key:'out', label:'' }];
 }
@@ -49175,7 +49175,7 @@ function _wfNodeTitle(n){
   if(n.type === 'cond') return WF_CONDS[d.kind] || 'شرط';
   if(n.type === 'act') return WF_ACTS[d.kind] || 'أكشن';
   if(n.type === 'tpl') return 'قالب: ' + (d.name ? d.name.replace(/^cafelax_/, '') : '— اختار —');
-  if(n.type === 'wait') return 'استنى ' + _wfDur(d.minutes);
+  if(n.type === 'wait') return d.until === 'hours' ? `استنى لحد مواعيد العمل (${d.hours || '10-17'})` : 'استنى ' + _wfDur(d.minutes);
   if(n.type === 'sms') return 'SMS';
   if(n.type === 'rate') return 'سؤال التقييم (1-5 نجوم)';
   if(n.type === 'optin') return 'سؤال الموافقة على العروض';
@@ -49383,6 +49383,12 @@ function wfSide(){
     h += `<div style="font-size:11px;color:var(--muted);margin-top:8px">${d.kind === 'open_human' ? 'الشات بيتفتح ويبقى «مستني رد» — من غيره الشات بيفضل مقفول طول ما العميل بيدوس زراير.' : d.kind === 'done' ? 'الفلو يخلص والشات مش هيبان إنه مستني رد.' : ''}</div>`;
   }
   if(n.type === 'wait'){
+    h += `<label>نوع الاستنى</label><select class="form-input" onchange="_wfSet('data.until', this.value === 'hours' ? 'hours' : null);wfSide()"><option value="dur" ${d.until !== 'hours' ? 'selected' : ''}>⏳ مدة محددة</option><option value="hours" ${d.until === 'hours' ? 'selected' : ''}>🕐 لحد ما مواعيد العمل تبدأ</option></select>`;
+    if(d.until === 'hours'){
+      h += `<label>مواعيد العمل (من-لحد، بالساعة)</label><input class="form-input" dir="ltr" value="${escapeHtml(d.hours || '10-17')}" placeholder="10-17" oninput="_wfSet('data.hours', this.value.trim())">
+        <label>أيام الإجازة</label><input class="form-input" dir="ltr" value="${escapeHtml(d.off_days ?? 'fri')}" placeholder="fri" oninput="_wfSet('data.off_days', this.value.trim())">
+        <div style="font-size:11px;color:var(--muted);margin-top:6px">لو العميل كلّمنا جوه المواعيد بيكمّل على طول. لو برّه، بيستنى لحد أول المواعيد (مثلاً 10 الصبح) وبعدين يبعت. خلّي المواعيد هنا زي اللي في شرط «جوه مواعيد العمل».<br>⚠️ لو الاستنى هيعدّي 24 ساعة من آخر رسالة للعميل (زي الخميس بعد المواعيد ← السبت)، الرسالة العادية هتترفض — استخدم قالب.</div>`;
+    } else
     h += `<label>استنى قد إيه</label><div style="display:flex;gap:6px"><input type="number" class="form-input" min="1" value="${(Number(d.minutes) || 60) % 1440 === 0 ? (Number(d.minutes) || 60) / 1440 : (Number(d.minutes) || 60) % 60 === 0 ? (Number(d.minutes) || 60) / 60 : (Number(d.minutes) || 60)}" style="width:90px" id="wf-wait-n">
       <select class="form-input" id="wf-wait-u" style="width:auto">${[[1,'دقيقة'],[60,'ساعة'],[1440,'يوم']].map(([k, v]) => `<option value="${k}" ${((Number(d.minutes) || 60) % 1440 === 0 ? 1440 : (Number(d.minutes) || 60) % 60 === 0 ? 60 : 1) === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
       <button class="btn btn-sm" onclick="_wfSet('data.minutes', Math.max(1,(Number($('wf-wait-n').value)||1)*Number($('wf-wait-u').value)));wfSide()">✓</button></div>
