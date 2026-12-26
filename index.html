@@ -13426,7 +13426,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1356';
+const UI_BUILD = 'v1357';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -50568,9 +50568,30 @@ function _waaPut(text){
 function _waaRestockText(x){ return `أخبار حلوة يا فندم 🎉 «${x.title}» رجع متوفر تاني — تقدر تطلبه من الموقع cafelax.com أو تقولنا ونجهّزهولك.`; }
 async function waaRestockMsg(id){ const x = (_waa.d?.restock || []).find(r => r.id === id); if(!x) return; _waaPut(_waaRestockText(x)); }
 async function waaRestockDone(id){ await apiFetch('/api/wa/actions/' + _wai.cur + '/restock/' + id + '/done', 'POST', {}); waaLoad(); }
+// 💳 v1357: نص بيتبعت على طول (لينك الدفع) — لنفس المحادثة اللي الزرار اتداس فيها، من غير ما يمسح اللي مكتوب
+async function _waaSend(id, text){
+  let r = await apiFetch('/api/wa/conversations/' + id + '/send', 'POST', { text });
+  if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;
+  if(r?.ok){
+    const msg = r.message;
+    if(_wai.cur === id){
+      if(msg && !_wai.msgs.find(x => x.id === msg.id)){ _wai.msgs.push(msg); _wai.lastId = Math.max(_wai.lastId, msg.id); }
+      const keep = $('wai-text')?.value || ''; waiRenderChat(true); if($('wai-text')) $('wai-text').value = keep;
+    }
+    const cc = _wai.convs.find(x => x.wa_id === id);
+    if(cc){ cc.last_dir = 'out'; cc.last_text = text; cc.last_msg_at = new Date().toISOString(); waiRenderList(); }
+    return true;
+  }
+  if(_wai.cur === id && !($('wai-text')?.value || '').trim()) _waaPut(text);
+  toast('⚠️ الرسالة ماتبعتتش: ' + (r?.error || _errText(_apiLastErr, 'فشل')), 'warn', 9000);
+  return false;
+}
 async function _waaRun(k, body){
-  const r = await apiFetch('/api/wa/actions/' + _wai.cur + '/' + k + '/run', 'POST', { order:_waa.d?.order, ...(body || {}) });
+  const id = _wai.cur;
+  const r = await apiFetch('/api/wa/actions/' + id + '/' + k + '/run', 'POST', { order:_waa.d?.order, ...(body || {}) });
   if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل')), 'error', 8000); return null; }
+  if(r.send && r.text){ const ok = await _waaSend(id, r.text); r.text = null; r.msg = ok ? r.msg + ' واتبعت للعميل' : null; }
+  if(_wai.cur !== id) return r;
   if(r.msg) toast(r.msg, 'success', 6000);
   (r.warn || []).forEach((w, i) => setTimeout(() => toast(w, 'warn', 9000), 600 * (i + 1)));
   if(r.text) _waaPut(r.text);
