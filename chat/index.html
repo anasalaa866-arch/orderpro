@@ -922,9 +922,20 @@ async function actCall(k, kind, body){
   const id = S.cur;
   return api(`/api/wa/actions/${id}/${k}/${kind}`, { method:'POST', body:{ order:S.act?.order, ...(body || {}) } });
 }
+// 💳 v37: نص بيتبعت على طول (لينك الدفع) — لنفس المحادثة اللي الزرار اتداس فيها، من غير ما يمسح اللي مكتوب
+async function actSend(id, text){
+  try{ const r = await api(`/api/wa/conversations/${id}/send`, { method:'POST', body:{ text } }); if(r.message && S.cur === id) addMsgs([r.message], true); return true; }
+  catch(e){
+    if(S.cur === id && !$('txt').value.trim()) actPut(text);
+    toast('⚠️ الرسالة ماتبعتتش: ' + e.message, 7000);
+    if(e.data?.window_closed && S.cur === id && S.contact){ S.contact.window_open = false; renderBars(); }
+    return false; }
+}
 async function actRun(k, body){
   const id = S.cur;
-  try{ const r = await actCall(k, 'run', body); if(S.cur !== id) return r;
+  try{ const r = await actCall(k, 'run', body);
+    if(r.send && r.text){ const ok = await actSend(id, r.text); r.text = null; r.msg = ok ? r.msg + ' واتبعت للعميل' : null; }
+    if(S.cur !== id) return r;
     if(r.msg) toast(r.msg, 5000); (r.warn || []).forEach((w, i) => setTimeout(() => toast(w, 7000), 1500 * (i + 1)));
     if(r.text) actPut(r.text);
     actLoad(); return r; }
