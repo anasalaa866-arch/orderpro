@@ -6795,6 +6795,25 @@ tr:hover td{background:#fafbff}
       </select>
       <select id="inv-vendor" class="form-input" style="max-width:190px" onchange="invFiltersChanged()"><option value="">🏭 كل الموردين/البراندات</option></select>
       <select id="inv-type" class="form-input" style="max-width:170px" onchange="invFiltersChanged()"><option value="">🏷️ كل الأنواع</option></select>
+      <!-- 🅰️🛵 v1362: متسجل على أمازون (بالنوع) / طلبات -->
+      <select id="inv-amz" class="form-input" style="max-width:190px" onchange="invFiltersChanged()" title="الصنف اللي عليه أكتر من نوع بيظهر في كل نوع منهم">
+        <option value="">🅰️ أمازون: الكل</option>
+        <option value="any">أمازون: متسجل (أي نوع)</option>
+        <option value="FBM">أمازون FBM</option>
+        <option value="FBA">أمازون FBA</option>
+        <option value="FLEX">أمازون FLEX</option>
+        <option value="AFN">أمازون FBA أو FLEX (مش محدد)</option>
+        <option value="act">أمازون: متسجل و Active</option>
+        <option value="inact">أمازون: متسجل ومش Active</option>
+        <option value="none">أمازون: مش متسجل</option>
+      </select>
+      <select id="inv-tal" class="form-input" style="max-width:170px" onchange="invFiltersChanged()">
+        <option value="">🛵 طلبات: الكل</option>
+        <option value="any">طلبات: متسجل</option>
+        <option value="on">طلبات: شغال</option>
+        <option value="off">طلبات: مقفول</option>
+        <option value="none">طلبات: مش متسجل</option>
+      </select>
       <span style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)">السعر
         <input id="inv-price-min" type="number" min="0" placeholder="من" class="form-input" style="width:80px" oninput="invFiltersChangedDebounced()">
         <input id="inv-price-max" type="number" min="0" placeholder="لـ" class="form-input" style="width:80px" oninput="invFiltersChangedDebounced()"></span>
@@ -13426,7 +13445,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1361';
+const UI_BUILD = 'v1362';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -39592,7 +39611,7 @@ function invDebouncedRender(){
 
 // ═══ 🔎 v941: فلاتر وترتيب المخزون ═══
 let _invSort = { key: 'name', dir: 'asc' }, _invFiltersLoaded = false, _invPriceTimer = null;
-const _INV_F_IDS = ['inv-filter-status','inv-filter-warehouse','inv-wh-mode','inv-vendor','inv-type','inv-price-min','inv-price-max'];
+const _INV_F_IDS = ['inv-filter-status','inv-filter-warehouse','inv-wh-mode','inv-vendor','inv-type','inv-amz','inv-tal','inv-price-min','inv-price-max'];
 // 🔤 v944: ترتيب بالاسم الحقيقي — أسماء كتير على شوبيفاي بتبدأ بـ «" BB: 29-10-2026"» أو
 //   «EX: 1-11-2026"» أو «100- » أو علامات، والعلامات بتترتب قبل الحروف، فاللستة كانت باينة مش مترتبة.
 function _invSortName(t){
@@ -39666,6 +39685,11 @@ function _invFillFilterLists(){
   }
 }
 
+// 🅰️ v1362: أنواع أمازون على الصنف — AFN = أمازون مش مفرّق، ومالوش أي رصيد في تقرير المخازن
+function _invAmzKinds(a){
+  const k = (a.kinds || []).filter(x => x !== '?').map(x => x === 'AFN' ? 'FBA/FLEX؟' : x);
+  return k.length ? ' · ' + k.join(' + ') : '';
+}
 function renderInventoryTable(){
   const container = document.getElementById('inv-table-container');
   if(!container) return;
@@ -39697,6 +39721,11 @@ function renderInventoryTable(){
   if(vend) items = items.filter(i => (i.vendor || '') === vend);
   const ptype = document.getElementById('inv-type')?.value || '';
   if(ptype) items = items.filter(i => (i.productType || '') === ptype);
+  // 🅰️🛵 v1362
+  const amzF = document.getElementById('inv-amz')?.value || '', talF = document.getElementById('inv-tal')?.value || '';
+  if(amzF) items = items.filter(i => amzF === 'none' ? !i.amz : !i.amz ? false : amzF === 'any' ? true
+    : amzF === 'act' ? i.amz.act : amzF === 'inact' ? !i.amz.act : (i.amz.kinds || []).includes(amzF));
+  if(talF) items = items.filter(i => talF === 'none' ? !i.tal : talF === 'on' ? i.tal === 2 : talF === 'off' ? i.tal === 1 : i.tal > 0);
   const pmin = parseFloat(document.getElementById('inv-price-min')?.value), pmax = parseFloat(document.getElementById('inv-price-max')?.value);
   if(Number.isFinite(pmin)) items = items.filter(i => Number(i.price || 0) >= pmin);
   if(Number.isFinite(pmax)) items = items.filter(i => Number(i.price || 0) <= pmax);
@@ -39783,7 +39812,7 @@ function renderInventoryTable(){
             <div style="font-size:10px;color:var(--muted)">${escapeHtml(item.sku || '—')}${item.barcode ? ' · ' + escapeHtml(item.barcode) : ''}</div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;font-weight:700">
               <span title="${item.tal === 2 ? 'مربوط بطلبات وشغال' : item.tal === 1 ? 'مربوط بطلبات بس مش active' : 'مش مربوط بطلبات'}" style="border-radius:6px;padding:1px 6px;${item.tal === 2 ? 'background:#fff1e8;color:#c2410c' : item.tal === 1 ? 'background:#f3f4f6;color:#6b7280' : 'background:#fef2f2;color:#b91c1c;opacity:.75'}">🛵 ${item.tal === 2 ? 'طلبات ✓' : item.tal === 1 ? 'طلبات (مقفول)' : 'طلبات ✗'}</span>
-              <span title="${item.amz ? `مربوط بـ ${item.amz.n} SKU على أمازون${item.amz.mult > 1 ? ' · عبوة ×' + item.amz.mult : ''}` : 'مش مربوط بأمازون'}" style="border-radius:6px;padding:1px 6px;${item.amz ? (item.amz.act ? 'background:#fef3c7;color:#92400e' : 'background:#f3f4f6;color:#6b7280') : 'background:#fef2f2;color:#b91c1c;opacity:.75'}">🅰️ ${item.amz ? (item.amz.act ? 'أمازون ✓' : 'أمازون (مش Active)') + (item.amz.n > 1 ? ' ×' + item.amz.n : '') : 'أمازون ✗'}</span>
+              <span title="${item.amz ? `مربوط بـ ${item.amz.n} SKU على أمازون${item.amz.mult > 1 ? ' · عبوة ×' + item.amz.mult : ''}` : 'مش مربوط بأمازون'}" style="border-radius:6px;padding:1px 6px;${item.amz ? (item.amz.act ? 'background:#fef3c7;color:#92400e' : 'background:#f3f4f6;color:#6b7280') : 'background:#fef2f2;color:#b91c1c;opacity:.75'}">🅰️ ${item.amz ? (item.amz.act ? 'أمازون ✓' : 'أمازون (مش Active)') + (item.amz.n > 1 ? ' ×' + item.amz.n : '') + _invAmzKinds(item.amz) : 'أمازون ✗'}</span>
             </div>
           </div>
         </div>
