@@ -96,7 +96,8 @@ body.chat-open #main{display:flex}
 .m audio{display:block;width:250px;max-width:100%;height:40px;margin-bottom:2px}
 .proof{margin-top:6px;border:1px solid;border-radius:7px;padding:6px 9px;font-size:12.5px;line-height:1.6;white-space:normal;clear:both}
 .pbtn{border:none;background:rgba(0,0,0,.06);border-radius:12px;padding:3px 10px;font-size:12px;margin-top:4px}
-.day{display:flex;justify-content:center;margin:10px 0 6px}.day span{background:var(--side);color:var(--mu);font-size:12.5px;padding:5px 12px;border-radius:7.5px;box-shadow:0 1px .5px rgba(11,20,26,.13)}
+/* 📅 v42: تاريخ اليوم بيفضل ظاهر فوق وانت بتقلّب في رسايله — .dg بتلفّ رسايل اليوم الواحد عشان تاريخ اليوم اللي بعده يزقّه */
+.day{display:flex;justify-content:center;margin:10px 0 6px;position:sticky;top:0;z-index:2;pointer-events:none}.day span{background:var(--side);color:var(--mu);font-size:12.5px;padding:5px 12px;border-radius:7.5px;box-shadow:0 1px .5px rgba(11,20,26,.13)}
 .warn{padding:8px 14px;font-size:13px;text-align:center;flex:none;background:#fff7d6;color:#54430e}
 .warn.r{background:#fde8e8;color:#8a1c1c}
 .btn.reop{display:block;width:auto;margin:8px auto 2px;padding:9px 22px}
@@ -761,22 +762,29 @@ function evText(e){
 }
 function evHtml(e){ return `<div class="ev" data-ev="${e.id}"><span>${esc(evText(e))} · ${hm(e.at)}</span></div>`; }
 function mergeEv(ms, evs){ return [...ms.map(m => ({ t:+new Date(m.ts), m })), ...(evs || []).map(e => ({ t:+new Date(e.at), m:{ ...e, _ev:true, ts:e.at } }))].sort((a, b) => a.t - b.t).map(x => x.m); }
+// 📅 v42: التاريخ ظاهر طول الوقت، فلو الشات فضل مفتوح بعد نص الليل «النهارده» لازم تتحوّل لـ«امبارح»
+function daysFresh(box){ for(const el of box.querySelectorAll('.day span')){ const l = dayLbl(+el.dataset.ts); if(el.textContent !== l) el.textContent = l; } }
 function addMsgs(ms, first){
+  const box = $('msgs'); daysFresh(box);
   if(!ms.length) return;
-  const box = $('msgs'), near = box.scrollHeight - box.scrollTop - box.clientHeight < 150;
-  let h = '', lastDay = box.dataset.day || '', lastDir = box.dataset.lastDir || '';
+  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 150;
+  const grp = box.lastElementChild?.classList.contains('dg') ? box.lastElementChild : null;   // يوم آخر رسالة معروضة
+  const days = [];   // الأيام الجديدة — كل يوم HTML رسايله
+  let h = '', lastDay = grp ? box.dataset.day || '' : '', lastDir = box.dataset.lastDir || '';
   for(const m of ms){
     if(m._ev){ if(box.querySelector(`[data-ev="${m.id}"]`)) continue; }
     else if(box.querySelector(`[data-id="${m.id}"]`)) continue;
     const d = new Date(m.ts).toDateString();
-    if(d !== lastDay){ h += `<div class="day"><span>${esc(dayLbl(m.ts))}</span></div>`; lastDay = d; lastDir = ''; }
+    if(d !== lastDay){ days.push(h); h = `<div class="day"><span data-ts="${+new Date(m.ts)}">${esc(dayLbl(m.ts))}</span></div>`; lastDay = d; lastDir = ''; }
     if(m._ev){ h += evHtml(m); lastDir = ''; S.lastEv = Math.max(S.lastEv || 0, m.id); continue; }
     const dir = m.dir === 'out' ? 'o' + (m.sent_by || '') : 'i';
     h += msgHtml(m, dir !== lastDir); lastDir = dir;
     S.last = Math.max(S.last, m.id);
     if(m.dir === 'out' && !S.lastStat) S.lastStat = m.id;
   }
-  box.dataset.day = lastDay; box.dataset.lastDir = lastDir; box.insertAdjacentHTML('beforeend', h);
+  box.dataset.day = lastDay; box.dataset.lastDir = lastDir; days.push(h);
+  if(grp) grp.insertAdjacentHTML('beforeend', days[0]);   // أول جزء تكملة لليوم المفتوح
+  box.insertAdjacentHTML('beforeend', days.slice(1).map(x => `<div class="dg">${x}</div>`).join(''));
   if(first || near) box.scrollTop = box.scrollHeight;
 }
 async function pollChat(){

@@ -68,7 +68,7 @@
   <div class="bar"><i id="bar"></i></div>
   <div class="down"><svg viewBox="0 0 24 14"><path d="M2 2 L12 12 L22 2" stroke="#E63027" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>SCAN DOWN HERE</div>
 </div>
-<div class="meta"><span class="dot" id="st-dot"></span><span id="st-store"></span><span id="st-count"></span></div>
+<div class="meta"><span class="dot" id="st-dot"></span><span id="st-store"></span><span id="st-count"></span><span id="st-at" dir="ltr"></span></div>
 <script>
 (function(){
   'use strict';
@@ -105,39 +105,55 @@
     for(var i = 0; i < items.length; i++){ var c = items[i].c || []; for(var j = 0; j < c.length; j++){ var k = norm(c[j]); if(k && !index.has(k)) index.set(k, items[i]); } }
     status();
   }
+  // وقت آخر تحديث للأسعار — ولو مش النهارده بنكتب التاريخ كمان
+  function when(){
+    if(!lastSync) return '';
+    var d = new Date(lastSync), t = d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+    return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString('en-GB', { day:'numeric', month:'short' }) + ' ' + t;
+  }
   function status(){
     $('st-store').textContent = storeName || '';
     $('st-count').textContent = items.length ? items.length.toLocaleString('en-US') + ' items' : '';
+    $('st-at').textContent = lastSync ? 'Prices updated ' + when() : '';
     var d = $('st-dot'); d.className = 'dot' + (online ? '' : ' off');
     if(!document.body.classList.contains('result')) pill(online || !items.length ? '' : 'off');
-    d.title = online ? 'متصل — آخر تحديث ' + (lastSync ? new Date(lastSync).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }) : '') : 'من غير نت — شغال بالأسعار المحفوظة';
+    d.title = online ? 'متصل — آخر تحديث ' + when() : 'من غير نت — شغال بالأسعار المحفوظة';
   }
+
+  // نت موصول بس واقع = الطلب ممكن يفضل معلّق، فبنقفله بعد مهلة
+  function get(url, opt, ms){
+    var a = new AbortController(), t = setTimeout(function(){ a.abort(); }, ms);
+    opt.signal = a.signal; opt.cache = 'no-store';
+    return { res: fetch(url, opt), done: function(){ clearTimeout(t); } };
+  }
+  // وقت آخر تأكيد للأسعار بيتحفظ لوحده (لما مفيش تغيير السيرفر بيرد 304 والكتالوج مابيتحفظش تاني)
+  function synced(){ online = true; lastSync = Date.now(); dbSet('at_' + (store || '0'), lastSync); }
 
   function sync(){
     var h = {}; if(etag && items.length) h['If-None-Match'] = etag;
-    return fetch(API + '/api/price-check/catalog?store=' + encodeURIComponent(store || ''), { headers: h, cache: 'no-store' })
-      .then(function(r){
-        if(r.status === 304){ online = true; lastSync = Date.now(); status(); return; }
+    var q = get(API + '/api/price-check/catalog?store=' + encodeURIComponent(store || ''), { headers: h }, 60000);
+    return q.res.then(function(r){
+        if(r.status === 304){ synced(); status(); return; }
         if(!r.ok) throw new Error('HTTP ' + r.status);
         var et = r.headers.get('ETag') || '';
         return r.json().then(function(d){
           if(!d || !Array.isArray(d.items)) throw new Error('bad');
-          etag = et; online = true; lastSync = Date.now(); build(d.items);
+          etag = et; synced(); build(d.items);
           dbSet('cat_' + (store || '0'), { etag: et, at: lastSync, items: d.items });
         });
       })
-      .catch(function(){ online = false; status(); });
+      .catch(function(){ online = false; status(); }).then(q.done);
   }
 
   function lookupRemote(code){
-    return fetch(API + '/api/price-check/lookup?barcode=' + encodeURIComponent(code) + '&store=' + encodeURIComponent(store || ''), { cache: 'no-store' })
-      .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){ return d && d.found ? d.item : null; }).catch(function(){ return null; });
+    var q = get(API + '/api/price-check/lookup?barcode=' + encodeURIComponent(code) + '&store=' + encodeURIComponent(store || ''), {}, 8000);
+    return q.res.then(function(r){ return r.ok ? r.json() : null; }).then(function(d){ return d && d.found ? d.item : null; }).catch(function(){ return null; }).then(function(x){ q.done(); return x; });
   }
 
   // ── الشاشات ──
   function pill(k){
     var p = $('pill'); p.className = 'pill' + (k ? ' ' + k : '');
-    p.textContent = k === 'off' ? 'Offline — saved prices' : 'Ready to Scan';
+    p.textContent = k === 'off' ? 'Offline — prices from ' + when() : 'Ready to Scan';
   }
   function idle(){
     clearTimeout(timer); bar(0);
@@ -207,7 +223,11 @@
 
   function start(){
     idle();
-    dbGet('cat_' + (store || '0')).then(function(c){ if(c && c.items){ etag = c.etag || ''; lastSync = c.at || 0; build(c.items); } status(); return sync(); });
+    Promise.all([dbGet('cat_' + (store || '0')), dbGet('at_' + (store || '0'))]).then(function(r){
+      var c = r[0];
+      if(c && c.items){ etag = c.etag || ''; lastSync = Math.max(c.at || 0, r[1] || 0); build(c.items); }
+      status(); return sync();
+    });
     setInterval(sync, SYNC);
     window.addEventListener('online', sync);
   }
@@ -216,6 +236,9 @@
     if(!storeName) fetch(API + '/api/price-check/stores').then(function(r){ return r.json(); }).then(function(d){ var m = ((d && d.stores) || []).find(function(x){ return String(x.id) === String(store); }); if(m){ storeName = m.name; ls('store_name', storeName); status(); } }).catch(function(){});
     start();
   } else setup();
+  // الصفحة نفسها بتتحفظ على الجهاز (sw.js) عشان تفتح بعد قفل التابلت والنت مقطوع
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+  if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});
   // تحديث الصفحة نفسها مرة في اليوم الساعة 4 الفجر (لو فيه نسخة جديدة)
   setInterval(function(){ var d = new Date(); if(d.getHours() === 4 && d.getMinutes() < 6 && online) location.reload(); }, 5 * 60000);
 })();
