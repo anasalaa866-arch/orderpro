@@ -306,6 +306,9 @@ const lineOf = id => { const m = /^000([1-9])/.exec(String(id || '')); const n =
 const phLocal = id => { const d = ph(id).replace(/\D/g, ''), m = d.match(/^(?:20|0)(1\d{9})$/); return m ? '0' + m[1] : '+' + d; };
 const lineTag = id => (S.lines || []).length > 1 ? (l => `<span class="lt" style="background:${esc(l.color || '#64748b')}">${esc(l.name)}</span>`)(lineOf(id)) : '';
 const nameOf = c => c.name || c.handle || ('+' + ph(c.wa_id));
+// 🔐 v43: المقفولة وقتها = وقت القفل لو هو آخر حاجة حصلت
+const closedLast = c => c.status === S.closed && c.closed_at && !(new Date(c.last_msg_at) > new Date(c.closed_at));
+const closedTxt = c => c.closed_by === 'auto:flow' ? '✅ اتقفلت من الفلو' : '✅ اتقفلت بواسطة ' + (agName(c.closed_by) || 'حد');
 const agName = u => (S.agents.find(a => a.username === u)?.name || u || '');
 function autoH(t){ t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
 
@@ -394,11 +397,11 @@ function renderList(){
   $('list').innerHTML = S.list.length ? S.list.map(c => {
     const nm = nameOf(c), sel = S.sel && S.sel.has(c.wa_id);
     const late = c.last_dir === 'in' && c.waiting_since && (Date.now() - new Date(c.waiting_since)) > S.alertMin * 60000 && c.status !== S.closed && !c.standby;
-    const tags = [c.status, c.assigned_to ? '👤 ' + agName(c.assigned_to) : 'مش متوزّعة'].filter(Boolean).join(' · ');
+    const cl = closedLast(c), tags = [cl ? closedTxt(c) : c.status, c.assigned_to ? '👤 ' + agName(c.assigned_to) : 'مش متوزّعة'].filter(Boolean).join(' · ');
     return `<div class="row ${S.cur === c.wa_id ? 'cur' : ''}" onclick="${S.sel ? `selToggle('${esc(c.wa_id)}')` : `openChat('${esc(c.wa_id)}')`}">
       ${S.sel ? `<div class="ck ${sel ? 'on' : ''}">${sel ? '✓' : ''}</div>` : ''}
       <div class="av" style="background:${c.avatar ? 'none' : avColor(c.wa_id)}">${avHtml(c, nm)}</div>
-      <div class="rb"><div class="r1"><b dir="auto">${chIco(c.channel)}${c.name || c.handle ? esc(nm) : `<bdi dir="ltr">${esc(nm)}</bdi>`}</b>${lineTag(c.wa_id)}<span class="tm ${c.unread ? 'n' : ''}">${esc(ago(c.last_msg_at))}</span></div>
+      <div class="rb"><div class="r1"><b dir="auto">${chIco(c.channel)}${c.name || c.handle ? esc(nm) : `<bdi dir="ltr">${esc(nm)}</bdi>`}</b>${lineTag(c.wa_id)}<span class="tm ${c.unread ? 'n' : ''}">${esc(ago(cl ? c.closed_at : c.last_msg_at))}</span></div>
         <div class="r2"><span class="lt">${c.last_dir === 'out' ? '✓✓ ' : ''}${esc(c.last_text || '')}</span>${c.mgr_lock ? '🔒' : ''}${c.unread ? `<span class="ub">${c.unread}</span>` : ''}</div>
         <div class="tg">${esc(tags)}${late ? ' · <span style="color:#ea0038">⏰ مستني</span>' : ''}${c.flow === 'proof_review' ? ` · <span style="color:${pc[c.proof_level] || '#7c3aed'}">🧾 صورة تحويل</span>` : ''}${c.standby ? ' · 👀 ' + esc(S.other) : ''}</div></div></div>`;
   }).join('') : `<div class="empty">${F.f === 'mine' ? 'مفيش شاتات متوزّعة عليك 👌' : 'مفيش شاتات هنا'}</div>`;
@@ -746,6 +749,7 @@ async function checkProof(id, btn){
 }
 // 👥 v1341: سطر التوزيع في نص الشات
 function evText(e){
+  if(e.kind === 'close') return e.by_user === 'auto:flow' ? '✅ المحادثة اتقفلت تلقائي من الفلو' : `✅ المحادثة اتقفلت بواسطة ${agName(e.by_user) || 'حد'}`;   // v43
   const to = e.to_user ? agName(e.to_user) : '', fr = e.from_user ? agName(e.from_user) : '';
   const by = String(e.by_user || '');
   const AUTO = { 'auto:round':'اتوزّعت تلقائي بالدور', 'auto:flow':'الفلو وزّع المحادثة', 'auto:tpl':'اتوزّعت تلقائي مع القالب' };

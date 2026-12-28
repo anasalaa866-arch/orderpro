@@ -13445,7 +13445,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1363';
+const UI_BUILD = 'v1365';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -47889,20 +47889,21 @@ function waiRenderList(){
   $('wai-convs').innerHTML = _wai.convs.length ? _wai.convs.map(x => {
     const late = x.last_dir === 'in' && x.waiting_since && (Date.now() - new Date(x.waiting_since)) > alertMin * 60000 && x.status !== m.closed;
     const ag = x.assigned_to ? ((m.agents||[]).find(a => a.username === x.assigned_to)?.name || x.assigned_to) : '';
+    const cl = x.status === m.closed && x.closed_at && !(new Date(x.last_msg_at) > new Date(x.closed_at));   // 🔐 v1365: القفل هو آخر حاجة حصلت
     return `<div class="wai-c ${_wai.cur===x.wa_id?'cur':''}" onclick="${sel ? `waiSelOne('${x.wa_id}')` : `waiOpen('${x.wa_id}')`}" ${sel && sel.has(x.wa_id) ? 'style="background:#e0e7ff"' : ''}>
       ${sel ? `<input type="checkbox" ${sel.has(x.wa_id) ? 'checked' : ''} style="flex:none;width:17px;height:17px;margin:0 2px" onclick="event.stopPropagation();waiSelOne('${x.wa_id}')">` : ''}
       <div class="wai-av" style="position:relative">${x.avatar ? `<img src="${escapeHtml(x.avatar)}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover" onerror="this.remove()">` : escapeHtml(_waiInit(x.name, x.wa_id))}${_waiChIcon(x.channel)}</div>
       <div style="flex:1;min-width:0">
         <div style="display:flex;justify-content:space-between;gap:6px">
           <b style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(x.name || (x.channel && x.channel !== 'wa' ? (x.handle ? '@' + x.handle : 'عميل') : _waiPhone(x.wa_id)))}</b>
-          <span style="font-size:10.5px;color:${x.unread>0?'#25d366':'var(--muted)'};font-family:Roboto,sans-serif;flex:none">${_waiAgo(x.last_msg_at)}</span>
+          <span style="font-size:10.5px;color:${x.unread>0?'#25d366':'var(--muted)'};font-family:Roboto,sans-serif;flex:none">${_waiAgo(cl ? x.closed_at : x.last_msg_at)}</span>
         </div>
         <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
           <span style="font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.last_dir==='out'?'↪ ':''}${escapeHtml(x.last_text||'')}</span>
           ${x.unread>0?`<span class="wai-un">${x.unread}</span>`:''}
         </div>
         <div style="font-size:10px;color:var(--muted);display:flex;gap:6px;margin-top:1px">
-          ${x.status?`<span>${escapeHtml(x.status)}</span>`:''}${ag?`<span>· 👤 ${escapeHtml(ag)}</span>`:'<span style="color:#d97706">· مش متوزعة</span>'}
+          ${cl?`<span>${x.closed_by==='auto:flow'?'✅ اتقفلت من الفلو':'✅ اتقفلت بواسطة '+escapeHtml((m.agents||[]).find(a => a.username === x.closed_by)?.name || x.closed_by || 'حد')}</span>`:x.status?`<span>${escapeHtml(x.status)}</span>`:''}${ag?`<span>· 👤 ${escapeHtml(ag)}</span>`:'<span style="color:#d97706">· مش متوزعة</span>'}
           ${late && !x.standby?'<span style="color:#dc2626;font-weight:700">· ⏰ مستني</span>':''}${x.standby?'<span>· 👀 '+escapeHtml(m.other_label||'الشركة')+'</span>':''}${x.flow==='proof_review'?'<span style="color:#7c3aed;font-weight:700">· 🧾 صورة تحويل'+({green:' 🟢',yellow:' 🟡',red:' 🔴'}[x.proof_level]||'')+'</span>':x.flow==='await_proof'?'<span style="color:#7c3aed">· ⏳ مستني صورة التحويل</span>':''}${!x.window_open?'<span>· 🔒</span>':''}
         </div>
       </div></div>`;
@@ -47956,11 +47957,12 @@ function _waiEvHtml(e){
   const to = e.to_user ? nm(e.to_user) : '', fr = e.from_user ? nm(e.from_user) : '', by = String(e.by_user || '');
   const AUTO = { 'auto:round':'اتوزّعت تلقائي بالدور', 'auto:flow':'الفلو وزّع المحادثة', 'auto:tpl':'اتوزّعت تلقائي مع القالب' };
   let t;
-  if(AUTO[by]) t = to ? `${AUTO[by]} على ${to}` : AUTO[by];
+  if(e.kind === 'close') t = by === 'auto:flow' ? 'المحادثة اتقفلت تلقائي من الفلو' : `المحادثة اتقفلت بواسطة ${nm(by) || 'حد'}`;   // 🔐 v1365
+  else if(AUTO[by]) t = to ? `${AUTO[by]} على ${to}` : AUTO[by];
   else if(!to) t = `${nm(by) || 'حد'} شال التوزيع${fr ? ' من ' + fr : ''}`;
   else if(by && by === e.to_user) t = `${to} أخد المحادثة${fr ? ' (كانت مع ' + fr + ')' : ''}`;
   else t = `${nm(by) || 'حد'} وزّع المحادثة على ${to}${fr ? ' (كانت مع ' + fr + ')' : ''}`;
-  return `<div style="align-self:center;background:#fff7e6;color:#8a5a00;border:1px solid #f5d9a6;border-radius:7px;padding:3px 12px;font-size:12px;margin:6px 0;max-width:85%;text-align:center">👥 ${escapeHtml(t)} · <span style="font-family:Roboto">${_waiTime(e.at)}</span></div>`;
+  return `<div style="align-self:center;background:#fff7e6;color:#8a5a00;border:1px solid #f5d9a6;border-radius:7px;padding:3px 12px;font-size:12px;margin:6px 0;max-width:85%;text-align:center">${e.kind === 'close' ? '✅' : '👥'} ${escapeHtml(t)} · <span style="font-family:Roboto">${_waiTime(e.at)}</span></div>`;
 }
 function _waiBubble(m){
   const q = m.ctx_wamid ? _wai.msgs.find(x => x.wamid === m.ctx_wamid) : null;
