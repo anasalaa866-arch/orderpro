@@ -17643,22 +17643,19 @@ async function _checkAndWarnIfPrintedBefore(orderId, printType){
 }
 
 // 🆕 v154: Helper - يسجّل الطباعة
-async function _logPrintAction(orderId, printType){
-  if(!API_URL) return;
-  
-  try {
-    const userName = (typeof currentUser !== 'undefined' && currentUser?.username) || 
-                     localStorage.getItem('admin_username') || 
-                     'مستخدم';
-    await apiFetch('/api/orders/' + encodeURIComponent(orderId) + '/print-log', 'POST', {
-      type: printType,
-      userName
-    });
-    if(printType === 'invoice') skipBanner(true);   // 🚨 v1369: يتشال من «لسه مااتطبعش»
-  } catch(e) {
-    console.warn('print log failed:', e);
+//   🖨️ v1369: كل طباعة طلب (دفعة أو فردي) بتتسجّل من هنا، وبنعيد المحاولة لو السيرفر مردّش
+async function _logPrints(ids, type = 'invoice', batches = []){
+  ids = [...new Set(ids.map(String))];
+  if(!API_URL || !ids.length) return true;
+  for(let i = 0; i < 3; i++){
+    if(i) await new Promise(res => setTimeout(res, 2000 * i));
+    const r = await _withTimeout(apiFetch('/api/invoices/print-log', 'POST', { orderIds: ids, batches, type }).catch(() => null), 15000);
+    if(r?.ok){ if(type === 'invoice') skipBanner(true); return true; }
   }
+  toast(`⚠️ طباعة ${ids.length} طلب ماتسجّلتش على السيرفر، فممكن يظهروا كأنهم مااتطبعوش`, 'error');
+  return false;
 }
+function _logPrintAction(orderId, printType){ return _logPrints([orderId], printType); }
 
 async function printPackingSlip(orderId){
   const o = orders.find(x=>x.id===orderId);
@@ -19075,7 +19072,7 @@ function pickupBulkPrint() { const ids = [...document.querySelectorAll('.pickup-
 function pickupBulkDone() { const ids = [...document.querySelectorAll('.pickup-chk:checked')].map(c => c.value); if (!ids.length) return; const now = new Date().toISOString(); ids.forEach(id => { const o = orders.find(x => x.id === id); if (o) { o.status = 'مكتمل'; o.courierDeliveredAt = now; } }); if (API_URL && ids.length) apiFetch('/api/orders/bulk-pickup', 'POST', { orderIds: ids }).catch(() => {}); pushNotif('✅', `تم تسليم ${ids.length} طلب`, ids.join('، ')); toast(`✅ تم تسجيل تسليم ${ids.length} طلب`); refreshAll(); }
 function pickupBulkCancel() { const ids = [...document.querySelectorAll('.pickup-chk:checked')].map(c => c.value); if (!ids.length) return; if (!confirm(`هل تريد إلغاء ${ids.length} طلب؟`)) return; ids.forEach(id => { const o = orders.find(x => x.id === id); if (o) o.status = 'ملغي'; }); toast(`❌ تم إلغاء ${ids.length} طلب`); refreshAll(); }
 function pickupSelAll() { const all = document.querySelectorAll('.pickup-chk'); const anyUnchecked = [...all].some(c => !c.checked); all.forEach(c => c.checked = anyUnchecked); $('pickup-check-all').checked = anyUnchecked; updatePickupBulkBtns(); }
-function printPickupSlip(mode = 'all', singleId = null) { let list, title; const today = new Date().toLocaleDateString('ar-EG-u-nu-latn', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'}); if (mode === 'single' && singleId) { list = orders.filter(o => o.id === singleId); title = 'قسيمة استلام — طلب واحد'; } else if (mode === 'selected' && Array.isArray(singleId)) { list = orders.filter(o => singleId.includes(o.id)); title = 'قائمة استلام — طلبات محددة'; } else if (mode === 'new') { const lastTime = lastPickupPrint ? new Date(lastPickupPrint) : null; list = orders.filter(o => isPickup(o) && String(o.courierId) === String(SHOP_COURIER_ID) && o.status !== 'ملغي' && (!lastTime || new Date(o.createdAt || 0) > lastTime)); title = 'قائمة استلام جديدة — منذ آخر طباعة'; if (!list.length) { toast('لا توجد طلبات جديدة'); return; } } else { list = orders.filter(o => isPickup(o) && String(o.courierId) === String(SHOP_COURIER_ID) && o.status !== 'ملغي' && o.status !== 'مكتمل'); title = 'قائمة الطلبات المعلقة — غير المستلمة'; if (!list.length) { toast('لا توجد طلبات معلقة'); return; } } const printTime = new Date().toISOString(); lastPickupPrint = printTime; localStorage.setItem('lastPickupPrint', printTime); const printTimeStr = new Date().toLocaleString('ar-EG-u-nu-latn'); const totalCOD = list.reduce((s,o)=>s+codOf(o),0); const rows = list.map((o, i) => `<tr><td>${i + 1}</td><td><b>${o.id}</b></td><td>${escapeHtml(o.name) || '—'}</td><td>${o.phone || '—'}</td><td>${escapeHtml((o.addr || o.area || '—').substring(0, 60))}</td><td><b>${o.total.toLocaleString()} ج</b></td><td>${o.paid ? 'مدفوع' : 'COD'}</td><td><div class="chk"></div></td></tr>`).join(''); const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>طباعة</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;padding:12px;direction:rtl;font-size:11px}h2{font-size:15px;margin-bottom:4px}.sub{font-size:10px;color:#666;margin-bottom:10px}table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#0f172a;color:#fff;padding:5px 6px;text-align:right;font-size:10px}td{padding:4px 6px;border-bottom:1px solid #ddd;vertical-align:top;font-size:10px;overflow:hidden;word-break:break-word}tr:nth-child(even) td{background:#f8fafc}.total-row td{font-weight:700;background:#eef2ff;padding:6px}.chk{width:16px;height:16px;border:1.5px solid #999;border-radius:2px;display:inline-block}.sigs{margin-top:24px;display:flex;gap:40px}.sig{text-align:center}.sig-line{width:120px;border-bottom:1px solid #000;height:28px;margin-bottom:3px}.sig-lbl{font-size:10px;color:#666}@media print{body{padding:6px}}</style></head><body><h2>🏪 ${title}</h2><div class="sub">${today} · طُبع: ${printTimeStr} · ${list.length} طلب · COD: ${totalCOD.toLocaleString()} ج</div><table><colgroup><col style="width:22px"><col style="width:85px"><col style="width:100px"><col style="width:95px"><col><col style="width:75px"><col style="width:55px"><col style="width:24px"></colgroup><thead><tr><th>#</th><th>رقم الطلب</th><th>العميل</th><th>الهاتف</th><th>العنوان</th><th>الإجمالي</th><th>الدفع</th><th>✓</th></tr></thead><tbody>${rows}<tr class="total-row"><td colspan="5" style="text-align:left">الإجمالي COD المطلوب تحصيله</td><td>${totalCOD.toLocaleString()} ج</td><td colspan="2"></td></tr></tbody></table><div class="sigs"><div class="sig"><div class="sig-line"></div><div class="sig-lbl">توقيع موظف المحل</div></div><div class="sig"><div class="sig-line"></div><div class="sig-lbl">توقيع العميل</div></div></div></body></html>`; const w = window.open('', '_blank'); w.document.open(); w.document.write(html); w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 500); updateLastPrintDisplay(); }
+function printPickupSlip(mode = 'all', singleId = null) { let list, title; const today = new Date().toLocaleDateString('ar-EG-u-nu-latn', {weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'}); if (mode === 'single' && singleId) { list = orders.filter(o => o.id === singleId); title = 'قسيمة استلام — طلب واحد'; } else if (mode === 'selected' && Array.isArray(singleId)) { list = orders.filter(o => singleId.includes(o.id)); title = 'قائمة استلام — طلبات محددة'; } else if (mode === 'new') { const lastTime = lastPickupPrint ? new Date(lastPickupPrint) : null; list = orders.filter(o => isPickup(o) && String(o.courierId) === String(SHOP_COURIER_ID) && o.status !== 'ملغي' && (!lastTime || new Date(o.createdAt || 0) > lastTime)); title = 'قائمة استلام جديدة — منذ آخر طباعة'; if (!list.length) { toast('لا توجد طلبات جديدة'); return; } } else { list = orders.filter(o => isPickup(o) && String(o.courierId) === String(SHOP_COURIER_ID) && o.status !== 'ملغي' && o.status !== 'مكتمل'); title = 'قائمة الطلبات المعلقة — غير المستلمة'; if (!list.length) { toast('لا توجد طلبات معلقة'); return; } } const printTime = new Date().toISOString(); lastPickupPrint = printTime; localStorage.setItem('lastPickupPrint', printTime); const printTimeStr = new Date().toLocaleString('ar-EG-u-nu-latn'); const totalCOD = list.reduce((s,o)=>s+codOf(o),0); const rows = list.map((o, i) => `<tr><td>${i + 1}</td><td><b>${o.id}</b></td><td>${escapeHtml(o.name) || '—'}</td><td>${o.phone || '—'}</td><td>${escapeHtml((o.addr || o.area || '—').substring(0, 60))}</td><td><b>${o.total.toLocaleString()} ج</b></td><td>${o.paid ? 'مدفوع' : 'COD'}</td><td><div class="chk"></div></td></tr>`).join(''); const html = `<!DOCTYPE html><html dir="rtl"><head><meta charset="UTF-8"><title>طباعة</title><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;padding:12px;direction:rtl;font-size:11px}h2{font-size:15px;margin-bottom:4px}.sub{font-size:10px;color:#666;margin-bottom:10px}table{width:100%;border-collapse:collapse;table-layout:fixed}th{background:#0f172a;color:#fff;padding:5px 6px;text-align:right;font-size:10px}td{padding:4px 6px;border-bottom:1px solid #ddd;vertical-align:top;font-size:10px;overflow:hidden;word-break:break-word}tr:nth-child(even) td{background:#f8fafc}.total-row td{font-weight:700;background:#eef2ff;padding:6px}.chk{width:16px;height:16px;border:1.5px solid #999;border-radius:2px;display:inline-block}.sigs{margin-top:24px;display:flex;gap:40px}.sig{text-align:center}.sig-line{width:120px;border-bottom:1px solid #000;height:28px;margin-bottom:3px}.sig-lbl{font-size:10px;color:#666}@media print{body{padding:6px}}</style></head><body><h2>🏪 ${title}</h2><div class="sub">${today} · طُبع: ${printTimeStr} · ${list.length} طلب · COD: ${totalCOD.toLocaleString()} ج</div><table><colgroup><col style="width:22px"><col style="width:85px"><col style="width:100px"><col style="width:95px"><col><col style="width:75px"><col style="width:55px"><col style="width:24px"></colgroup><thead><tr><th>#</th><th>رقم الطلب</th><th>العميل</th><th>الهاتف</th><th>العنوان</th><th>الإجمالي</th><th>الدفع</th><th>✓</th></tr></thead><tbody>${rows}<tr class="total-row"><td colspan="5" style="text-align:left">الإجمالي COD المطلوب تحصيله</td><td>${totalCOD.toLocaleString()} ج</td><td colspan="2"></td></tr></tbody></table><div class="sigs"><div class="sig"><div class="sig-line"></div><div class="sig-lbl">توقيع موظف المحل</div></div><div class="sig"><div class="sig-line"></div><div class="sig-lbl">توقيع العميل</div></div></div></body></html>`; const w = window.open('', '_blank'); w.document.open(); w.document.write(html); w.document.close(); setTimeout(() => { w.focus(); w.print(); }, 500); _logPrints(list.map(o => o.id), 'pickup'); updateLastPrintDisplay(); }
 function updateLastPrintDisplay(){
   const el=document.getElementById('pickup-last-print');
   if(!el)return;
@@ -20670,7 +20667,7 @@ async function awbPrint(downloadOnly){
 
   try{
     const merged = await PDFLib.PDFDocument.create();
-    const bad = [];
+    const bad = [], done = [];
     // على دفعات ٢٠ — رد واحد بـ ٦٠ بوليصة بيبقى ٤ ميجا
     for(let i = 0; i < order.length; i += 20){
       const chunk = order.slice(i, i + 20);
@@ -20687,6 +20684,7 @@ async function awbPrint(downloadOnly){
           const src = await PDFLib.PDFDocument.load(arr, { ignoreEncryption:true });
           const pages = await merged.copyPages(src, src.getPageIndices());
           pages.forEach(pg => merged.addPage(pg));
+          done.push(id.split('#')[0]);
         }catch(e){ bad.push(`${id}: الملف مش مقروء`); }
       }
     }
@@ -20701,9 +20699,11 @@ async function awbPrint(downloadOnly){
       a.href = url;
       a.download = `بوالص-${_todayCairo()}-${merged.getPageCount()}ص.pdf`;
       a.click();
+      _logPrints(done, 'awb');
     }else{
       const w = window.open(url, '_blank');
       if(!w) toast('❗ المتصفح منع النافذة — استخدم "نزّل PDF"');
+      else _logPrints(done, 'awb');
     }
     if(bad.length && prog){
       prog.innerHTML += `<div style="margin-top:6px;color:#b45309;font-size:11px;line-height:1.7">
@@ -21210,6 +21210,7 @@ async function openBostaAWB(id){
   if(o.bostaAwbBase64){
     const w=window.open('','_blank');
     w.document.write('<html><body style="margin:0"><embed width="100%" height="100%" src="data:application/pdf;base64,'+o.bostaAwbBase64+'" type="application/pdf"><\/body><\/html>');
+    _logPrintAction(id, 'awb');
     return;
   }
   if(API_URL&&o.bostaId){
@@ -21222,6 +21223,7 @@ async function openBostaAWB(id){
         o.bostaAwbBase64=r.awbBase64;
         const w=window.open('','_blank');
         w.document.write('<html><body style="margin:0"><embed width="100%" height="100%" src="data:application/pdf;base64,'+r.awbBase64+'" type="application/pdf"><\/body><\/html>');
+    _logPrintAction(id, 'awb');
         toast(r.fetchedNow ? '✅ تم جلب البوليصة من بوسطة' : '✅ تم فتح البوليصة');
         return;
       } else if(r && !r.success){
@@ -26055,6 +26057,7 @@ async function printManualOrderInvoiceDirect(orderId){
     toast('❌ المتصفح منع فتح النافذة - فعّل popups');
     return;
   }
+  _logPrintAction(orderId, 'invoice');   // 🖨️ v1369
   
   // انتظر تحميل الـ HTML ثم اطبع
   let printed = false;
@@ -35884,7 +35887,7 @@ async function _retryMissingPrints(orderIds){
     if(!(await _openPrintHtml(html, pages.length))) return;
     
     // سجل الطباعة لكل طلب
-    orderIds.forEach(id => _logPrintAction(id, 'invoice'));
+    _logPrints(r.invoices.filter(inv => inv.html).map(inv => inv.orderId));
     
     toast(`✅ تم تحضير ${pages.length} فاتورة`);
   } catch(e){
@@ -36758,8 +36761,7 @@ async function _doBatchPrint(custom, again){   // 🏪 v1111: custom = { label, 
   if(!(await _openPrintHtml(printHtml, allPages.length))){ toast('❗ الطباعة اتلغت'); return; }
   toast('✅ تم تجهيز '+allPages.length+' صفحة');
   // 📌 v1368: سجّل اللي اتبعت للطباعة — منه بنعرف الطلب اللي اتوزّع ومااتطبعش
-  _withTimeout(apiFetch('/api/invoices/print-log', 'POST', { orderIds: allOrderIds, batches: _amzBatches }).catch(() => null), 15000)
-    .then(r => { skipBanner(true); if(!r?.ok) toast('⚠️ الطباعة ماتسجّلتش على السيرفر، فالطلبات دي ممكن تظهر تاني كأنها مااتطبعتش'); });
+  _logPrints(allOrderIds, 'invoice', _amzBatches);
   if(custom) return;   // مش دفعة حقيقية، فمفيش حاجة تتراجع عليها
   
   // ═══════════════════════════════════════════════════════════════
