@@ -13447,7 +13447,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1371';
+const UI_BUILD = 'v1372';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -81393,7 +81393,7 @@ const _siAsk = l => !l.off && (l.kind !== 'match' || l.warn.length > 0) && !l.ma
 function siRowHtml(l, i){
   const [kt, kc] = _SI_KIND[l.kind], p = l.product, f = l.fresh, x = escapeHtml;
   const inp = (k, w, extra = '') => `<input class="form-input" value="${x(String(l[k] ?? ''))}" style="width:${w}px" ${extra} onchange="siSet(${i},'${k}',this.value)">`;
-  const fr = (k, lb, list) => `<div><label>${lb} *</label><input class="form-input" value="${x(String(f[k] ?? ''))}" ${list ? `list="${list}"` : ''} style="${f[k] ? '' : 'border-color:#dc2626'}" onchange="siFresh(${i},'${k}',this.value)"></div>`;
+  const fr = (k, lb, list, opt) => `<div><label>${lb}${opt ? '' : ' *'}</label><input class="form-input" value="${x(String(f[k] ?? ''))}" ${list ? `list="${list}"` : ''} style="${f[k] || opt ? '' : 'border-color:#dc2626'}" onchange="siFresh(${i},'${k}',this.value)"></div>`;
   return `<div class="si-row ${l.off ? 'off' : _siAsk(l) ? 'ask' : ''}">
     <div class="si-top">
       <span style="font-size:11px;color:var(--muted);min-width:20px;padding-top:3px">${l.n}</span>
@@ -81415,7 +81415,7 @@ function siRowHtml(l, i){
     ${(l.mult > 1 || l.discount_pct || l.tax_pct) ? `<div style="font-size:12px;font-weight:700;color:#6d28d9;margin-top:6px">في أمر الشراء: ${_siQty(l)} قطعة × ${_siNet(l).toFixed(2)} ج${l.discount_pct ? ` · خصم ${l.discount_pct}%` : ''}${l.tax_pct ? ` · ضريبة ${l.tax_pct}%` : ''}</div>` : ''}
     ${l.kind === 'new' && !l.off ? `<div class="si-grid">
       <div style="grid-column:1/-1"><label>اسم المنتج *</label><input class="form-input" dir="ltr" value="${x(f.title)}" onchange="siFresh(${i},'title',this.value)"></div>
-      ${fr('vendor', 'البراند', 'np-vendors')}${fr('product_type', 'النوع', 'np-types')}${fr('cat_tag', 'الكاتيجوري', 'np-t-cat')}${fr('sub_tag', 'الساب كاتيجوري', 'np-t-sub')}
+      ${fr('vendor', 'البراند', 'np-vendors')}${fr('product_type', 'النوع', 'np-types')}${fr('cat_tag', 'الكاتيجوري (اختياري)', 'np-t-cat', true)}${fr('sub_tag', 'الساب كاتيجوري (اختياري)', 'np-t-sub', true)}
       ${fr('price', 'سعر البيع (مقترح)')}
       <div><label>الباركود *</label><input class="form-input" dir="ltr" value="${x(l.barcode)}" onchange="siSet(${i},'barcode',this.value.trim())"></div></div>` : ''}
     ${l.made ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
@@ -81521,7 +81521,7 @@ function _siCheck(){
     const q = _siQty(l), miss = [];
     if(!(q > 0) || q % 1) miss.push('الكمية لازم رقم صحيح');
     if(l.kind === 'new'){
-      for(const [k, n] of [['title', 'الاسم'], ['vendor', 'البراند'], ['product_type', 'النوع'], ['cat_tag', 'الكاتيجوري'], ['sub_tag', 'الساب كاتيجوري'], ['price', 'سعر البيع']]) if(!l.fresh[k]) miss.push('ناقص ' + n);
+      for(const [k, n] of [['title', 'الاسم'], ['vendor', 'البراند'], ['product_type', 'النوع'], ['price', 'سعر البيع']]) if(!l.fresh[k]) miss.push('ناقص ' + n);
       if(!/^[0-9A-Za-z-]{4,}$/.test(l.barcode || '')) miss.push('الباركود ناقص أو مش مظبوط');
       if(l.fresh.price && l.fresh.price <= _siNet(l)) miss.push('سعر البيع أقل من التكلفة أو قدّها');
     }
@@ -81555,7 +81555,7 @@ async function siCreate(){
       if(l.kind !== 'new') continue;
       say(`⏳ بيعمل المنتجات الجديدة ${++done}/${total}`);
       const f = l.fresh, r = await apiFetch('/api/products/new', 'POST', { title: f.title, vendor: f.vendor, product_type: f.product_type,
-        tags: [f.vendor, f.cat_tag, f.sub_tag], supplier_id: s.supplier, handle: npSlug(f.title),
+        tags: [f.vendor, f.cat_tag, f.sub_tag].filter(Boolean), supplier_id: s.supplier, handle: npSlug(f.title),
         variants: [{ sku: l.barcode, barcode: l.barcode, price: f.price, cost: _siNet(l) }] });
       const v = r?.product?.variants?.[0];
       if(!v){ l.err = _siErr('المنتج ماتعملش'); failed++; continue; }
