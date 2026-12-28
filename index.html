@@ -13446,7 +13446,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1366';
+const UI_BUILD = 'v1367';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -14309,7 +14309,7 @@ function saveOfflineQueue(){
 //   من الأول) ماينفعش يتعاد إرساله من الطابور بعد دقايق — النسخة اللي
 //   في الطابور لقطة قديمة، ولو اتبعتت بترجّع حالة قديمة فوق أحدث منها.
 //   لو الحفظ فشل، المستخدم يعيد المحاولة وهو شايف، مش في الخفا.
-const _NO_REPLAY = ['/api/products/new', '/api/purchase-orders', '/api/supplier-invoices'];
+const _NO_REPLAY = ['/api/products/new', '/api/purchase-orders', '/api/supplier-invoices', '/api/amz/find/list'];   // v1367: تسجيل على أمازون
 
 // 🚑 v862: الطابور كان بيعيد إرسال نسخة قديمة فوق حفظ أحدث منها.
 //   أي طلب بيستبدل الحالة كلها (زي PUT /api/purchase-orders/:id اللي
@@ -39691,7 +39691,95 @@ function _invAmzKinds(a){
   const k = (a.kinds || []).map(x => x === 'AFN' ? 'FBA/FLEX؟' : x === '?' ? 'نوع مش معروف' : x);
   return k.length ? ' · ' + k.join(' + ') : '';
 }
+// 🔎 v1367: «سجّل على أمازون» من صفحة المخزون — بحث لحظي عن الصنف، والمدير بيختار الصفحة أو يقفل من غير تسجيل
+let _azf = null;   // { vid, r, busy, prev:{asin: رد الاختبار}, seq }
+const _azfErr = (r, path) => r?.error || (_apiLastErr?.path?.startsWith(path) && _errText({ msg: _apiLastErr.msg })) || 'مفيش رد من السيرفر';
+function azfOpen(vid){
+  document.getElementById('azf-ov')?.remove();
+  _azf = { vid: String(vid), r: null, prev: {}, mult: {}, seq: 0 };
+  const it = _invItems.find(i => String(i.variantId) === _azf.vid) || {};
+  const ov = document.createElement('div'); ov.id = 'azf-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto';
+  ov.innerHTML = `<div class="card" style="width:min(860px,100%);padding:0">
+    <div style="padding:12px 14px;display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--border)">
+      ${it.imageUrl ? `<img src="${escapeHtml(_shopThumb(it.imageUrl, 72))}" style="width:44px;height:44px;object-fit:contain;border-radius:6px;border:1px solid var(--border)">` : ''}
+      <div style="flex:1;min-width:0"><div style="font-size:12px;color:var(--muted);font-weight:700">🅰️ سجّل على أمازون</div>
+        <b style="font-size:14px">${escapeHtml(it.productTitle || '')}${it.variantTitle && it.variantTitle !== 'Default Title' ? ' - ' + escapeHtml(it.variantTitle) : ''}</b>
+        <div id="azf-info" style="font-size:12px;color:var(--muted)">${escapeHtml(it.barcode || 'من غير باركود')}</div></div>
+      <button class="btn btn-sm" onclick="azfClose()">✕</button></div>
+    <form style="padding:10px 14px;display:flex;gap:8px;border-bottom:1px solid var(--border)" onsubmit="event.preventDefault();azfSearch(document.getElementById('azf-q').value)">
+      <input type="text" id="azf-q" class="form-input" style="flex:1" placeholder="غيّر كلام البحث، أو حط لينك الصفحة أو الـ ASIN">
+      <button class="btn btn-sm btn-primary" type="submit">🔎 دوّر</button></form>
+    <div id="azf-list" style="padding:10px 14px"></div></div>`;
+  ov.onclick = e => { if(e.target === ov) azfClose(); };
+  document.body.appendChild(ov); azfSearch('');
+}
+function azfClose(){ if(_azf?.busy) return toast('⏳ استنى لحد ما أمازون يرد'); document.getElementById('azf-ov')?.remove(); _azf = null; }
+async function azfSearch(q){
+  const S = _azf, el = document.getElementById('azf-list'); if(!S || !el || S.busy) return;
+  const seq = ++S.seq; S.prev = {}; S.mult = {};
+  el.innerHTML = '<div style="padding:30px;text-align:center;color:var(--muted)">⏳ بيدوّر على أمازون... بياخد ثواني</div>';
+  const r = await apiFetch('/api/amz/find?vid=' + encodeURIComponent(S.vid) + (q.trim() ? '&q=' + encodeURIComponent(q.trim()) : ''));
+  if(_azf !== S || S.seq !== seq) return;   // اتقفلت أو اتعمل بحث أحدث
+  if(!r || r.error){ el.innerHTML = `<div style="color:#b91c1c;padding:14px">البحث ماكملش: ${escapeHtml(_azfErr(r, '/api/amz/find'))}</div>`; return; }
+  S.r = r; const p = r.product, n = x => x == null ? '—' : Number(x).toLocaleString('en-US');
+  document.getElementById('azf-info').textContent = `${p.barcode || 'من غير باركود'} · الموقع ${n(p.site_price)} ج · العبور ${n(p.avail)}`;
+  if(!q.trim()) document.getElementById('azf-q').value = r.q || '';
+  azfRender();
+}
+function azfRender(){
+  const S = _azf, el = document.getElementById('azf-list'); if(!S?.r || !el) return;
+  const R = S.r, e = escapeHtml, tag = (t, bg, c) => `<span style="background:${bg};color:${c};border-radius:6px;padding:1px 6px;font-weight:700">${t}</span>`;
+  const err = (R.errors || []).length ? `<div style="background:#fef2f2;color:#b91c1c;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px">⚠️ جزء من البحث فشل، فالنتايج ممكن تكون ناقصة: ${e(R.errors.join(' · '))}</div>` : '';
+  const zero = !(R.product.avail > 0) ? `<div style="background:#fffbeb;color:#92400e;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px">الصنف مالوش رصيد في العبور، فهيتسجل بكمية 0.</div>` : '';
+  if(!R.results.length){ el.innerHTML = err + `<div style="padding:24px;text-align:center;color:var(--muted)">${err ? 'مفيش نتايج رجعت.' : 'أمازون مرجّعش أي صفحة بالكلام ده. جرّب كلام أقصر أو بالإنجليزي، أو حط لينك الصفحة.'}</div>`; return; }
+  el.innerHTML = err + zero + R.results.map((x, i) => {
+    const same = x.ours.find(o => o.state === 'same'), free = x.ours.filter(o => o.state === 'unlinked'), oth = x.ours.filter(o => o.state === 'other'), P = S.prev[x.asin], m = S.mult[x.asin] || x.mult;
+    const act = same ? tag('📤 متسجل عليها: ' + e(same.sku), '#ecfdf5', '#15803d')
+      : x.restr === 'OK' ? (P?.ok ? `<div style="background:#ecfdf5;border-radius:8px;padding:8px 10px;font-size:12.5px">أمازون موافق: السعر <b>${Number(P.price).toLocaleString('en-US')} ج</b> · الكمية <b>${P.qty}</b>${P.mult > 1 ? ` · العبوة ${P.mult} قطع` : ''}
+            <div style="margin-top:6px;display:flex;gap:6px"><button class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:700" onclick="azfList(${i},false,this)">✅ سجّل دلوقتي</button><button class="btn btn-sm" onclick="azfBack(${i})">رجوع</button></div></div>`
+          : `<label style="font-size:12px">عدد القطع في العبوة <input type="number" min="1" max="100" value="${m}" onchange="azfMult(${i},this.value)" style="width:54px;text-align:center;font-weight:800${m > 1 ? ';background:#fef3c7' : ''}"></label>
+            <button class="btn btn-sm btn-primary" onclick="azfList(${i},true,this)">👉 اختار دي</button>`)
+      : x.restr ? `${tag('🔒 ' + (x.restr === 'APPROVAL_REQUIRED' ? 'محتاج موافقة أمازون' : 'مش مسموح لنا نبيعه'), '#fef2f2', '#b91c1c')}${/^https:\/\//.test(x.apply || '') ? ` <a href="${e(x.apply)}" target="_blank" rel="noopener" style="font-size:12px">اطلب الموافقة ↗</a>` : ''}`
+      : tag('⚠️ ماعرفناش مسموح ولا لأ — دوّر تاني', '#fffbeb', '#92400e');
+    return `<div style="display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--border)">
+      ${x.img ? `<img src="${e(x.img)}" loading="lazy" style="width:64px;height:64px;object-fit:contain;border-radius:8px;border:1px solid var(--border);background:#fff">` : '<div style="width:64px;height:64px;border-radius:8px;background:#f1f5f9;display:flex;align-items:center;justify-content:center">📦</div>'}
+      <div style="flex:1;min-width:0"><div dir="auto" style="font-size:13px;font-weight:700;text-align:right">${e(x.title || x.asin)}</div>
+        <div style="font-size:11px;color:var(--muted);margin:2px 0"><a href="https://www.amazon.eg/dp/${e(x.asin)}" target="_blank" rel="noopener" style="font-family:monospace">${e(x.asin)} ↗</a>${x.brand ? ' · ' + e(x.brand) : ''}</div>
+        <div style="font-size:11px;display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${x.src === 'barcode' ? tag('🏷️ نفس الباركود', '#ecfdf5', '#15803d') : x.src === 'name' ? tag(`🔎 بالاسم · تشابه ${x.score}%`, '#eff6ff', '#1d4ed8') : ''}${x.why ? tag(e(x.why), '#fffbeb', '#92400e') : ''}${x.rejected ? tag('رفضتها للصنف ده قبل كده', '#f3f4f6', '#6b7280') : ''}${oth.map(o => tag('مربوطة بصنف تاني عندنا: ' + e(o.title || o.sku), '#fffbeb', '#92400e')).join('')}</div>
+        ${same ? '' : free.map(o => `<div style="font-size:12px;background:#eff6ff;border-radius:8px;padding:6px 10px;margin-bottom:6px">عندنا عرض على الصفحة دي مش مربوط بأي صنف: <b style="font-family:monospace">${e(o.sku)}</b> <button class="btn btn-sm" onclick="azfLink(${i},${x.ours.indexOf(o)},this)">🔗 اربطه بالصنف ده</button></div>`).join('')}
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${act}</div><div id="azf-m${i}" style="font-size:12px;color:#b91c1c;margin-top:4px"></div></div></div>`;
+  }).join('') + `<div style="padding-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span style="font-size:12px;color:var(--muted)">مفيش حاجة بتتسجل غير لما تضغط «سجّل دلوقتي».</span><button class="btn btn-sm" onclick="azfClose()">ولا واحدة، اقفل</button></div>`;
+}
+function azfMult(i, v){ const x = _azf?.r?.results[i]; if(!x) return; _azf.mult[x.asin] = Math.max(1, Math.min(100, Math.floor(Number(v) || 1))); delete _azf.prev[x.asin]; azfRender(); }
+function azfBack(i){ const x = _azf?.r?.results[i]; if(!x || _azf.busy) return; delete _azf.prev[x.asin]; azfRender(); }
+function _azfDone(S, mult){   // الصنف بقى على أمازون — نحدّث الصف من غير ما نعيد تحميل المخزون
+  const it = _invItems.find(z => String(z.variantId) === S.vid); if(it && !it.amz) it.amz = { n: 1, act: false, mult, kinds: ['?'] };
+  S.busy = false; azfClose(); renderInventoryTable(); return it;
+}
+async function azfList(i, preview, b){
+  const S = _azf, x = S?.r?.results[i]; if(!x || S.busy) return;
+  const mult = S.mult[x.asin] || x.mult, msg = t => { const m = document.getElementById('azf-m' + i); if(m) m.textContent = t; };
+  S.busy = true; if(b){ b.disabled = true; b.textContent = preview ? '⏳ بيسأل أمازون...' : '⏳ بيسجّل...'; }
+  const r = await apiFetch('/api/amz/find/list', 'POST', { vid: S.vid, asin: x.asin, mult, preview });
+  S.busy = false;
+  if(!r || r.error){ delete S.prev[x.asin]; azfRender(); return msg((preview ? 'ماينفعش يتسجل: ' : 'ماتسجلش: ') + _azfErr(r, '/api/amz/find/list') + (!r && !preview && !_apiLastErr?.http ? ' — دوّر تاني قبل ما تعيد، ممكن يكون اتسجل' : '')); }
+  if(preview){ S.prev[x.asin] = r; return azfRender(); }
+  const it = _azfDone(S, mult); if(it?.amz) { it.amz.kinds = ['FBM']; renderInventoryTable(); }
+  toast(`✅ اتسجل على أمازون · ${escapeHtml(r.sku)} · ${Number(r.price).toLocaleString('en-US')} ج · كمية ${r.qty}`);
+}
+async function azfLink(i, k, b){
+  const S = _azf, x = S?.r?.results[i], o = x?.ours[k]; if(!o || S.busy) return;
+  const mult = S.mult[x.asin] || x.mult;
+  if(!confirm(`نربط العرض ${o.sku} بالصنف ده؟\nعدد القطع في العبوة: ${mult}\nبعدها سعره وكميته على أمازون هيتحدّثوا من عندنا لوحدهم.`)) return;
+  S.busy = true; if(b) b.disabled = true;
+  const r = await apiFetch('/api/amz/skumap', 'POST', { sku: o.sku, vid: S.vid, mult });
+  S.busy = false;
+  if(!r || r.error){ if(b) b.disabled = false; const m = document.getElementById('azf-m' + i); if(m) m.textContent = 'الربط ماتمش: ' + _azfErr(r, '/api/amz/skumap'); return; }
+  _azfDone(S, mult); toast('🔗 اتربط بالصنف');
+}
 function renderInventoryTable(){
+  const azOk = currentUser?.username === 'admin' && _opStore !== 'beitlax';   // v1367: التسجيل على أمازون للمدير بس
   const container = document.getElementById('inv-table-container');
   if(!container) return;
   
@@ -39815,6 +39903,7 @@ function renderInventoryTable(){
             <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;font-weight:700">
               <span title="${item.tal === 2 ? 'مربوط بطلبات وشغال' : item.tal === 1 ? 'مربوط بطلبات بس مش active' : 'مش مربوط بطلبات'}" style="border-radius:6px;padding:1px 6px;${item.tal === 2 ? 'background:#fff1e8;color:#c2410c' : item.tal === 1 ? 'background:#f3f4f6;color:#6b7280' : 'background:#fef2f2;color:#b91c1c;opacity:.75'}">🛵 ${item.tal === 2 ? 'طلبات ✓' : item.tal === 1 ? 'طلبات (مقفول)' : 'طلبات ✗'}</span>
               <span title="${item.amz ? `مربوط بـ ${item.amz.n} SKU على أمازون${item.amz.mult > 1 ? ' · عبوة ×' + item.amz.mult : ''}` : 'مش مربوط بأمازون'}" style="border-radius:6px;padding:1px 6px;${item.amz ? (item.amz.act ? 'background:#fef3c7;color:#92400e' : 'background:#f3f4f6;color:#6b7280') : 'background:#fef2f2;color:#b91c1c;opacity:.75'}">🅰️ ${item.amz ? (item.amz.act ? 'أمازون ✓' : 'أمازون (مش Active)') + (item.amz.n > 1 ? ' ×' + item.amz.n : '') + _invAmzKinds(item.amz) : 'أمازون ✗'}</span>
+              ${!item.amz && azOk ? `<button onclick="azfOpen('${escapeHtml(String(item.variantId))}')" title="دوّر على الصنف في أمازون واختار الصفحة" style="border:1px solid #f59e0b;background:#fff;color:#92400e;border-radius:6px;padding:1px 8px;font:inherit;cursor:pointer">➕ سجّل على أمازون</button>` : ''}
             </div>
           </div>
         </div>
