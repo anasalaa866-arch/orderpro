@@ -815,13 +815,7 @@ async function sendText(){
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : dep ? `⚠️ العربون ماتسجّلش: ${r.zero.error} — ماتعلّموش Paid على شوبيفاي، الباقي لسه هيتحصّل` : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
   catch(e){
     // 🚫 v35: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين الرسالة برقمه الجديد
-    if(ready && e.data?.code === 'cancelled' && confirm(e.message + '\n\nأعمل أوردر بديل ' + (dep ? `بعربون ${egp(dep.amount)} ج` : 'مدفوع (InstaPay)') + ' بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟')){
-      try{ const old = String(e.data.order).replace(/^SH-/, ''), rr = await api('/api/orders/' + encodeURIComponent(e.data.order) + '/recreate-paid', { method:'POST', body:{} });
-        const nn = String(rr.name).replace('#', ''); toast('✅ اتعمل أوردر بديل ' + nn, 5000);
-        const r2 = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:text.split(old).join(nn), ready:true } }); if(r2.message && S.cur === cid) addMsgs([r2.message], true);
-        if(S.cur === cid){ S.ready = null; S.readySend = false; readyRender(); } return;
-      }catch(e2){ toast('❌ ' + e2.message, 6000); }
-    }
+    if(ready && e.data?.code === 'cancelled' && confirm(e.message + '\n\n' + replAsk(dep))) return replSend(cid, e.data.order, text);
     toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
 }
 async function sendMedia(blob, mime, filename, extra){
@@ -913,12 +907,42 @@ async function recSendDone(){
 // 💰 v39: طلب عليه عربون ← بيتسجّل العربون بس (rd.deposit = { amount, left })
 const egp = n => Number(n).toLocaleString('en-US', { maximumFractionDigits:2 });
 const depTxt = d => `هيتسجّل عربون ${egp(d.amount)} ج بس، والباقي ${egp(d.left)} ج يتحصّل عند الاستلام`;
+// 🔁 v44: الأوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين «وصل التحويل» برقمه الجديد
+const replAsk = dep => `أعمل أوردر بديل ${dep ? `بعربون ${egp(dep.amount)} ج` : 'مدفوع (InstaPay)'} بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟`;
+async function replSend(cid, order, text){
+  if(S.repl) return;
+  S.repl = true; if(S.cur === cid) readyRender(); toast('⏳ بيتعمل أوردر بديل…', 20000);
+  try{
+    const old = String(order).replace(/^SH-/, ''), rr = await api('/api/orders/' + encodeURIComponent(order) + '/recreate-paid', { method:'POST', body:{} });
+    const nn = String(rr.name).replace('#', '');
+    let r2;
+    try{ r2 = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:text.split(old).join(nn), ready:true } }); }
+    catch(e){ toast(`⚠️ اتعمل أوردر بديل ${nn} بس الرسالة ماتبعتتش: ${e.message}`, 9000); return; }
+    if(S.cur === cid){ if(r2.message) addMsgs([r2.message], true); S.ready = null; S.readySend = false; const t = $('txt'); if(t.value.trim() === text.trim()){ t.value = ''; autoH(t); sendIcon(); } }
+    toast(r2.zero && !r2.zero.ok ? `⚠️ اتعمل أوردر بديل ${nn} والرسالة اتبعتت، بس التحويل ماراحش لمراجعة المحاسب: ${r2.zero.error}` : `✅ اتعمل أوردر بديل ${nn} والعميل اتبلّغ`, 7000);
+  }catch(e){ toast('❌ ' + e.message, 7000); }
+  finally{ S.repl = false; if(S.cur === cid) readyRender(); }
+}
+function readyReplace(){
+  const rd = S.ready; if(!rd || S.repl) return;
+  const no = String(rd.order_id).replace(/^SH-/, '');
+  if(!confirm((rd.risk ? `🚨 تحذير — التحويل ده ${rd.risk.declined ? 'InstaPay رفضه' : 'مشبوه'} 🚨\n${(rd.risk.reasons || []).map(x => '• ' + x).join('\n')}\n\n` : '') + `الأوردر ${no} ملغي.\nاتأكدت إن الفلوس وصلت البنك؟\n\n${replAsk(rd.deposit)}`)) return;
+  return replSend(S.cur, rd.order_id, rd.text);
+}
 function readyRender(){
   const p = $('readyp'), rd = S.ready;
   if(!rd || (S.contact && S.contact.window_open === false)){ p.hidden = true; return; }
   const L = { ship:'🚚 شحن', pickup:'🏪 استلام من الفرع', express:'⚡ Same Day', transit:'📦 استلام من العبور' }[rd.kind] || '';
   p.hidden = false; $('botp').hidden = true;
   const rk = rd.risk ? `<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:9px;padding:7px 10px;margin-bottom:7px;color:#b91c1c;font-size:13px;font-weight:700">⚠️ ${rd.risk.declined ? 'آخر إيصال: InstaPay رفض التحويل' : 'آخر إيصال اتفحص «مشبوه»'} — راجع قبل التأكيد${(rd.risk.reasons || []).length ? '<div style="font-weight:500;margin-top:3px;font-size:12px">' + rd.risk.reasons.map(x => '• ' + esc(x)).join('<br>') + '</div>' : ''}</div>` : '';
+  if(rd.cancelled){
+    const no = String(rd.order_id).replace(/^SH-/, '');
+    p.innerHTML = `<div class="botc rdy" style="border-color:#dc2626">${rk}<div class="h"><span style="flex:1">🚫 العميل حوّل والأوردر <bdi dir="ltr">${esc(no)}</bdi> ملغي</span><button class="ic" style="width:28px;height:28px;font-size:15px" onclick="$('readyp').hidden=true" aria-label="قفل">✕</button></div>
+    <div>راجع التحويل في البنك، وبعدين اعمل أوردر بديل بنفس الأصناف والعنوان. الرسالة دي هتتبعت للعميل برقم الأوردر الجديد:</div>
+    <div class="t" style="margin-top:6px;opacity:.85">${esc(rd.text.split(no).join('(الرقم الجديد)'))}</div>
+    <div class="botb"><button class="p" ${S.repl ? 'disabled' : ''} onclick="readyReplace()">${S.repl ? '⏳ بيتعمل…' : `🔁 أوردر بديل ${rd.deposit ? `بعربون ${egp(rd.deposit.amount)}` : 'مدفوع'} + إرسال`}</button></div></div>`;
+    const m = $('msgs'); requestAnimationFrame(() => { m.scrollTop = m.scrollHeight; }); return;
+  }
   p.innerHTML = `<div class="botc rdy"${rd.risk ? ' style="border-color:#dc2626"' : ''}>${rk}<div class="h"><span style="flex:1">✅ رد جاهز بعد مراجعة التحويل${L ? ' · ' + L : ''} · طلب <bdi dir="ltr">${esc(String(rd.order_id).replace(/^SH-/, ''))}</bdi></span><button class="ic" style="width:28px;height:28px;font-size:15px" onclick="$('readyp').hidden=true" aria-label="قفل">✕</button></div>
     <div class="t">${esc(rd.text)}</div>
     <div class="botb"><button class="p" onclick="readyUse(true)">${rd.zero ? (rd.deposit ? `✅ تأكيد عربون ${egp(rd.deposit.amount)} + إرسال` : '✅ تأكيد الدفع + إرسال') : '📨 إرسال'}</button><button onclick="readyUse(false)">✏️ تعديل</button></div>

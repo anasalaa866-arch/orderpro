@@ -13447,7 +13447,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1369';
+const UI_BUILD = 'v1370';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -50714,6 +50714,13 @@ ${a.sumBusy ? '' : `<div style="display:flex;gap:6px;margin-top:4px;white-space:
   const rd = _wai.ready;
   if(rd){ const L = { ship:'🚚 شحن', pickup:'🏪 استلام من الفرع', express:'⚡ Same Day', transit:'📦 استلام من العبور' }[rd.kind] || '';
     const rk = rd.risk ? `<div style="background:#fef2f2;border:2px solid #dc2626;border-radius:8px;padding:6px 9px;margin-bottom:6px;color:#b91c1c;font-size:12px;font-weight:700">⚠️ ${rd.risk.declined ? 'آخر إيصال: InstaPay رفض التحويل' : 'آخر إيصال اتفحص «مشبوه»'} — راجع قبل التأكيد${(rd.risk.reasons || []).length ? '<div style="font-weight:500;margin-top:2px">' + rd.risk.reasons.map(x => '• ' + escapeHtml(x)).join('<br>') + '</div>' : ''}</div>` : '';
+    if(rd.cancelled){   // 🚫 v1370
+      const no = String(rd.order_id).replace(/^SH-/, '');
+      box.innerHTML = `<div class="wai-sug" style="background:#fff7ed;border-color:#dc2626">${rk}<div style="font-size:12px;color:#b91c1c;font-weight:700;margin-bottom:2px">🚫 العميل حوّل والأوردر <span style="font-family:Roboto,sans-serif">${escapeHtml(no)}</span> ملغي</div>
+    <div style="font-size:12px;color:#7c2d12">راجع التحويل في البنك، وبعدين اعمل أوردر بديل بنفس الأصناف والعنوان. الرسالة دي هتتبعت للعميل برقم الأوردر الجديد:</div>
+    <div class="tx" style="color:#1e3a8a;margin-top:4px">${escapeHtml(rd.text.split(no).join('(الرقم الجديد)'))}</div>
+    <div style="display:flex;gap:6px;margin-top:5px"><button class="btn btn-sm" ${_wai.repl ? 'disabled' : ''} style="background:#25d366;color:#fff;border-color:#25d366;padding:2px 12px" onclick="waiReplace()">${_wai.repl ? '⏳ بيتعمل…' : `🔁 أوردر بديل ${rd.deposit ? `بعربون ${_egp(rd.deposit.amount)}` : 'مدفوع'} + إرسال`}</button></div></div>`;
+      return; }
     box.innerHTML = `<div class="wai-sug" style="background:#eff6ff;border-color:${rd.risk ? '#dc2626' : '#3b82f6'}">${rk}<div style="font-size:11px;color:#1d4ed8;font-weight:700;margin-bottom:2px">✅ رد جاهز بعد مراجعة التحويل · ${L} · طلب <span style="font-family:Roboto,sans-serif">${escapeHtml(String(rd.order_id).replace(/^SH-/,''))}</span></div><div class="tx" style="color:#1e3a8a">${escapeHtml(rd.text)}</div>
     <div style="display:flex;gap:6px;margin-top:5px"><button class="btn btn-sm" style="background:#25d366;color:#fff;border-color:#25d366;padding:2px 12px" onclick="waiReadyUse(true)">${rd.zero ? (rd.deposit ? `✅ تأكيد عربون ${_egp(rd.deposit.amount)} + إرسال` : '✅ تأكيد الدفع + إرسال') : '➤ إرسال'}</button>
     <button class="btn btn-ghost btn-sm" style="padding:2px 10px" onclick="waiReadyUse(false)">✏️ تعديل</button></div>
@@ -50896,6 +50903,33 @@ async function waiAi(kind, force, hint){
     a[kind] = { text:r.text, last_id:r.last_id, at:r.at, used:false };
   }catch(e){ toast('🤖 ' + e.message, 'warn', 6000); if(kind === 'summary' && !a.summary) a.showSum = false; }
   finally{ if(a[tk] === tok){ if(kind === 'suggest'){ clearInterval(a._ti); a.sugT0 = null; } if(_wai.cur === waId){ a[bk] = false; _waiAiRender(); } } }
+}
+// 🔁 v1370: الأوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين «وصل التحويل» برقمه الجديد
+const _replAsk = dep => `أعمل أوردر بديل ${dep ? `بعربون ${_egp(dep.amount)} ج` : 'مدفوع (InstaPay)'} بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟`;
+async function _waiReplSend(waId, order, text){
+  if(_wai.repl) return;
+  _wai.repl = true; if(_wai.cur === waId) _waiAiRender(); toast('⏳ بيتعمل أوردر بديل…');
+  const err = (r, d) => r?.error || _apiLastErr?.data?.error || _errText(_apiLastErr, d);
+  try{
+    const rr = await apiFetch('/api/orders/' + encodeURIComponent(order) + '/recreate-paid', 'POST', {});
+    if(!rr?.ok) return toast('❌ ' + err(rr, 'الأوردر البديل ماتعملش'), 'warn', 7000);
+    const old = String(order).replace(/^SH-/, ''), nn = String(rr.name).replace('#', '');
+    const r = await apiFetch('/api/wa/conversations/' + waId + '/send', 'POST', { text:text.split(old).join(nn), ready:true });
+    if(!r?.ok) return toast(`⚠️ اتعمل أوردر بديل ${nn} بس الرسالة ماتبعتتش: ${err(r, 'الإرسال فشل')}`, 'warn', 9000);
+    if(_wai.cur === waId){
+      if(r.message && !_wai.msgs.find(x => x.id === r.message.id)){ _wai.msgs.push(r.message); _wai.lastId = Math.max(_wai.lastId, r.message.id); }
+      _wai.ready = null; _wai.readySend = false; if(_wai.contact) _wai.contact.flow = 'paid_ok';
+      const keep = $('wai-text')?.value || ''; waiRenderChat(true); if($('wai-text')) $('wai-text').value = keep.trim() === text.trim() ? '' : keep;
+    }
+    if(r.zero && !r.zero.ok) toast(`⚠️ اتعمل أوردر بديل ${nn} والرسالة اتبعتت، بس التحويل ماراحش لمراجعة المحاسب: ${r.zero.error}`, 'warn', 9000);
+    else toast(`✅ اتعمل أوردر بديل ${nn} والعميل اتبلّغ`);
+  } finally { _wai.repl = false; if(_wai.cur === waId) _waiAiRender(); }
+}
+function waiReplace(){
+  const rd = _wai.ready; if(!rd || _wai.repl || _wai.busy) return;
+  const no = String(rd.order_id).replace(/^SH-/, '');
+  if(!confirm((rd.risk ? `🚨 تحذير — التحويل ده ${rd.risk.declined ? 'InstaPay رفضه' : 'مشبوه'} 🚨\n${(rd.risk.reasons || []).map(x => '• ' + x).join('\n')}\n\n` : '') + `الأوردر ${no} ملغي.\nاتأكدت إن الفلوس وصلت البنك؟\n\n${_replAsk(rd.deposit)}`)) return;
+  return _waiReplSend(_wai.cur, rd.order_id, rd.text);
 }
 async function waiReadyUse(send){
   const rd = _wai.ready, ta = $('wai-text'); if(!rd || !ta) return;
@@ -51090,13 +51124,8 @@ async function waiSend(force){
     if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;   // 🔒 v1091: 409 (مقفولة على موظف/عدّى 24 ساعة) بقى بيوصل
     if(r?.code === 'cancelled' && body.ready){   // 🚫 v1349: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع
       _wai.busy = false; if(btn) btn.disabled = false;
-      if(!confirm(r.error + '\n\nأعمل أوردر بديل ' + (_wai.ready?.deposit ? `بعربون ${_egp(_wai.ready.deposit.amount)} ج` : 'مدفوع (InstaPay)') + ' بنفس الأصناف والعنوان، وأبعت «وصل التحويل» برقمه الجديد؟')) return;
-      const rr = await apiFetch('/api/orders/' + encodeURIComponent(r.order) + '/recreate-paid', 'POST', {});
-      if(!rr?.ok){ toast('❌ ' + (_apiLastErr?.data?.error || 'الأوردر البديل ماتعملش'), 'warn', 6000); return; }
-      const old = String(r.order).replace(/^SH-/, ''), nn = String(rr.name).replace('#', '');
-      toast('✅ اتعمل أوردر بديل ' + nn);
-      const inp = $('wai-input') || $('wai-text'); if(inp) inp.value = text.split(old).join(nn);
-      return waiSend(force);
+      if(!confirm(r.error + '\n\n' + _replAsk(_wai.ready?.deposit))) return;
+      return await _waiReplSend(_wai.cur, r.order, text);
     }
     const dep = body.ready ? _wai.ready?.deposit : null;
     if(r?.ok && body.ready){ _wai.ready = null; _wai.readySend = false; if(_wai.contact) _wai.contact.flow = 'paid_ok';
