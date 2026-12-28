@@ -2939,6 +2939,7 @@ tr:hover td{background:#fafbff}
 
   <!-- ASSIGN -->
   <div class="page" id="page-assign">
+    <div id="skip-banner"></div>
     <div id="dep-banner"></div>
     <div class="card"><div class="card-hd">
       <h3>📍 الطلبات بدون مندوب</h3>
@@ -13446,7 +13447,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1368';
+const UI_BUILD = 'v1369';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -16542,6 +16543,77 @@ async function depAct(id, act){
   try{ const r = await apiFetch(`/api/dep/${encodeURIComponent(id)}/${act}`, 'POST', {}); toast(r.ok ? '✅ تمام' : '❌ ' + (r.error || ''), r.ok ? 'success' : 'error');
     if(act !== 'resend' && typeof syncOrders === 'function') syncOrders(); depBanner(true); }catch(e){ toast(e.message, 'error'); }
 }
+// 🚨 v1369: طلبات اتفوّتت — لسه مااتوزّعتش وطلبات أحدث منها اتوزّعت، أو اتوزّعت ومااتطبعتش وفيه دفعة اتطبعت بعدها
+const _assignable = () => orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup&&!o.depHold);
+let _skipT = 0;
+function _skipLists(){
+  // آخر طلب اتوزّع (من غير أمازون والمحل: بيتوزّعوا لوحدهم أو بطريقة تانية)
+  const last = orders.reduce((m, o) => (o.courierId || o.isBosta) && Number(o.courierId) !== Number(SHOP_COURIER_ID) && o.sourceName !== 'cafelax_manual' && o.status !== 'ملغي' && !o.branchPickup && !isAmzShip(o)
+    ? Math.max(m, new Date(o.createdAt || 0).getTime() || 0) : m, 0);
+  const undist = _assignable().filter(o => !isAmzShip(o) && o.createdAt && new Date(o.createdAt).getTime() < last)
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  const unpr = [..._unprinted].sort((a, b) => (b.skipped ? 1 : 0) - (a.skipped ? 1 : 0) || new Date(a.at || 0) - new Date(b.at || 0));
+  return { undist, unpr, missed: unpr.filter(u => u.skipped) };
+}
+async function skipBanner(force){
+  _renderSkip();
+  if(!force && Date.now() - _skipT < 45000) return;
+  _skipT = Date.now();
+  await _loadUnprinted();
+  _renderSkip();
+}
+function _renderSkip(){
+  const box = document.getElementById('skip-banner'); if(!box) return;
+  const { undist, missed } = _skipLists();
+  if(document.getElementById('skip-popup')) _renderSkipList();
+  if(!undist.length && !missed.length){ box.innerHTML = ''; return; }
+  const parts = [];
+  if(undist.length) parts.push(`${undist.length} لسه مااتوزّعش وفيه طلبات أحدث منه اتوزّعت`);
+  if(missed.length) parts.push(`${missed.length} اتوزّع ومااتطبعش وفيه دفعة اتطبعت بعده`);
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#dc2626;color:#fff;border-radius:12px;padding:16px 18px;margin-bottom:12px;box-shadow:0 6px 18px rgba(220,38,38,.35)">
+    <span style="font-size:34px;line-height:1">🚨</span>
+    <div style="flex:1;min-width:200px"><div style="font-weight:900;font-size:18px">${undist.length + missed.length} طلب اتفوّت</div>
+      ${parts.map(p => `<div style="font-size:13px;font-weight:700;margin-top:3px">• ${p}</div>`).join('')}</div>
+    <button onclick="openSkipList()" style="background:#fff;color:#b91c1c;border:none;border-radius:10px;padding:12px 20px;font-family:Cairo,sans-serif;font-weight:900;font-size:15px;cursor:pointer">👁️ راجع الطلبات</button></div>`;
+}
+function openSkipList(){
+  document.getElementById('skip-popup')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'skip-popup';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:900;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.onclick = e => { if(e.target === ov) ov.remove(); };
+  ov.innerHTML = `<div style="background:var(--card);color:var(--text);border-radius:14px;width:min(720px,96vw);max-height:90vh;display:flex;flex-direction:column;font-family:Cairo,sans-serif">
+    <div style="display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border)"><strong style="flex:1;font-size:16px">🚨 طلبات محتاجة مراجعة</strong>
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('skip-popup').remove()">✕ قفل</button></div>
+    <div id="skip-list" style="overflow:auto;padding:14px 18px"></div></div>`;
+  document.body.appendChild(ov);
+  _renderSkipList();
+  skipBanner(true);
+}
+function _renderSkipList(){
+  const el = document.getElementById('skip-list'); if(!el) return;
+  const { undist, unpr } = _skipLists();
+  const row = (id, sub, btns, red) => `<div data-skip="${escapeAttr(id)}" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 10px;margin-bottom:6px;border:1px solid var(--border);border-inline-start:4px solid ${red ? '#dc2626' : '#f59e0b'};border-radius:8px">
+    <b style="font-size:14px">${escapeHtml(id.replace(/^SH-/, ''))}</b><span style="flex:1;min-width:160px;font-size:12px;color:var(--muted)">${sub}</span>${btns}</div>`;
+  const nm = o => o ? escapeHtml(o.name || '') : '';
+  el.innerHTML = `
+    <h4 style="margin:0 0 8px">📍 لسه مااتوزّعش، وطلبات أحدث منه اتوزّعت (${undist.length})</h4>
+    ${undist.map(o => row(o.id, `${nm(o)} · ${escapeHtml(shortArea(o.area))} · نزل ${fmtDateTime(o.createdAt)}${o.hasProblem ? ' · ⚠️ متعلّم مشكلة' : ''}`,
+      `<button class="btn btn-primary btn-xs" onclick="document.getElementById('skip-popup').remove();openAssign('${escapeAttr(o.id)}')">📍 وزّعه</button>`, true)).join('') || '<div style="font-size:13px;color:var(--muted)">✅ مفيش</div>'}
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0 8px"><h4 style="margin:0;flex:1">🖨️ اتوزّع ولسه مااتطبعش (${unpr.length})</h4>
+      ${unpr.length ? `<button class="btn btn-primary btn-sm" onclick="document.getElementById('skip-popup').remove();printUnprinted()">🖨️ اطبعهم كلهم (${unpr.length})</button>` : ''}</div>
+    ${unpr.map(u => row(u.id, `${nm(orders.find(o => o.id === u.id))} · ${escapeHtml(u.courier || '—')} · ${escapeHtml(u.batch || 'من غير دفعة')}${u.at ? ' · اتوزّع ' + fmtDateTime(u.at) : ''}${u.skipped ? ' · <b style="color:#dc2626">اتطبعت دفعة بعده</b>' : ''}`,
+      `<button class="btn btn-ghost btn-xs" onclick="printPackingSlip('${escapeAttr(u.id)}')">🧾 اطبعه</button>
+       <button class="btn btn-ghost btn-xs" onclick="markPrinted('${escapeAttr(u.id)}',this)" title="الورقة موجودة فعلاً — شيله من القايمة">✅ مطبوع فعلاً</button>`, u.skipped)).join('') || '<div style="font-size:13px;color:var(--muted)">✅ مفيش</div>'}
+    <div style="margin-top:14px;font-size:11px;color:var(--muted)">تسجيل الطباعة بدأ يوم 2026-12-28 حوالي الساعة 2:42 م، فالطلبات اللي اتوزّعت قبل كده مش محسوبة في «لسه مااتطبعش».</div>`;
+}
+async function markPrinted(id, btn){
+  if(btn) btn.disabled = true;
+  const r = await apiFetch('/api/invoices/print-log', 'POST', { orderIds: [id], batches: [] }).catch(() => null);
+  if(!r?.ok){ if(btn) btn.disabled = false; toast('❌ ماتسجّلش، جرّب تاني', 'error'); return; }
+  _unprinted = _unprinted.filter(u => u.id !== id);
+  _renderSkip();
+}
 function renderAssignPage(){
   updateBatchIndicator();
   // 🔧 v215 FIX: السماح للطلبات pickup بالظهور في صفحة التوزيع
@@ -16553,11 +16625,12 @@ function renderAssignPage(){
   //   التوزيع خالص — بالعلامة نفسها مش بالحالة. قبل كده كان الاستثناء
   //   معلّق على status='مكتمل'، فأول ما حد يغيّر الحالة الطلب كان بيرجع
   //   يدخل التوزيع والطباعة وهو متسلّم أصلاً. (حصل في ١٩٢٤٩٩)
-  const u=orders.filter(o=>!o.courierId&&!o.isBosta&&o.status!=='مكتمل'&&o.status!=='ملغي'&&(isAmzShip(o)||(!isTransit(o)&&o.sourceName!=='cafelax_manual'))&&!o.directHandover&&!o.spRoutedAt&&!o.branchPickup&&!o.depHold);   // 🏪 v1111: طلبات المحل ليها زرار لوحدها · 🛍️ v1089: بيتحضّر في الفرع
+  const u=_assignable();   // 🏪 v1111: طلبات المحل ليها زرار لوحدها · 🛍️ v1089: بيتحضّر في الفرع
   amzAssignBtn(u);
   if(_assignAmzOnly){ const ua = u.filter(isAmzShip); u.length = 0; u.push(...ua); }
   $('assign-count').textContent=u.length+' طلب';
   depBanner();   // 💰 v1335
+  skipBanner();   // 🚨 v1369
   dpLoad(); _dpBar(u); bpkLoad();
   const probCount=u.filter(o=>o.hasProblem).length;
   const probBtn=$('assign-prob-btn');
@@ -17581,6 +17654,7 @@ async function _logPrintAction(orderId, printType){
       type: printType,
       userName
     });
+    if(printType === 'invoice') skipBanner(true);   // 🚨 v1369: يتشال من «لسه مااتطبعش»
   } catch(e) {
     console.warn('print log failed:', e);
   }
@@ -36685,7 +36759,7 @@ async function _doBatchPrint(custom, again){   // 🏪 v1111: custom = { label, 
   toast('✅ تم تجهيز '+allPages.length+' صفحة');
   // 📌 v1368: سجّل اللي اتبعت للطباعة — منه بنعرف الطلب اللي اتوزّع ومااتطبعش
   _withTimeout(apiFetch('/api/invoices/print-log', 'POST', { orderIds: allOrderIds, batches: _amzBatches }).catch(() => null), 15000)
-    .then(r => { if(!r?.ok) toast('⚠️ الطباعة ماتسجّلتش على السيرفر، فالطلبات دي ممكن تظهر تاني كأنها مااتطبعتش'); });
+    .then(r => { skipBanner(true); if(!r?.ok) toast('⚠️ الطباعة ماتسجّلتش على السيرفر، فالطلبات دي ممكن تظهر تاني كأنها مااتطبعتش'); });
   if(custom) return;   // مش دفعة حقيقية، فمفيش حاجة تتراجع عليها
   
   // ═══════════════════════════════════════════════════════════════
