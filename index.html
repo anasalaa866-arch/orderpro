@@ -13446,7 +13446,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1367';
+const UI_BUILD = 'v1368';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -15120,7 +15120,7 @@ async function _loadOrdersInner(){
     for(const [id, o] of ch) byId.set(id, o);
     // بنبني القايمة بترتيب السيرفر؛ اللي مااتغيّرش بيفضل بنفس الـ object
     data.orders = (data.ids || []).filter(id => byId.has(id)).map(id => ch.get(id) || byId.get(id));
-    if(data.orders.length !== keep.size){ _ordersSync.since = null; }   // ناقص حاجة → تحميل كامل المرة الجاية
+    if(data.orders.length !== keep.size) data.last_updated = _ordersSync.since = null;   // ناقص حاجة → تحميل كامل المرة الجاية
   } else {
     _ordersSync.fullAt = Date.now(); _ordersSync.range = _rk;
   }
@@ -35171,33 +35171,20 @@ function ensureCurrentBatch(){
   const today = getTodayBatchDate();
   try{
     const stored = JSON.parse(localStorage.getItem('current_batch')||'null');
-    if(stored && stored.date === today && stored.status === 'open'){
+    if(stored && stored.code && stored.status === 'open' && (API_URL || stored.date === today)){
       _currentBatchCode = stored.code;
       return stored;
     }
   }catch(e){}
 
-  // مفيش cache صالح → ابني واحد محلي مؤقت (هيتعدّل من loadCurrentBatchFromServer)
-  let dayCounter = 1;
-  try{
-    const history = JSON.parse(localStorage.getItem('batch_history')||'[]');
-    const todayBatches = history.filter(b=>b.date===today);
-    dayCounter = todayBatches.length + 1;
-  }catch(e){}
+  // 📦 v1368: السيرفر بس اللي بيفتح الدفعات. كان كل جهاز بيفتح دفعة جديدة لوحده أول ما يفتح الصفحة
+  //   في يوم جديد، فطلبات نفس اليوم كانت بتتفرّق على كذا دفعة وجزء منها مابيتطبعش.
+  if(API_URL) return { code: _currentBatchCode || '—', date: today, status: 'open', startedAt: null };
 
-  const code = 'B-'+today+'-'+String(dayCounter).padStart(2,'0');
+  const code = 'B-'+today+'-01';   // من غير سيرفر خالص
   const batch = { code, date: today, status: 'open', startedAt: new Date().toISOString() };
   _currentBatchCode = code;
-  try{
-    localStorage.setItem('current_batch', JSON.stringify(batch));
-    const history = JSON.parse(localStorage.getItem('batch_history')||'[]');
-    history.push(batch);
-    localStorage.setItem('batch_history', JSON.stringify(history));
-  }catch(e){}
-
-  // sync to server (fire-and-forget - الـ ensureCurrentBatchAsync بيهندله)
-  if(API_URL) apiFetch('/api/batches','POST',batch).catch(()=>{});
-
+  try{ localStorage.setItem('current_batch', JSON.stringify(batch)); }catch(e){}
   return batch;
 }
 
@@ -35208,68 +35195,18 @@ async function ensureCurrentBatchAsync(){
     return ensureCurrentBatch(); // offline mode - استخدم localStorage
   }
   
-  try{
-    // اسأل الـ Backend الأول - هل في batch مفتوح؟
-    const r = await apiFetch('/api/batches/current');
-    
-    if(r && r.batch && r.batch.code){
-      // فيه batch مفتوح على الـ Backend - استخدمه + حدّث الـ localStorage
-      const batch = r.batch;
-      _currentBatchCode = batch.code;
-      try{
-        localStorage.setItem('current_batch', JSON.stringify(batch));
-        // حدّث الـ history لو مش موجود
-        const history = JSON.parse(localStorage.getItem('batch_history')||'[]');
-        if(!history.find(b => b.code === batch.code)){
-          history.push(batch);
-          localStorage.setItem('batch_history', JSON.stringify(history));
-        }
-      }catch(e){}
-      return batch;
+  // 📦 v1368: لو السيرفر مردّش نجرّب مرة كمان وبعدها null — والسيرفر نفسه بيحط الطلب في الدفعة المفتوحة.
+  //   قبل كده كنا بنخترع كود من عندنا، وساعات كان بيطلع كود دفعة قديمة اتطبعت خلاص.
+  for(let i = 0; i < 2; i++){
+    const r = await apiFetch('/api/batches/current').catch(() => null);
+    if(r?.batch?.code){
+      _currentBatchCode = r.batch.code;
+      try{ localStorage.setItem('current_batch', JSON.stringify(r.batch)); }catch(e){}
+      return r.batch;
     }
-    
-    // مفيش batch مفتوح → ابني جديد على الـ Backend
-    const today = getTodayBatchDate();
-    let dayCounter = 1;
-    try{
-      // اسأل الـ Backend عن كل الـ batches بتاعت اليوم
-      const allR = await apiFetch('/api/batches');
-      if(allR && Array.isArray(allR)){
-        const todayBatches = allR.filter(b => (b.code || '').includes(today));
-        dayCounter = todayBatches.length + 1;
-      }
-    }catch(e){
-      // fallback للـ localStorage
-      const history = JSON.parse(localStorage.getItem('batch_history')||'[]');
-      const todayBatches = history.filter(b=>b.date===today);
-      dayCounter = todayBatches.length + 1;
-    }
-    
-    const code = 'B-'+today+'-'+String(dayCounter).padStart(2,'0');
-    const batch = { code, date: today, status: 'open', startedAt: new Date().toISOString() };
-    
-    // اعمل save على الـ Backend الأول (مهم!)
-    const saveR = await apiFetch('/api/batches','POST',batch);
-    if(saveR && saveR.batch){
-      // الـ Backend ممكن يرجع batch بكود مختلف لو في race condition
-      Object.assign(batch, saveR.batch);
-    }
-    
-    _currentBatchCode = batch.code;
-    try{
-      localStorage.setItem('current_batch', JSON.stringify(batch));
-      const history = JSON.parse(localStorage.getItem('batch_history')||'[]');
-      if(!history.find(b => b.code === batch.code)){
-        history.push(batch);
-        localStorage.setItem('batch_history', JSON.stringify(history));
-      }
-    }catch(e){}
-    
-    return batch;
-  }catch(e){
-    console.warn('ensureCurrentBatchAsync failed, falling back to local:', e.message);
-    return ensureCurrentBatch();
+    if(!i) await new Promise(res => setTimeout(res, 800));
   }
+  return null;
 }
 
 // 🆕 v241: تحدث الـ batch من الـ Backend عند الـ login + كل دقيقتين
@@ -35356,7 +35293,7 @@ window.batchStats = function(){
   return stats;
 };
 
-function closeBatch(){
+async function closeBatch(){
   try{
     const current = JSON.parse(localStorage.getItem('current_batch')||'null');
     if(!current){ toast('❗ مفيش دفعة مفتوحة'); return; }
@@ -35369,19 +35306,16 @@ function closeBatch(){
     current.closedAt = new Date().toISOString();
     current.orderCount = count;
 
-    // حدث الـ history
-    const history = JSON.parse(localStorage.getItem('batch_history')||'[]');
-    const idx = history.findIndex(b=>b.code===current.code);
-    if(idx>=0) history[idx] = current;
-    localStorage.setItem('batch_history', JSON.stringify(history));
+    if(API_URL){
+      const r = await apiFetch('/api/batches/'+encodeURIComponent(current.code),'PATCH',{status:'closed',closedAt:current.closedAt,orderCount:count});
+      if(!r) throw new Error('السيرفر مردّش، الدفعة لسه مفتوحة. جرّب تاني');
+    }
     localStorage.removeItem('current_batch');
-
-    if(API_URL) apiFetch('/api/batches/'+encodeURIComponent(current.code),'PATCH',{status:'closed',closedAt:current.closedAt,orderCount:count}).catch(()=>{});
-
+    _currentBatchCode = '';
     toast('🔒 تم إقفال الدفعة '+current.code);
 
-    // افتح دفعة جديدة تلقائياً
-    ensureCurrentBatch();
+    // افتح دفعة جديدة تلقائياً (السيرفر بيفتحها)
+    await ensureCurrentBatchAsync();
     updateBatchIndicator();
   }catch(e){ console.error('closeBatch:',e); toast('❌ خطأ: '+e.message); }
 }
@@ -36037,7 +35971,46 @@ function _scopeBatchVerify(r, scope){
     other_stage_count: (r.assigned_order_ids || []).filter(id => !keep(id)).length };
 }
 
+// 📌 v1368: الطلبات الموزّعة اللي السيرفر مالوش سجل إنها اتطبعت — من أي دفعة
+let _unprinted = [];
+async function _loadUnprinted(){
+  const r = await _withTimeout(apiFetch('/api/invoices/unprinted').catch(() => null), 8000);
+  _unprinted = Array.isArray(r?.orders) ? r.orders : [];
+  return _unprinted;
+}
+function _renderUnprintedBox(){
+  const el = document.getElementById('unprinted-box');
+  if(!el) return;
+  const sel = new Set([...document.querySelectorAll('.batch-chk:checked')].map(c => c.value));
+  const out = _unprinted.filter(u => !sel.has(u.batch));
+  if(!_unprinted.length){ el.innerHTML = ''; return; }
+  const by = {};
+  out.forEach(u => (by[u.batch || 'من غير دفعة'] = by[u.batch || 'من غير دفعة'] || []).push(u.id));
+  el.innerHTML = `
+    <div style="background:${out.length ? '#fef2f2' : '#eff6ff'};border:2px solid ${out.length ? '#dc2626' : '#93c5fd'};border-radius:10px;padding:12px;margin-bottom:14px;color:${out.length ? '#991b1b' : '#1e40af'}">
+      <div style="font-weight:800;font-size:13px">${out.length
+        ? `⚠️ ${out.length} طلب موزّع لسه مااتطبعش، ومش في الدفعات اللي مختارها`
+        : `📌 ${_unprinted.length} طلب لسه مااتطبعش، كلهم في الدفعات اللي مختارها`}</div>
+      ${Object.entries(by).map(([b, ids]) => `<div style="font-size:12px;margin-top:6px"><strong>${escapeHtml(b)}:</strong> <span style="direction:ltr;unicode-bidi:plaintext">${escapeHtml(ids.slice(0, 20).map(i => i.replace(/^SH-/, '')).join('، '))}${ids.length > 20 ? ' …' : ''}</span></div>`).join('')}
+      <button onclick="printUnprinted()" style="margin-top:10px;padding:8px 14px;border:none;border-radius:8px;background:${out.length ? '#dc2626' : '#2563eb'};color:#fff;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer">🖨️ اطبع اللي مااتطبعش بس (${_unprinted.length})</button>
+    </div>`;
+}
+async function printUnprinted(){
+  const ids = new Set(_unprinted.map(u => u.id));
+  document.getElementById('batch-print-popup')?.remove();
+  if([...ids].some(id => !orders.find(o => o.id === id))){ _ordersSync.since = null; await loadOrders(); }
+  const list = orders.filter(o => ids.has(o.id));
+  if(list.length < ids.size) toast(`⚠️ ${ids.size - list.length} طلب مش ظاهر في قايمة الطلبات عندك — كبّر الفترة وجرّب تاني`);
+  if(!list.length) return;
+  const now = new Date();
+  await doBatchPrint({ label: 'لسه مااتطبعش ' + now.toLocaleDateString('en-GB') + ' ' + now.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' }), list, unprinted: true });
+}
+
 async function printBatchInvoices(){
+  // 📌 v1368: هات آخر توزيع من السيرفر الأول — غير كده اللي اتوزّع من جهاز تاني من شوية مابيبانش
+  toast('⏳ جاري تحديث الطلبات...');
+  await Promise.all([_withTimeout(loadOrders().catch(() => {}), 15000), ensureCurrentBatchAsync().catch(() => null), _loadUnprinted()]);
+  document.getElementById('batch-print-popup')?.remove();
   // جيب كل الدفعات الموجودة
   const batches = {};
   orders.forEach(o=>{
@@ -36110,7 +36083,7 @@ async function printBatchInvoices(){
 
     return `
       <label style="display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;cursor:pointer;transition:background .15s" onmouseenter="this.style.background='var(--bg)'" onmouseleave="this.style.background=''">
-        <input type="checkbox" class="batch-chk" value="${b.code}" ${isOpen?'checked':''} style="width:16px;height:16px;accent-color:var(--accent);margin-top:2px">
+        <input type="checkbox" class="batch-chk" value="${b.code}" onchange="_renderUnprintedBox()" ${isOpen?'checked':''} style="width:16px;height:16px;accent-color:var(--accent);margin-top:2px">
         <div style="flex:1;min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-weight:700;font-size:13px">${b.code}</span>
@@ -36140,6 +36113,7 @@ async function printBatchInvoices(){
         <button onclick="document.getElementById('batch-print-popup').remove()" style="background:rgba(255,255,255,.15);border:none;color:#fff;width:28px;height:28px;border-radius:50%;font-size:14px;cursor:pointer">✕</button>
       </div>
       <div style="padding:18px">
+        <div id="unprinted-box"></div>
         <div style="font-weight:700;font-size:12px;margin-bottom:8px;color:var(--muted)">الدفعات المتاحة (${batchList.length}) — العداد per-courier:</div>
         <div style="max-height:320px;overflow-y:auto;margin-bottom:16px">
           ${batchesHtml}
@@ -36176,6 +36150,7 @@ async function printBatchInvoices(){
       </div>
     </div>`;
   document.body.appendChild(ov);
+  _renderUnprintedBox();
 }
 
 // 🖨️ v1354: أي خطأ في الطباعة لازم يبان للموظف — قبل كده كان بيتبلع وآخر حاجة بتظهر «جاري بناء الصفحات»
@@ -36236,19 +36211,22 @@ function _withTimeout(promise, ms){
   return Promise.race([promise, new Promise(r => { t = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(t));
 }
 
-async function _doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } — طباعة طلبات المحل من غير دفعة
-  const selected = custom ? [custom.label] : [...document.querySelectorAll('.batch-chk:checked')].map(c=>c.value);
+//   custom.unprinted (v1368) = «اطبع اللي مااتطبعش بس»: من أي دفعة، ومعاها بوسطة والملخص والفواصل
+//   again (v1368) = نفس اختيارات الموظف بعد ما الطلبات اتحدّثت من السيرفر
+async function _doBatchPrint(custom, again){   // 🏪 v1111: custom = { label, list } — طباعة طلبات المحل من غير دفعة
+  const selected = again?.selected || (custom ? [custom.label] : [...document.querySelectorAll('.batch-chk:checked')].map(c=>c.value));
   if(!selected.length){ toast('❗ اختر دفعة واحدة على الأقل'); return; }
 
-  const optSummary = custom ? false : document.getElementById('opt-summary').checked;
-  const optDivider = custom ? false : document.getElementById('opt-divider').checked;
-  const scope = custom ? 'all' : (document.querySelector('input[name="opt-scope"]:checked')?.value || 'all');
-  const optSkipUnassigned = custom ? true : (document.getElementById('opt-skip-unassigned')?.checked ?? true);
+  const optSummary = again ? again.optSummary : custom ? !!custom.unprinted : document.getElementById('opt-summary').checked;
+  const optDivider = again ? again.optDivider : custom ? !!custom.unprinted : document.getElementById('opt-divider').checked;
+  const scope = again ? again.scope : custom ? 'all' : (document.querySelector('input[name="opt-scope"]:checked')?.value || 'all');
+  const optSkipUnassigned = again ? again.optSkipUnassigned : custom ? true : (document.getElementById('opt-skip-unassigned')?.checked ?? true);
 
-  if(!custom) document.getElementById('batch-print-popup').remove();
+  if(!custom && !again) document.getElementById('batch-print-popup').remove();
   // 🅰️ v1298: طلبات أمازون اللي في الدفعة → Fulfilled على شوبيفاي أول ما الدفعة تتطبع
   //   (إلا لو «بوسطة فقط» — أمازون مابيتطبعش في المرحلة دي)
-  if(!custom && scope !== 'bosta') apiFetch('/api/amz/dist/fulfil', 'POST', { batches: selected }).then(r => { if(r?.done) toast(`🅰️ ${r.done} طلب أمازون اتعمل Fulfilled`); }).catch(() => {});
+  const _amzBatches = custom ? (custom.unprinted ? [...new Set(custom.list.map(o => o.batchCode).filter(Boolean))].slice(0, 20) : []) : selected;
+  if(_amzBatches.length && !again && scope !== 'bosta') apiFetch('/api/amz/dist/fulfil', 'POST', { batches: _amzBatches }).then(r => { if(r?.done) toast(`🅰️ ${r.done} طلب أمازون اتعمل Fulfilled`); }).catch(() => {});
 
   // اجمع كل الطلبات المطلوبة
   const allPages = []; // مصفوفة صفحات HTML
@@ -36286,7 +36264,7 @@ async function _doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } 
       else groups[key].normal.push(o);
     });
 
-    if(scope === 'rest' || custom) delete groups['bosta'];
+    if(scope === 'rest' || (custom && !custom.unprinted)) delete groups['bosta'];
     if(scope === 'bosta') Object.keys(groups).forEach(k => { if(k !== 'bosta') delete groups[k]; });
 
     const sortedKeys = Object.keys(groups).sort((a,b)=>{
@@ -36397,10 +36375,15 @@ async function _doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } 
   // verifyResult === 'continue' → كمل الطباعة بالـ IDs الحالية
   // أو verifyResult === 'use-db-ids' → استخدم الـ IDs من الـ DB
   if(verifyResult && verifyResult.dbOrderIds){
-    // استبدل الـ allOrderIds بالـ IDs من الـ DB (الحقيقية)
-    allOrderIds.length = 0;
-    allOrderIds.push(...verifyResult.dbOrderIds);
-    console.log('[v261] using DB-verified order IDs:', allOrderIds.length);
+    // 🐛 v1368: كان بيبدّل قايمة الأرقام بس، والصفحات نفسها بتتبني من القديم — فالطلبات الجديدة كانت بتقع
+    //   والتقرير بيقول إنها اتطبعت. دلوقتي بنحدّث الطلبات ونبني الطبعة من الأول.
+    if(!again){
+      toast('🔄 جاري تحديث الطلبات من السيرفر...');
+      _ordersSync.since = null;
+      await loadOrders();
+      return _doBatchPrint(custom, { selected, optSummary, optDivider, scope, optSkipUnassigned });
+    }
+    // لسه ناقص بعد التحديث: نكمّل باللي عندنا، وتقرير ما بعد الطباعة بيعرض الناقص بزرار يطبعه
   }
   // ═══════════════════════════════════════════════════════════════
 
@@ -36700,6 +36683,10 @@ async function _doBatchPrint(custom){   // 🏪 v1111: custom = { label, list } 
   </body></html>`;
   if(!(await _openPrintHtml(printHtml, allPages.length))){ toast('❗ الطباعة اتلغت'); return; }
   toast('✅ تم تجهيز '+allPages.length+' صفحة');
+  // 📌 v1368: سجّل اللي اتبعت للطباعة — منه بنعرف الطلب اللي اتوزّع ومااتطبعش
+  _withTimeout(apiFetch('/api/invoices/print-log', 'POST', { orderIds: allOrderIds, batches: _amzBatches }).catch(() => null), 15000)
+    .then(r => { if(!r?.ok) toast('⚠️ الطباعة ماتسجّلتش على السيرفر، فالطلبات دي ممكن تظهر تاني كأنها مااتطبعتش'); });
+  if(custom) return;   // مش دفعة حقيقية، فمفيش حاجة تتراجع عليها
   
   // ═══════════════════════════════════════════════════════════════
   // 🆕 v261 LAYER 3: Post-Print Audit
@@ -37187,7 +37174,7 @@ async function batchAssign(courierId){
   // وإذا مش للمحل (مندوب أو بوسطة) ولسه pickup، رجّعه لـ normal/express
   // 🐛 v969: _currentBatchCode كان ممكن يبقى دفعة قديمة (اتقفلت من جهاز تاني بعد ما الصفحة فتحت)
   //   → طلبات راحت B-…-06 بدل الدفعة المفتوحة. دلوقتي بنسأل السيرفر وقت التوزيع.
-  const _bc = (await ensureCurrentBatchAsync().catch(() => null))?.code || _currentBatchCode;
+  const _bc = (await ensureCurrentBatchAsync().catch(() => null))?.code;   // v1368: من غير كود → السيرفر بيختار
   let upd;
   if(isBosta){
     upd = {courierId:null,isBosta:true,ship,status:'جاري التوصيل',assignedZone,batchCode:_bc};
