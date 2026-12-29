@@ -3190,6 +3190,18 @@ tr:hover td{background:#fafbff}
       </div>
     </div>
     
+    <!-- 🏷️ v1375: أصناف من غير باركود (كود «قطعة من غير باركود» بيشتغل ليها بس) -->
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-hd"><h3>🏷️ أصناف من غير باركود <span id="nc-count" style="font-size:12px;color:var(--muted)"></span></h3>
+        <button class="btn btn-ghost btn-sm" onclick="ncPrint()">🖨️ اطبع ورقة الأصناف</button></div>
+      <div class="card-body" style="padding:14px 18px">
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;line-height:1.8">كود «قطعة من غير باركود» اللي في الكارت هيتقبل للأصناف دي بس. لو الطلب فيه صنف ليه باركود، اللاب هيرفض وينبّه المحضّر.</div>
+        <input type="search" id="nc-q" oninput="ncSearch()" placeholder="ضيف صنف: اكتب الاسم أو الكود، مثلاً lavazza ground" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-family:Cairo,sans-serif;font-size:14px;background:var(--bg);color:inherit">
+        <div id="nc-results"></div>
+        <div id="nc-list" style="margin-top:12px"></div>
+      </div>
+    </div>
+
     <!-- Summary stats -->
     <div id="pr-summary" style="margin-bottom:14px"></div>
     
@@ -13447,7 +13459,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1374';
+const UI_BUILD = 'v1375';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -15644,6 +15656,60 @@ function openPreparerReports(){
   
   // حمّل البيانات
   loadPreparerReports();
+  ncLoad();
+}
+
+// ── 🏷️ v1375: أصناف من غير باركود ──
+let _ncTimer = null, _ncSeq = 0, _ncFound = [];
+async function _ncApi(path, method, body){
+  const r = await apiFetch('/api/preparation/nocode' + path, method || 'GET', body || null);
+  if(!r || r.error) throw new Error((r && r.error) || 'السيرفر مردّش، جرّب تاني');
+  return r;
+}
+const _ncRow = (i, btn) => `<div style="display:flex;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid var(--border)">
+  ${i.image_url ? `<img src="${escapeHtml(i.image_url)}" loading="lazy" style="width:42px;height:42px;object-fit:contain;background:#fff;border-radius:6px;flex:none">` : '<div style="width:42px;height:42px;flex:none"></div>'}
+  <div style="flex:1;min-width:0"><div style="font-weight:700;font-size:13px"><bdi>${escapeHtml(i.title || '')}</bdi></div><div style="font-size:11px;color:var(--muted)"><bdi dir="ltr">${escapeHtml(i.sku)}</bdi></div></div>${btn}</div>`;
+async function ncLoad(){
+  const el = $('nc-list'); if(!el) return;
+  try{
+    const { items } = await _ncApi('');
+    $('nc-count').textContent = `(${items.length})`;
+    el.innerHTML = items.length ? items.map(i => _ncRow(i, `<button class="btn btn-ghost btn-sm" data-sku="${escapeHtml(i.sku)}" onclick="ncRemove(this.dataset.sku)">شيل</button>`)).join('')
+      : '<div style="text-align:center;padding:16px;color:var(--muted);font-size:13px">القايمة فاضية. ابحث فوق وضيف الأصناف اللي بتيجي من غير باركود.</div>';
+  }catch(e){ el.innerHTML = `<div style="color:var(--danger);padding:10px">❌ ${escapeHtml(e.message)}</div>`; }
+}
+function ncSearch(){
+  clearTimeout(_ncTimer); const n = ++_ncSeq, q = $('nc-q').value.trim(), el = $('nc-results');
+  if(q.length < 2){ el.innerHTML = ''; _ncFound = []; return; }
+  _ncTimer = setTimeout(async () => {
+    try{
+      const { items } = await _ncApi('/search?q=' + encodeURIComponent(q)); if(n !== _ncSeq) return;
+      _ncFound = items.filter(i => !i.on_list).map(i => i.sku);
+      el.innerHTML = `<div style="border:1px solid var(--border);border-radius:8px;margin-top:8px;padding:6px 10px;max-height:360px;overflow:auto">${items.length
+        ? (_ncFound.length > 1 ? `<div style="text-align:left;padding:4px 0"><button class="btn btn-primary btn-sm" onclick="ncAdd(_ncFound)">ضيف الـ ${_ncFound.length} كلهم</button></div>` : '')
+          + items.map(i => _ncRow(i, i.on_list ? '<span style="font-size:12px;color:var(--success,#16a34a);font-weight:700">✓ في القايمة</span>' : `<button class="btn btn-primary btn-sm" data-sku="${escapeHtml(i.sku)}" onclick="ncAdd([this.dataset.sku])">ضيف</button>`)).join('')
+        : '<div style="padding:12px;text-align:center;color:var(--muted)">مفيش صنف بالاسم ده</div>'}</div>`;
+    }catch(e){ if(n === _ncSeq) el.innerHTML = `<div style="color:var(--danger);padding:10px">❌ ${escapeHtml(e.message)}</div>`; }
+  }, 300);
+}
+async function ncAdd(skus){
+  try{ const r = await _ncApi('', 'POST', { skus }); toast(r.added === 1 ? '✅ الصنف اتضاف' : `✅ اتضاف ${r.added} أصناف`, 'success'); }catch(e){ toast('❌ ' + e.message, 'error'); }
+  ncLoad(); ncSearch();
+}
+async function ncRemove(sku){
+  try{ await _ncApi('?sku=' + encodeURIComponent(sku), 'DELETE'); toast('اتشال من القايمة', 'success'); }catch(e){ toast('❌ ' + e.message, 'error'); }
+  ncLoad(); ncSearch();
+}
+async function ncPrint(){
+  let items; try{ ({ items } = await _ncApi('/sheet')); }catch(e){ return toast('❌ ' + e.message, 'error'); }
+  if(!items.length) return toast('القايمة فاضية', 'error');
+  document.getElementById('nc-print')?.remove(); const f = document.createElement('iframe'); f.id = 'nc-print'; f.style.cssText = 'position:fixed;width:0;height:0;border:0'; document.body.appendChild(f);
+  f.contentDocument.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>أصناف من غير باركود</title><style>@page{size:A4;margin:10mm}*{box-sizing:border-box}body{font-family:Cairo,Tahoma,Arial,sans-serif;margin:0;color:#000}
+    h1{font-size:20px;margin:0;text-align:center}p{text-align:center;font-size:13px;margin:0 0 5mm}.g{display:grid;grid-template-columns:1fr 1fr;gap:6mm}.c{border:2px solid #000;border-radius:3mm;padding:4mm;break-inside:avoid;text-align:center}
+    .r{display:flex;justify-content:space-between;align-items:center;gap:4mm}.r img{width:34mm;height:34mm;object-fit:contain}b{display:block;font-size:14px;margin-top:2mm;direction:ltr}</style></head><body><h1>أصناف من غير باركود</h1><p>قارن الصورة والاسم باللي في إيدك، وبعدين اسكان الكود اللي جنبها</p><div class="g">${items.map(i => `<div class="c"><div class="r">${i.image_url ? `<img src="${escapeHtml(i.image_url)}">` : '<span></span>'}<img src="${i.qr}"></div><b>${escapeHtml(i.title || i.sku)}</b></div>`).join('')}</div></body></html>`);
+  f.contentDocument.close();
+  await Promise.race([Promise.all([...f.contentDocument.images].map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))), new Promise(r => setTimeout(r, 5000))]);
+  f.contentWindow.focus(); f.contentWindow.print();
 }
 
 function resetPreparerReportsDate(){
