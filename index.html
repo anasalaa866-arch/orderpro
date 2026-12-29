@@ -3228,7 +3228,10 @@ tr:hover td{background:#fafbff}
     <style>
       .pr-grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
       .pr-grid .card{margin-bottom:14px}
+      .pr-col{display:grid;gap:14px;min-width:0}
       .pr-side{position:sticky;top:0;max-height:calc(100vh - var(--topbar-h) - 40px);display:flex;flex-direction:column}
+      .mgc-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)}
+      .mgc-row b{flex:1 1 100px;font-size:13px}.mgc-row small{display:block;font-size:11px;font-weight:400;color:var(--muted)}
       .pr-side #nc-list{overflow-y:auto;flex:1;min-height:0}
       .pr-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
       .pr-bar .form-input{width:auto}
@@ -3292,6 +3295,17 @@ tr:hover td{background:#fafbff}
         </div>
       </div>
 
+      <div class="pr-col">
+      <!-- 👔 v1380: كود المدير بيقفل الطلب كله في شاشة التحضير، لحساب admin بس -->
+      <section class="card" id="mgc-card" style="display:none;margin:0">
+        <div class="card-hd"><h3>👔 كود المدير</h3></div>
+        <div style="padding:12px 14px">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.7">للطلبات الكبيرة: المدير يراجع الطلب بنفسه ويسكان كوده، والطلب كله يتقفل من غير سكان كل قطعة. كل استخدام بيتسجل باسمه.</div>
+          <form style="display:flex;gap:8px" onsubmit="event.preventDefault();mgcAdd()"><input id="mgc-name" class="form-input" maxlength="60" placeholder="اسم المدير" aria-label="اسم المدير"><button class="btn btn-primary btn-sm" style="white-space:nowrap">اعمل كود</button></form>
+          <div id="mgc-list" style="margin-top:6px"></div>
+          <div id="mgc-uses"></div>
+        </div>
+      </section>
       <!-- 🏷️ v1375: أصناف من غير باركود (كود «قطعة من غير باركود» بيشتغل ليها بس) -->
       <aside class="card pr-side">
         <div class="card-hd"><h3>🏷️ أصناف من غير باركود <span id="nc-count" style="font-size:12px;color:var(--muted)"></span></h3>
@@ -3303,6 +3317,7 @@ tr:hover td{background:#fafbff}
         </div>
         <div id="nc-list" style="padding:6px 14px 12px"></div>
       </aside>
+      </div>
     </div>
   </div>
 
@@ -13515,7 +13530,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1379';
+const UI_BUILD = 'v1380';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -15713,6 +15728,42 @@ function openPreparerReports(){
   // حمّل البيانات
   loadPreparerReports();
   ncLoad();
+  if(currentUser?.username === 'admin'){ $('mgc-card').style.display = ''; mgcLoad(); }
+}
+
+// ── 👔 v1380: كود المدير ──
+async function _mgcApi(path, method, body){
+  const r = await apiFetch('/api/preparation/managers' + path, method || 'GET', body || null);
+  if(!r || r.error) throw new Error((r && r.error) || 'السيرفر مردّش، جرّب تاني');
+  return r;
+}
+async function mgcLoad(){
+  try{
+    const { items, uses } = await _mgcApi(''), e = escapeHtml;
+    $('mgc-list').innerHTML = items.map(m => `<div class="mgc-row"><b>${e(m.name)}<small>${m.uses ? `اتستخدم ${m.uses} مرة` : 'لسه مااتستخدمش'}</small></b>
+      <button class="btn btn-ghost btn-sm" onclick="mgcPrint(${+m.id})">🖨️ اطبع</button><button class="btn btn-ghost btn-sm" data-n="${e(m.name)}" onclick="mgcRenew(this.dataset.n)" title="لو الكارت ضاع أو اتصوّر">كود جديد</button><button class="btn btn-ghost btn-sm" data-n="${e(m.name)}" onclick="mgcRevoke(${+m.id},this.dataset.n)">الغيه</button></div>`).join('');
+    $('mgc-uses').innerHTML = uses.length ? `<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12px;font-weight:700">آخر استخدام (${uses.length})</summary>${uses.map(u => `<div style="font-size:12px;line-height:1.7;padding:6px 0;border-bottom:1px solid var(--border)"><button class="pr-link" data-id="${e(u.order_id)}" onclick="openOrderHistory(this.dataset.id)">${e(u.order_id)}</button> · ${e(u.manager)} · ${fmtDate(u.at)} ${fmtTime(u.at)}<br>${+u.qty ? `${+u.qty} قطعة من غير سكان: <bdi>${e(u.items)}</bdi>` : 'كل القطع كانت متسكانة'} <span style="color:var(--muted)">مع ${e(u.by_name || '')}</span></div>`).join('')}</details>` : '';
+  }catch(e){ $('mgc-list').innerHTML = `<div style="color:var(--danger);padding:8px 0;font-size:12px">❌ ${escapeHtml(e.message)}</div>`; }
+}
+async function mgcAdd(renew){
+  const name = renew || $('mgc-name').value.trim(); if(!name) return $('mgc-name').focus();
+  try{ const r = await _mgcApi('', 'POST', { name, renew:!!renew }); if(!renew) $('mgc-name').value = ''; toast('✅ الكود اتعمل. اطبعه', 'success'); await mgcLoad(); mgcPrint(r.id); }catch(e){ toast('❌ ' + escapeHtml(e.message), 'error'); }
+}
+function mgcRenew(name){ if(confirm(`كود ${name} القديم هيقف، ويطلع كود جديد مكانه. أكمّل؟`)) mgcAdd(name); }
+async function mgcRevoke(id, name){
+  if(!confirm(`كود ${name} هيقف ومش هيشتغل تاني. أكمّل؟`)) return;
+  try{ await _mgcApi('?id=' + id, 'DELETE'); toast('الكود اتلغى', 'success'); }catch(e){ toast('❌ ' + escapeHtml(e.message), 'error'); }
+  mgcLoad();
+}
+async function mgcPrint(id){
+  let c; try{ c = await _mgcApi('/card?id=' + id); }catch(e){ return toast('❌ ' + escapeHtml(e.message), 'error'); }
+  document.getElementById('mgc-print')?.remove(); const f = document.createElement('iframe'); f.id = 'mgc-print'; f.style.cssText = 'position:fixed;width:0;height:0;border:0'; document.body.appendChild(f);
+  // مقاس كارنيه، وبيتقص على الخط
+  f.contentDocument.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>كود المدير</title><style>@page{margin:8mm}*{box-sizing:border-box}body{font-family:Cairo,Tahoma,Arial,sans-serif;margin:0;color:#000}
+    .c{width:86mm;height:54mm;border:1px dashed #000;padding:4mm;display:flex;align-items:center;gap:4mm}.c img{width:42mm;height:42mm;flex:none}h1{font-size:17px;margin:0 0 2mm}b{font-size:15px;line-height:1.4;overflow-wrap:anywhere}</style></head><body><div class="c"><img src="${c.qr}"><div><h1>كود المدير</h1><b>${escapeHtml(c.name)}</b></div></div></body></html>`);
+  f.contentDocument.close();
+  const im = f.contentDocument.images[0]; if(!im.complete) await new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 4000); });
+  f.contentWindow.focus(); f.contentWindow.print();
 }
 
 // ── 🏷️ v1375: أصناف من غير باركود ──
@@ -17288,7 +17339,7 @@ async function openOrderHistory(orderId){
     // 🆕 v335: preparation actions
     'preparation_started':'📦',
     'preparation_completed':'✅',
-    'barcode_scanned':'🔍',
+    'barcode_scanned':'🔍', '👔 اتقفل بكود المدير':'👔',
     'default':'📌'
   };
 
@@ -17299,6 +17350,7 @@ async function openOrderHistory(orderId){
     'preparation_started': 'بدء التحضير',
     'preparation_completed': 'تم التحضير',
     'barcode_scanned': 'سكان باركود',
+    '👔 اتقفل بكود المدير': 'اتقفل بكود المدير',
     'cashier_pickup_deliver': 'تسليم من الكاشير'   // 🆕 v635
   };
 
