@@ -199,6 +199,16 @@ body.chat-open #main{display:flex}
 }
 .lt{display:inline-block;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;margin-inline:4px;vertical-align:middle;white-space:nowrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-inline-end:4px}
+/* ⭐ v45: ردودي المحفوظة — الشيت بيقعد فوق الكيبورد عشان فيه كتابة */
+#sheet:has(.svs){inset:auto 0;top:var(--vt,0px);height:var(--vh,100dvh)}#sheet .sh:has(.svs){max-height:calc(var(--vh,100dvh)*.88)}
+.qr button.sv{background:var(--chip);color:var(--chipt);font-weight:600}
+.svs .reop-f{margin-bottom:10px}.svs textarea.reop-f{min-height:120px;resize:vertical;line-height:1.6}
+.sv-r{display:flex;align-items:center;gap:4px;border-bottom:1px solid rgba(134,150,160,.25)}
+.sv-t{flex:1;min-width:0;background:none;border:none;text-align:start;padding:11px 2px;font-size:14.5px;line-height:1.5}
+.sv-t b{display:block;font-size:14.5px}.sv-t span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line;overflow-wrap:anywhere}.sv-t b+span{color:#667781;font-size:13px}
+.sv-go{border:none;border-radius:16px;background:var(--g);color:#fff;padding:8px 14px;font-size:13.5px;font-weight:600;flex:none}
+.sv-n{font-size:12.5px;color:#667781;margin:2px 2px 10px;line-height:1.6}
+@media (prefers-color-scheme:dark){.sv-t b+span,.sv-n{color:#8696a0}}
 </style>
 </head>
 <body>
@@ -335,7 +345,7 @@ async function doLogin(){
   finally{ $('l-btn').disabled = false; }
 }
 function logout(silent){
-  S.token = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); clearInterval(S.ci); S.cur = null;
+  S.token = null; S.saved = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); clearInterval(S.ci); S.cur = null;
   view('login'); if(!silent) toast('خرجت');
 }
 async function boot(){
@@ -344,7 +354,7 @@ async function boot(){
   catch(e){ view('login'); $('l-err').textContent = e.status === 403 ? 'حسابك مالوش صلاحية محادثات واتساب' : e.message; if(e.status === 403){ localStorage.removeItem('laxchat_token'); S.token = null; } return; }
   view('list'); history.replaceState({ v:'list' }, '');
   clearInterval(S.pi); S.pi = setInterval(() => { if(!document.hidden && (desk() || !S.cur)) loadList().catch(() => {}); }, S.poll * 1000);
-  pushRefresh();
+  pushRefresh(); svLoad().catch(() => {});
   const c = new URLSearchParams(location.search).get('c');
   if(c){ history.replaceState({ v:'list' }, '', location.pathname); openChat(c); }
 }
@@ -483,7 +493,7 @@ function renderHead(r){
   $('c-ord').innerHTML = os.slice(0, 5).map(o => `<span onclick='ordShow(${JSON.stringify(String(o.id))})' title="تفاصيل الطلب" style="cursor:pointer">📦 <bdi dir="ltr">${esc(String(o.id).replace(/^SH-/, ''))}</bdi>${o.created_at ? ` · <bdi dir="ltr">${new Date(o.created_at).toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit' })}</bdi>` : ''} · ${esc(o.status || '')} · ${o.paid ? '✅ مدفوع' : Number(o.total || 0).toLocaleString('en-US') + ' ج'}</span>`).join('');
   $('b-bot').hidden = !(S.ai && S.ai.can);
   renderBars();
-  $('qr').innerHTML = (S.quick || []).map((q, i) => `<button onclick="useQuick(${i})">${esc(q.length > 30 ? q.slice(0, 30) + '…' : q)}</button>`).join('');
+  renderQr();
 }
 // ── قفل الشات + التوزيع + الحالة ──
 function closeBtn(){ const closed = S.contact && S.contact.status === S.closed; const b = $('b-close'); b.style.color = closed ? 'var(--g)' : ''; b.setAttribute('aria-label', closed ? 'افتح المحادثة' : 'اقفل المحادثة'); b.title = closed ? 'مقفولة — دوس تفتحها' : 'اقفل المحادثة'; }
@@ -529,7 +539,7 @@ function renderBars(){
     const wa = !c.channel || c.channel === 'wa', can = wa && !/^000[1-9]/.test(String(S.cur));   // القالب بيطلع من الخط الأساسي بس
     b.push(`<div class="warn">⏰ عدّى ${wa ? '24 ' : ''}ساعة من آخر رسالة من العميل${can ? '<button class="btn reop" onclick="reopenOpen()">📤 افتح المحادثة تاني</button>' : wa ? ' — ابعت قالب من OrderPro' : ' — استنى لما العميل يبعت'}</div>`); lock = true; }
   $('c-bars').innerHTML = b.join('');
-  $('cmp').hidden = lock; $('qr').hidden = lock || !(S.quick || []).length; if(lock) $('botp').hidden = true;
+  $('cmp').hidden = lock; $('qr').hidden = lock; if(lock) $('botp').hidden = true;
 }
 // 📤 v40: بعد 24 ساعة — قالب معتمد من جوه الشات، ولما العميل يرد الكتابة بتتفتح لوحدها
 async function reopenOpen(){
@@ -569,6 +579,71 @@ async function reopenSend(){
     closeSheet(); if(r.message && S.cur === R.id) addMsgs([r.message], true);
     toast('📤 اتبعت — أول ما العميل يرد هتقدر تكتبله', 4000); loadList().catch(() => {});
   }catch(e){ toast('❌ ' + e.message, 5000); go.disabled = false; go.textContent = '📤 ابعت للعميل'; }
+}
+const cut30 = t => esc(t.length > 30 ? t.slice(0, 30) + '…' : t);
+function renderQr(){
+  $('qr').innerHTML = `<button class="sv" onclick="svOpen()">⭐ ردودي</button>`
+    + (S.saved || []).slice(0, 8).map(x => `<button onclick="svPut(${x.id})">${cut30(x.title || x.body)}</button>`).join('')
+    + (S.quick || []).map((q, i) => `<button onclick="useQuick(${i})">${cut30(q)}</button>`).join('');
+}
+// ⭐ v45: ردودي المحفوظة — كل موظف وردوده هو بس (متسجّلة على حسابه، فبتظهر له من أي جهاز)
+const SV = '/api/wa/saved-replies';
+const svHead = (t, back) => `<div class="svs"></div><div class="sh-h">${back ? '<button class="ic" onclick="svOpen()" aria-label="رجوع"><svg viewBox="0 0 24 24"><path d="M4 11h12.17l-5.59-5.59L12 4l8 8-8 8-1.41-1.41L16.17 13H4z"/></svg></button>' : ''}<b style="flex:1">${t}</b><button class="ic" onclick="closeSheet()" aria-label="إغلاق">✕</button></div>`;
+async function svLoad(){ const r = await api(SV); S.saved = r.replies || []; if(S.contact) renderQr(); }
+async function svOpen(){
+  S.svFor = S.cur; S.svQ = '';
+  sheet(svHead('⭐ ردودي المحفوظة') + '<div class="svs" id="sv-b"><div class="empty">⏳</div></div>');
+  if(S.saved) svRender();
+  try{ await svLoad(); if($('sv-b') && !S.svQ) svRender(); }
+  catch(e){ if($('sv-b') && !S.saved) $('sv-b').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+function svRender(){
+  const L = S.saved || [];
+  $('sv-b').innerHTML = `<button class="btn" onclick="svEdit()">➕ ضيف رد جديد</button>`
+    + (L.length ? `<div class="sv-n" style="margin-top:10px">دوس على الرد يتحط في خانة الكتابة، أو «ابعت» يتبعت للعميل على طول.</div>${L.length > 6 ? '<input class="reop-f" id="sv-q" placeholder="دوّر في ردودك" oninput="svList(this.value)">' : ''}<div id="sv-l"></div>`
+      : '<div class="empty">لسه ماحفظتش ردود.<br>ضيف الرد اللي بتستخدمه كتير، وهيظهر لك إنت بس.</div>');
+  if(L.length) svList('');
+}
+function svList(q){
+  S.svQ = q; q = q.trim().toLowerCase();
+  const L = S.saved.filter(x => !q || (x.title + ' ' + x.body).toLowerCase().includes(q));
+  $('sv-l').innerHTML = L.map(x => `<div class="sv-r"><button class="sv-t" onclick="svPut(${x.id})">${x.title ? `<b dir="auto">${esc(x.title)}</b>` : ''}<span dir="auto">${esc(x.body)}</span></button>
+    <button class="ic" onclick="svEdit(${x.id})" aria-label="تعديل"><svg viewBox="0 0 24 24" style="width:19px;height:19px"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button><button class="sv-go" onclick="svSend(${x.id})">ابعت</button></div>`).join('') || '<div class="empty">مفيش رد بالكلام ده</div>';
+}
+const svGet = id => (S.saved || []).find(x => x.id === id);
+const svUsed = id => api(`${SV}/${id}/used`, { method:'POST', body:{} }).catch(() => {});
+function svRecBusy(){ if(S.rec || S.recDone){ toast('ابعت التسجيل الصوتي أو امسحه الأول'); return true; } return false; }
+// لو فيه كلام مكتوب، الرد بينزل تحته ومابيمسحوش
+function svPut(id){
+  const x = svGet(id), t = $('txt'); if(!x || svRecBusy()) return;
+  closeSheet(); const old = t.value.trim(); t.value = old ? old + '\n' + x.body : x.body; autoH(t); sendIcon(); t.focus(); t.scrollTop = t.scrollHeight; svUsed(id);
+}
+function svSend(id){
+  const x = svGet(id); if(!x || svRecBusy()) return;
+  if(!S.cur || S.svFor !== S.cur) { closeSheet(); return toast('المحادثة اتغيّرت — افتح ردودك تاني'); }   // إشعار ممكن يفتح شات تاني والشيت مفتوح
+  if($('cmp').hidden){ closeSheet(); return toast('مش متاح الكتابة في المحادثة دي دلوقتي'); }
+  closeSheet();
+  // sendText بتقرا الخانة وتفضّيها على طول، فالمسودة وحالة «وصل التحويل» بيرجعوا زي ما كانوا
+  const t = $('txt'), keep = t.value, rs = S.readySend; S.readySend = false; t.value = x.body; sendText();
+  S.readySend = rs; if(keep.trim()){ t.value = keep; autoH(t); sendIcon(); }
+  svUsed(id);
+}
+function svEdit(id, body){
+  const x = id ? svGet(id) : null; if(id && !x) return;
+  sheet(svHead(x ? '✏️ تعديل الرد' : '➕ رد جديد', true) + `<div class="svs"><textarea class="reop-f" id="sv-body" dir="auto" maxlength="4000" placeholder="اكتب الرد زي ما هيوصل للعميل">${esc(x ? x.body : body || '')}</textarea>
+    <input class="reop-f" id="sv-title" dir="auto" maxlength="60" placeholder="اسم قصير تعرفه بيه (اختياري)، زي: المواعيد" value="${esc(x ? x.title : '')}">
+    <button class="btn" id="sv-ok" onclick="svSave(${x ? x.id : 0})">💾 احفظ</button>${x ? `<div style="height:8px"></div><button class="btn o" style="color:#ea0038" onclick="svDel(${x.id})">🗑️ امسح الرد</button>` : ''}</div>`);
+  if(!body) $('sv-body').focus();
+}
+async function svSave(id){
+  const b = $('sv-ok'), body = $('sv-body').value.trim(), title = $('sv-title').value.trim(); if(!body) return toast('اكتب نص الرد');
+  b.disabled = true;
+  try{ const r = await api(SV + (id ? '/' + id : ''), { method:'POST', body:{ title, body } }); S.saved = r.replies; if(S.contact) renderQr(); toast('⭐ اتحفظ في ردودك'); if(b.isConnected) svOpen(); }
+  catch(e){ toast(e.message, 4000); b.disabled = false; }
+}
+async function svDel(id){
+  if(!confirm('تمسح الرد ده من ردودك؟')) return;
+  try{ const r = await api(`${SV}/${id}/delete`, { method:'POST', body:{} }); S.saved = r.replies; if(S.contact) renderQr(); toast('اتمسح'); svOpen(); }catch(e){ toast(e.message, 4000); }
 }
 function useQuick(i){ const t = $('txt'); t.value = S.quick[i]; autoH(t); sendIcon(); t.focus(); }
 function mediaUrl(m){ return m.media_url && /^https?:/.test(m.media_url) ? m.media_url : m.media_id ? `${API}/api/wa/media/${encodeURIComponent(m.media_id)}?token=${encodeURIComponent(S.token)}` : ''; }
@@ -655,6 +730,7 @@ function msgMenu(id){
     <div class="sh-a">
       ${txt ? `<button onclick="copyMsg(${id})"><span>📋</span>نسخ</button>` : ''}
       ${m.wamid ? `<button onclick="closeSheet();setReply(${id})"><span>↩️</span>رد</button>` : ''}
+      ${txt && m.dir === 'out' ? `<button onclick="svEdit(0,(m=>m.body||m.caption)(S.msgs[${id}]))"><span>⭐</span>احفظه</button>` : ''}
       <button onclick="fwdPick(${id})"><span>↪️</span>تحويل</button>
     </div>`);
 }
