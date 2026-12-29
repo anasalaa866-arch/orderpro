@@ -13537,7 +13537,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1384';
+const UI_BUILD = 'v1385';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -65610,10 +65610,12 @@ async function noonOrders(){
       <div style="font-size:11px;color:var(--muted);margin-top:6px">«تقريباً» = سعر الصنف الحالي على نون (تقرير الطلبات مفيهوش سعر البيع).</div>`;
   }catch(e){ el.innerHTML = `<span style="color:var(--red)">${escapeHtml(e.message)}</span>`; }
 }
+let _noonCat = [];
 async function noonCat(){
   const fl = $('noon-cf'); if(fl) fl.innerHTML = [['all','الكل'],['unmapped','مش مربوط'],['oos','خلصان عندنا وشغال على نون']].map(([k, l]) => `<button class="btn btn-sm ${_noonCF === k ? 'btn-primary' : 'btn-ghost'}" onclick="_noonCF='${k}';noonCat()">${l}</button>`).join('');
   const el = $('noon-cl'); if(!el) return; el.innerHTML = '⏳';
   try{ const r = await apiFetch('/api/noon/catalog?f=' + _noonCF + '&q=' + encodeURIComponent($('noon-cq')?.value || ''));
+    _noonCat = r.rows || [];
     if(!(r.rows || []).length){ el.innerHTML = '<div style="color:var(--muted);padding:10px">مفيش</div>'; return; }
     el.innerHTML = `<table class="tbl" style="width:100%;font-size:12.5px"><thead><tr><th>على نون</th><th>سعر نون</th><th>مخزون نون</th><th>الصنف عندنا</th><th>سعر الموقع</th><th>رصيدنا</th><th>اتباع 30 يوم</th><th></th></tr></thead><tbody>${r.rows.map(x => {
       const oos = x.vid && x.is_active && x.stock_net > 0 && x.avail <= 0;
@@ -65782,10 +65784,18 @@ async function noiFin(btn){
   try{ const r = await apiFetch('/api/noon/fin-sync', 'POST', {}); toast(`✅ ${r.n} حركة مالية`); noiLoad(); }catch(e){ toast('❌ ' + e.message); }
   btn.disabled = false; btn.textContent = t;
 }
-async function noonMap(ps){
-  const v = prompt('اكتب الـ SKU أو الباركود بتاع الصنف عندنا (فاضي = فك الربط):'); if(v === null) return;
-  try{ await apiFetch('/api/noon/map', 'POST', v.trim() ? { partner_sku:ps, sku:v.trim() } : { partner_sku:ps, vid:'' }); toast('✅ اتحفظ'); if($('noi-list')?.offsetParent) noiLoad(); else { noonStatus(); } }
-  catch(e){ toast('❌ ' + e.message); }
+// v1385: الربط بشاشة البحث بتاعة أمازون بدل ما تكتب الباركود
+function noonMap(ps){
+  const x = (_NOI?.rows || []).find(y => y.partner_sku === ps) || _noonCat.find(y => y.partner_sku === ps) || {};
+  _pickOpen({ sku:ps, amz_title:x.noon_title || x.title, vid:x.vid, mult:x.mult }, 'نون', vid => noonMapSet(ps, vid));
+}
+async function noonMapSet(ps, vid){
+  const mult = vid ? Math.max(1, Math.min(100, Math.round(Number($('amzi-pm')?.value) || 1))) : 1;
+  if(!vid && !confirm('فك الربط؟\nكميته على نون هتتصفّر الأول.')) return;
+  const r = await apiFetch('/api/noon/map', 'POST', { partner_sku:ps, vid:vid || '', mult });
+  if(!r || r.error){ alert(r?.error || _errText(_apiLastErr, 'فشل')); return; }
+  $('amzi-pick')?.remove(); toast(vid ? '✅ اتربط' : r.zeroed != null ? `اتشال الربط — الكمية على نون اتصفّرت (كانت ${r.zeroed})` : 'اتشال الربط');
+  if($('noi-list')?.offsetParent) noiLoad(); else noonStatus();
 }
 async function wlLoad(){
   const b = document.getElementById('wl-body');
@@ -84110,34 +84120,37 @@ async function amznList(rid, preview, b){
 function _amznGone(rid){ const c = document.querySelector(`.amzn-ck[value="${rid}"]`) || $('amzn-m' + rid); const tr = c?.closest('tr'); if(c && c.type === 'checkbox'){ c.checked = false; c.disabled = true; }
   if(tr){ tr.style.transition = 'opacity .5s'; tr.style.opacity = '0'; setTimeout(() => tr.remove(), 500); } }
 // ✏️ اختيار الصنف — شاشة بحث بدل الـ prompt
-function amziPick(sku){
-  const x = _amzi.rows.find(y => y.sku === sku) || { sku };
+function amziPick(sku){ _pickOpen(_amzi.rows.find(y => y.sku === sku) || { sku }, 'أمازون', vid => amziSet(sku, vid)); }
+// v1385: نفس الشاشة لأمازون ونون — x: { sku, amz_title, vid, mult } · save(vid) بيتنده باختيار الصنف أو null لشيل الربط
+let _pickSave = null;
+function _pickOpen(x, ch, save){
+  _pickSave = save;
   let ov = $('amzi-pick'); if(ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'amzi-pick';
   ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding-top:8vh';
   ov.innerHTML = `<div class="card" style="width:min(620px,94vw);padding:16px;max-height:80vh;display:flex;flex-direction:column" onclick="event.stopPropagation()">
-    <div style="font-weight:800">🔗 اربط صنف أمازون بصنف عندنا</div>
+    <div style="font-weight:800">🔗 اربط صنف ${ch} بصنف عندنا</div>
     <div style="font-size:12px;color:var(--muted);margin:4px 0 10px">${escapeHtml(x.amz_title || x.sku)} <span style="font-family:monospace">(${escapeHtml(x.sku)})</span></div>
     <div style="display:flex;gap:8px;align-items:center"><input id="amzi-pq" class="form-input" placeholder="🔍 اسم الصنف أو SKU أو باركود..." style="flex:1">
       <label style="font-size:12px;white-space:nowrap">القطع <input id="amzi-pm" type="number" min="1" max="100" value="${x.mult || 1}" style="width:56px"></label></div>
     <div id="amzi-pr" style="overflow:auto;margin-top:10px;flex:1"></div>
     <div style="display:flex;justify-content:space-between;margin-top:10px">
-      ${x.vid ? `<button class="btn btn-sm" style="color:#b91c1c" onclick="amziSet('${escapeHtml(sku).replace(/'/g, '&#39;')}',null)">🗑️ شيل الربط</button>` : '<span></span>'}
+      ${x.vid ? `<button class="btn btn-sm" style="color:#b91c1c" onclick="_pickSave(null)">🗑️ شيل الربط</button>` : '<span></span>'}
       <button class="btn btn-sm" onclick="$('amzi-pick').remove()">إلغاء</button></div></div>`;
   ov.onclick = () => ov.remove();
   document.body.appendChild(ov);
   const inp = $('amzi-pq'); let t = null;
-  inp.oninput = () => { clearTimeout(t); t = setTimeout(() => amziSearch(sku, inp.value), 250); };
+  inp.oninput = () => { clearTimeout(t); t = setTimeout(() => amziSearch(inp.value), 250); };
   const guess = String(x.amz_title || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length > 2).slice(0, 3).join(' ');
-  inp.value = guess; inp.focus(); inp.select(); if(guess) amziSearch(sku, guess);
+  inp.value = guess; inp.focus(); inp.select(); if(guess) amziSearch(guess);
 }
-async function amziSearch(sku, q){
+async function amziSearch(q){
   const el = $('amzi-pr'); if(!el) return;
   q = (q || '').trim(); if(q.length < 2){ el.innerHTML = ''; return; }
   const r = await apiFetch('/api/inventory/search?limit=30&q=' + encodeURIComponent(q));
+  if($('amzi-pq')?.value.trim() !== q) return;   // رد بحث قديم وصل متأخر
   const L = r?.results || [];
-  const sk = escapeHtml(sku).replace(/'/g, '&#39;');
-  el.innerHTML = L.length ? L.map(p => `<div onclick="amziSet('${sk}','${escapeHtml(String(p.variant_id))}')" style="display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid var(--border);cursor:pointer" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background=''">
+  el.innerHTML = L.length ? L.map(p => `<div onclick="_pickSave('${escapeHtml(String(p.variant_id))}')" style="display:flex;gap:8px;align-items:center;padding:6px;border-bottom:1px solid var(--border);cursor:pointer" onmouseover="this.style.background='#f1f5f9'" onmouseout="this.style.background=''">
       ${p.image_url ? `<img src="${escapeHtml(p.image_url)}" style="width:36px;height:36px;object-fit:contain">` : '<span style="width:36px"></span>'}
       <div style="flex:1"><div>${escapeHtml(p.product_title || '')}${p.variant_title && p.variant_title !== 'Default Title' ? ' — ' + escapeHtml(p.variant_title) : ''}</div>
       <div style="font-size:11px;color:var(--muted);font-family:monospace">${escapeHtml(p.sku || '')} · ${escapeHtml(String(p.barcode || '').slice(0, 40))}</div></div>
