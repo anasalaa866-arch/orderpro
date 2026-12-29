@@ -2944,7 +2944,7 @@ tr:hover td{background:#fafbff}
     <div class="card"><div class="card-hd">
       <h3>📍 الطلبات بدون مندوب</h3>
       <span id="assign-count" style="font-size:12px;color:var(--muted)"></span>
-      <button id="amz-assign-btn" onclick="amzAssignRun(this)" style="display:none;background:#ff9900;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px">🅰️ طلبات أمازون</button>
+      <button id="amz-assign-btn" onclick="amzPrevOpen()" style="display:none;background:#ff9900;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px">🅰️ طلبات أمازون</button>
       <button id="bpk-btn" onclick="bpkOpen()" style="background:#e5e7eb;color:#475569;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:800;font-size:13px;cursor:pointer;margin-left:6px">🏪 طلبات المحل</button>
       <div id="batch-indicator" style="flex:1;text-align:center;padding:6px 12px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;font-size:12px"></div>
       <button onclick="printBatchInvoices()" style="background:#6366f1;color:#fff;border:none;border-radius:9px;padding:8px 14px;font-family:Cairo,sans-serif;font-weight:700;font-size:13px;cursor:pointer;margin-left:6px">🖨️ طباعة فواتير الدفعة</button>
@@ -13447,7 +13447,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1372';
+const UI_BUILD = 'v1373';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -16503,20 +16503,69 @@ function amzAssignBtn(u){
   const n = u.filter(isAmzShip).length;
   b.style.display = n ? '' : 'none';
   b.style.background = '#ff9900'; b.style.color = '#fff';
-  b.title = 'يحط كل طلبات أمازون اللي مش متوزعة على مندوب «أمازون» في الدفعة الحالية';
-  b.innerHTML = `🅰️ أمازون (${n}) — دخّلهم الدفعة`;
+  b.title = 'يعرض طلبات أمازون اللي مش متوزعة، وبعد ما تراجعها تضيفها للدفعة الحالية';
+  b.innerHTML = `🅰️ أمازون (${n}) — معاينة`;
 }
-// 🅰️ v1310: زرار واحد — كل طلبات أمازون المتاحة تتحط على مندوب «أمازون» في الدفعة الحالية
-async function amzAssignRun(btn){
-  if(btn) btn.disabled = true;
+// 👀 v1373: معاينة الأول — تشوف الطلبات وتشيل اللي مش عايزه، وبعدها «ضيف للدفعة» يحط المحدد بس على مندوب «أمازون»
+let _amzPrev = [];
+function amzPrevOpen(){
+  $('amzp-modal')?.remove();
+  const ov = document.createElement('div'); ov.id = 'amzp-modal';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.onclick = e => { if(e.target === ov) ov.remove(); };
+  ov.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:14px;width:min(760px,96vw);max-height:90vh;display:flex;flex-direction:column;font-family:Cairo,sans-serif">
+    <div style="padding:14px 18px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:10px"><b style="font-size:16px;flex:1">🅰️ معاينة طلبات أمازون</b>
+      <button class="btn btn-ghost btn-xs" onclick="amzPrevLoad()" title="حدّث">🔄</button><button class="btn btn-ghost btn-xs" onclick="$('amzp-modal').remove()" title="اقفل">✕</button></div>
+    <div id="amzp-body" style="padding:12px 18px;overflow:auto;flex:1"></div>
+    <div style="padding:12px 18px;border-top:1px solid #e5e7eb;display:flex;gap:8px;align-items:center"><span id="amzp-sel" style="flex:1;font-size:12px;color:#64748b"></span>
+      <button id="amzp-go" class="btn" style="background:#ff9900;color:#fff;border:none;font-weight:800" onclick="amzAssignRun()" disabled>➕ ضيف للدفعة</button></div></div>`;
+  document.body.appendChild(ov); amzPrevLoad();
+}
+async function amzPrevLoad(){
+  const box = $('amzp-body'); if(!box) return;
+  _amzPrev = []; box.innerHTML = '<div style="text-align:center;color:#94a3b8;padding:30px">⏳ بيجيب الطلبات…</div>'; amzPrevSel();
+  try{
+    const r = await apiFetch('/api/amz/dist/preview');
+    if(!r || r.error || !Array.isArray(r.rows)) throw new Error(r?.error || 'المعاينة مش متاحة دلوقتي');
+    if(!box.isConnected) return;
+    _amzPrev = r.rows;
+  }catch(e){ box.innerHTML = `<div style="text-align:center;color:#dc2626;padding:30px">❌ ${escapeHtml(e.message)}</div>`; return; }
+  // طلبات متعلّمة أمازون في الصفحة بس الزرار مابيدخلهاش (متسجلة يدوي أو أقدم من 30 يوم)
+  const inP = new Set(_amzPrev.map(o => String(o.id)));
+  const rest = _amzPrev.length >= 50 ? [] : _assignable().filter(o => isAmzShip(o) && !inP.has(String(o.id)));
+  const restBox = rest.length ? `<div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:9px;padding:9px 12px;margin-top:10px;font-size:12px">⚠️ ${rest.length} طلب أمازون مش هيدخل من هنا، وزّعه بإيدك من الجدول: <span style="font-family:Roboto,sans-serif;font-weight:700">${rest.map(o => escapeHtml(o.id)).join('، ')}</span></div>` : '';
+  const more = _amzPrev.length >= 50 ? '<div style="font-size:12px;color:#92400e;margin-top:10px">دول أول 50 طلب. بعد ما تضيفهم افتح المعاينة تاني للباقي.</div>' : '';
+  box.innerHTML = (_amzPrev.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f8fafc">
+    <th style="padding:6px;width:28px"><input type="checkbox" id="amzp-all" checked onchange="document.querySelectorAll('.amzp-chk').forEach(c=>c.checked=this.checked);amzPrevSel()"></th>
+    <th style="padding:6px;text-align:right">الطلب</th><th style="padding:6px;text-align:right">الأصناف</th><th style="padding:6px">المبلغ</th><th style="padding:6px">نزل</th></tr></thead><tbody>
+    ${_amzPrev.map(o => `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px;text-align:center"><input type="checkbox" class="amzp-chk" value="${escapeAttr(o.id)}" checked onchange="amzPrevSel()"></td>
+      <td style="padding:6px;font-family:Roboto,sans-serif;white-space:nowrap"><b>${escapeHtml(o.id)}</b>${o.kind ? ` <span style="background:#fff7ed;color:#c2410c;border-radius:6px;padding:1px 6px;font-size:10.5px;font-weight:700">${escapeHtml(o.kind)}</span>` : ''}${o.amazon_id ? `<div style="font-size:11px;color:#64748b;direction:ltr;text-align:right">${escapeHtml(o.amazon_id)}</div>` : ''}</td>
+      <td style="padding:6px;font-size:11.5px;color:#475569">${escapeHtml(o.items || '—')}</td>
+      <td style="padding:6px;text-align:center;font-family:Roboto,sans-serif">${Number(o.total || 0).toLocaleString('en-US')}</td>
+      <td style="padding:6px;text-align:center;font-size:11px;white-space:nowrap">${fmtDateTime(o.created_at)}</td></tr>`).join('')}
+    </tbody></table>` : '<div style="text-align:center;color:#94a3b8;padding:30px">مفيش طلبات أمازون جاهزة للتوزيع</div>') + more + restBox;
+  amzPrevSel();
+}
+function amzPrevSel(){
+  const all = document.querySelectorAll('.amzp-chk').length, n = document.querySelectorAll('.amzp-chk:checked').length;
+  const el = $('amzp-sel'), go = $('amzp-go'), ca = $('amzp-all');
+  if(ca) ca.checked = !!n && n === all;
+  if(el) el.textContent = n ? `${n} من ${all} طلب هيدخلوا الدفعة الحالية على مندوب «أمازون»` : (all ? 'اختار طلبات' : '');
+  if(go){ go.disabled = !n; go.textContent = n ? `➕ ضيف ${n} للدفعة` : '➕ ضيف للدفعة'; }
+}
+async function amzAssignRun(){
+  const ids = [...document.querySelectorAll('.amzp-chk:checked')].map(c => c.value);
+  const go = $('amzp-go'); if(!ids.length || !go || go.disabled) return;
+  go.disabled = true; go.textContent = '⏳ بيضيف…';
   try{
     const b = await ensureCurrentBatchAsync();
-    const r = await apiFetch('/api/amz/dist/run', 'POST', { batch: b?.code || null });
+    const r = await apiFetch('/api/amz/dist/run', 'POST', { batch: b?.code || null, ids });
     if(r?.error) throw new Error(r.error);
-    toast(r?.done ? `✅ ${r.done} طلب أمازون دخل الدفعة ${r.batch || ''}` : 'مفيش طلبات أمازون جاهزة للتوزيع', r?.done ? 'success' : 'info');
+    $('amzp-modal')?.remove();
+    const miss = ids.length - (r?.done || 0);
+    toast(r?.done ? `✅ ${r.done} طلب أمازون دخل الدفعة ${r.batch || ''}` + (miss > 0 ? ` · ${miss} اتوزّع أو اتغيّر قبلها` : '') : 'الطلبات دي اتوزّعت أو اتغيّرت خلاص', r?.done ? 'success' : 'info');
     await loadOrders(); renderAssignPage();
-  }catch(e){ toast('❌ ' + e.message, 'error'); }
-  finally{ if(btn) btn.disabled = false; }
+  }catch(e){ toast('❌ ' + e.message, 'error'); amzPrevSel(); }
 }
 // 💰 v1335: أوردرات مستنية دفع مقدم / عربون (تاج dep / depN) — بره التوزيع لحد ما العميل يدفع أو يلغي
 let _depT = 0;
