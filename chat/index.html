@@ -47,7 +47,10 @@ body.chat-open #main{display:flex}
 .srch{flex:1;min-width:0;background:var(--side);border-radius:8px;display:flex;align-items:center;gap:8px;padding:0 10px;height:37px}
 .srch svg{flex:none}
 .srch input{border:none;background:none;outline:none;flex:1;min-width:0;width:0;padding:0;font-size:14px;height:100%;text-overflow:ellipsis}
-#box{padding-top:8px}
+#box{padding-top:8px;align-items:stretch}
+/* v47: زراير القوايم المنسدلة */
+.chip.dd{display:inline-flex;align-items:center;gap:4px;padding-inline-end:6px}.chip.dd b{margin:0}.dda{width:18px;height:18px;fill:currentColor;flex:none}
+.ddm button b{margin-inline-start:auto;font-weight:600;color:var(--mu);font-size:13px}.ddm .i{width:20px;text-align:center;flex:none}.ddm .c{width:14px;flex:none;color:var(--g)}.ddm button b+.c{margin:0}.ddm button bdi+.c{margin-inline-start:auto}
 @media (max-width:899px){.lbar{padding-left:6px;padding-right:12px;gap:4px}.lbar h1{font-size:20px;margin-left:6px}.lbar .ic{width:38px}}
 .chips{display:flex;gap:6px;padding:2px 12px 7px;overflow-x:auto;flex:none;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -237,7 +240,6 @@ body.chat-open #main{display:flex}
         <button class="ic" id="b-sel" onclick="S.sel=S.sel?null:new Set();renderTabs();renderList()" aria-label="تحديد"><svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg></button>
         <button class="ic" onclick="openSettings()" aria-label="الإعدادات"><svg viewBox="0 0 24 24"><path d="M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg></button></div>
       <div class="chips" id="box"></div>
-      <div id="lines"></div>
       <div class="chips" id="tabs"></div>
       <div id="bulk"></div>
       <div id="push-nudge"></div>
@@ -367,15 +369,33 @@ async function boot(){
 const F = JSON.parse(localStorage.getItem('laxchat_f') || 'null') || { box:'open', f:'mine', agent:'', ch:'' };
 if(F.f === 'unread') F.f = 'mine';   // التاب اتشال
 function setF(k, v){ F[k] = v; if(k === 'box') S.sel = null; localStorage.setItem('laxchat_f', JSON.stringify(F)); $('list').innerHTML = '<div class="empty">⏳</div>'; loadList().catch(e => toast(e.message)); }
+// 📂 v47: الحالة والمصدر كل واحد زرار بقايمة — المصدر = خط واتساب أو ماسنجر أو إنستجرام
+if(F.ch === 'fb' || F.ch === 'ig') F.line = ''; else F.ch = F.line ? 'wa' : '';
+const srcKey = () => F.ch === 'fb' || F.ch === 'ig' ? F.ch : (F.line || '');
+const DDA = '<svg class="dda" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
+const boxOpts = () => { const c = S.counts || {}; return [['all', 'الكل', (c.open_n || 0) + (c.closed_n || 0)], ['open', 'مفتوحة', c.open_n], ['closed', 'مقفولة', c.closed_n]]; };
+const srcOpts = () => {
+  const c = S.counts || {}, BL = c.by_line || {}, B = c.by_src || { ...BL, fb: c.ch_fb, ig: c.ch_ig };
+  return [['', 'كل الخطوط', Object.values(BL).reduce((a, b) => a + b, 0)],
+    ...(S.lines || []).map(l => [l.n ? String(l.n) : 'main', l.name, B[String(l.n)], `<i class="dot" style="background:${esc(l.color || '#64748b')}"></i>`]),
+    ['fb', 'ماسنجر', B.fb, chIco('fb')], ['ig', 'إنستجرام', B.ig, chIco('ig')]];
+};
+function setSrc(k){ const m = k === 'fb' || k === 'ig'; F.line = m ? '' : k; setF('ch', m ? k : k ? 'wa' : ''); }
+function ddOpen(ev, kind){
+  menuClose();
+  const r = ev.currentTarget.getBoundingClientRect(), src = kind === 'src', cur = src ? srcKey() : F.box;
+  const bg = document.createElement('div'); bg.className = 'menu-bg'; bg.id = 'menu-bg'; bg.onclick = menuClose;
+  const m = document.createElement('div'); m.className = 'menu ddm'; m.id = 'menu';
+  m.innerHTML = (src ? srcOpts() : boxOpts()).map(([k, l, v, ic]) => `<button class="${cur === k ? 'on' : ''}" onclick="menuClose();${src ? `setSrc('${k}')` : `setF('box','${k}')`}"><span class="i">${ic || ''}</span><bdi>${esc(l)}</bdi>${v ? `<b>${v}</b>` : ''}<span class="c">${cur === k ? '✓' : ''}</span></button>`).join('');
+  document.body.append(bg, m);
+  m.style.top = r.bottom + 4 + 'px'; m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8)) + 'px';
+}
 function renderTabs(){
   const c = S.counts || {}, n = v => v ? `<b>${v}</b>` : '';
-  $('box').innerHTML = [['open','مفتوحة',c.open_n],['closed','مقفولة',c.closed_n]].map(([k, l, v]) => `<button class="chip ${F.box === k ? 'on' : ''}" onclick="setF('box','${k}')">${l}${n(v)}</button>`).join('')
-    + `<span class="chip ${F.agent ? 'on' : ''}"><select onchange="setF('agent',this.value)"><option value="">👤 كل الموظفين</option>${S.agents.map(a => `<option value="${esc(a.username)}" ${F.agent === a.username ? 'selected' : ''}>${esc(a.name)}${(c.by_agent || {})[a.username] ? ' (' + c.by_agent[a.username] + ')' : ''}</option>`).join('')}${F.agent && !S.agents.some(a => a.username === F.agent) ? `<option selected value="${esc(F.agent)}">${esc(F.agent)}</option>` : ''}</select></span>`
-    + (c.meta_total || F.ch ? [['','كل القنوات'],['wa','واتساب',c.ch_wa],['fb','ماسنجر',c.ch_fb],['ig','إنستجرام',c.ch_ig]].map(([k, l, v]) => `<button class="chip ${(F.ch || '') === k ? 'on' : ''}" onclick="setF('ch','${k}')">${l}${n(v)}</button>`).join('') : '');
-  const BL = c.by_line || {};
-  const lineChips = (S.lines || []).length > 1 ? `<div class="chips" style="margin:0 0 6px">${[['', 'كل الخطوط', null, Object.values(BL).reduce((a, b) => a + b, 0)], ...S.lines.map(l => [l.n ? String(l.n) : 'main', l.name, l.color, BL[String(l.n)]])]
-      .map(([k, l, col, v]) => `<button class="chip ${(F.line || '') === k ? 'on' : ''}" onclick="setF('line','${k}')">${col ? `<i class="dot" style="background:${esc(col)}"></i>` : ''}<bdi>${esc(l)}</bdi> ${n(v)}</button>`).join('')}</div>` : '';
-  if($('lines')) $('lines').innerHTML = lineChips;
+  const bx = boxOpts().find(x => x[0] === F.box) || boxOpts()[1], sr = srcOpts().find(x => x[0] === srcKey()) || srcOpts()[0];
+  $('box').innerHTML = `<button class="chip dd ${F.box !== 'open' ? 'on' : ''}" aria-haspopup="menu" onclick="ddOpen(event,'box')">${bx[1]}${n(bx[2])}${DDA}</button>`
+    + `<button class="chip dd ${srcKey() ? 'on' : ''}" aria-haspopup="menu" onclick="ddOpen(event,'src')">${sr[3] || ''}<bdi>${esc(sr[1])}</bdi>${n(sr[2])}${DDA}</button>`
+    + `<span class="chip ${F.agent ? 'on' : ''}"><select aria-label="الموظف" onchange="setF('agent',this.value)"><option value="">👤 كل الموظفين</option>${S.agents.map(a => `<option value="${esc(a.username)}" ${F.agent === a.username ? 'selected' : ''}>${esc(a.name)}${(c.by_agent || {})[a.username] ? ' (' + c.by_agent[a.username] + ')' : ''}</option>`).join('')}${F.agent && !S.agents.some(a => a.username === F.agent) ? `<option selected value="${esc(F.agent)}">${esc(F.agent)}</option>` : ''}</select></span>`;
   $('tabs').innerHTML = [['all','الكل'],['unassigned','مش متوزّعة',c.unassigned],['mine','بتاعتي',c.mine],['waiting','مستنية رد']]
     .map(([k, l, v]) => `<button class="chip ${F.f === k ? 'on' : ''}" onclick="setF('f','${k}')">${l}${n(v)}</button>`).join('');
   $('b-sel').style.color = S.sel ? 'var(--g)' : '';
@@ -385,7 +405,7 @@ function renderBulk(){
   const sel = S.sel; if(!sel){ $('bulk').innerHTML = ''; return; }
   const all = S.list.length && S.list.every(x => sel.has(x.wa_id));
   $('bulk').innerHTML = `<div class="bk"><b>${sel.size} محددة</b><button onclick="selAll()">${all ? 'إلغاء الكل' : 'تحديد الكل'}</button><span style="flex:1"></span>
-    ${F.box === 'open' ? `<button onclick="bulk('close')">✅ اقفل</button>` : `<button onclick="bulk('open')">📂 افتح</button>`}<button onclick="bulk('read')">مقروءة</button>
+    ${F.box !== 'closed' ? `<button onclick="bulk('close')">✅ اقفل</button>` : ''}${F.box !== 'open' ? `<button onclick="bulk('open')">📂 افتح</button>` : ''}<button onclick="bulk('read')">مقروءة</button>
     <select onchange="if(this.value!=='—')bulk('assign',this.value==='∅'?null:this.value);this.value='—'"><option value="—">وزّع على…</option><option value="∅">شيل التوزيع</option>${S.agents.map(a => `<option value="${esc(a.username)}">${esc(a.name)}</option>`).join('')}</select>
     <select onchange="if(this.value!=='—')bulk('status',this.value);this.value='—'"><option value="—">الحالة…</option>${(S.statuses || []).map(x => `<option>${esc(x)}</option>`).join('')}</select></div>`;
 }
