@@ -12602,6 +12602,13 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
 </div></div>
 
 
+<!-- ⏸️ v1378: مراجعة طلب مركون وتأكيده -->
+<div class="overlay" id="m-prep-held"><div class="modal" style="width:min(560px,96vw);max-height:88vh;overflow-y:auto">
+  <div class="mhd"><h3>⏸️ طلب مركون <bdi id="ph-no" style="color:var(--accent)"></bdi></h3><button class="xbtn" onclick="closeM('m-prep-held')">✕</button></div>
+  <div id="ph-body" class="mbd"></div>
+  <div class="mft"><button class="btn btn-ghost" onclick="closeM('m-prep-held')">سيبه مركون</button><button class="btn btn-primary" id="ph-ok" onclick="phConfirm()">✅ أكّد إنه اتحضّر</button></div>
+</div></div>
+
 <!-- MERGE ORDERS MODAL -->
 <div class="overlay" id="m-merge-orders"><div class="modal" style="width:min(600px,96vw);max-height:90vh;overflow-y:auto">
   <div class="mhd"><h3>🔗 دمج الطلبات</h3><button class="xbtn" onclick="closeM('m-merge-orders')">✕</button></div>
@@ -13490,7 +13497,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1377';
+const UI_BUILD = 'v1378';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -15816,25 +15823,25 @@ function _prRanges(){
 }
 function prRange(a, b){ $('pr-from-date').value = _prDay(a); $('pr-to-date').value = _prDay(b); loadPreparerReports(); }
 
-async function loadPreparerReports(){
+async function loadPreparerReports(quiet){   // quiet: بعد تأكيد طلب، الجدول بيفضل مكانه لحد ما الجديد ييجي
   const fromEl = $('pr-from-date'), toEl = $('pr-to-date');
   if(!fromEl.value) fromEl.value = _prDefaultFromDate();
   if(!toEl.value) toEl.value = _prDefaultToDate();
   if(fromEl.value > toEl.value){ const x = fromEl.value; fromEl.value = toEl.value; toEl.value = x; }
   _prRanges();
   const n = ++_prSeq, msg = (t, c) => `<div class="card"><div class="card-body" style="text-align:center;padding:30px;color:var(--${c})">${t}</div></div>`;
-  _preparerReportsCache = null; $('pr-preparers-tbody').innerHTML = $('pr-details-tbody').innerHTML = $('pr-details-count').textContent = '';
+  if(!quiet){ _preparerReportsCache = null; $('pr-preparers-tbody').innerHTML = $('pr-details-tbody').innerHTML = $('pr-details-count').textContent = '';
   $('pr-more').style.display = $('pr-note').style.display = 'none';
-  $('pr-summary').innerHTML = msg('⏳ جاري التحميل...', 'muted');
+  $('pr-summary').innerHTML = msg('⏳ جاري التحميل...', 'muted'); }
   try{
     const r = await apiFetch(`/api/preparation/reports?from=${fromEl.value}&to=${toEl.value}`);
     if(n !== _prSeq) return;
     if(!r || r.error) throw new Error((r && r.error) || 'السيرفر مردّش، جرّب تاني');
-    _preparerReportsCache = r; _prShown = 50; renderPreparerReports();
+    _preparerReportsCache = r; if(!quiet) _prShown = 50; renderPreparerReports();
   }catch(e){ if(n === _prSeq) $('pr-summary').innerHTML = msg('❌ ' + escapeHtml(e.message), 'danger'); }
 }
 
-const _prWho = d => d.completedByName || d.startedByName || 'غير معروف';
+const _prWho = d => (d.byHand ? d.startedByName : d.completedByName || d.startedByName) || 'غير معروف';   // المركون اللي أكّده المسؤول بيفضل من شغل المحضّر
 const _prState = d => d.preparationStatus === 'completed' ? 'completed' : d.hold ? 'held' : 'active';
 const _prNorm = v => String(v || '').toLowerCase().replace(/[٠-٩]/g, c => c.charCodeAt(0) - 1632).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064b-\u0652]/g, '');
 // base = البحث والمدة بس (لجدول المحضّرين) · mine = + المحضّر (للمربعات) · rows = + الحالة (للتفاصيل)
@@ -15895,8 +15902,8 @@ function renderPreparerReports(){
   $('pr-more').style.display = rows.length > _prShown ? '' : 'none';
   $('pr-details-tbody').innerHTML = rows.slice(0, _prShown).map(d => {
     const s = _prState(d), miss = s === 'held' && Array.isArray(d.hold.missing) ? d.hold.missing.map(m => `<div><bdi>${escapeHtml(m.n)}× ${escapeHtml(m.name)}</bdi></div>`).join('') : '';
-    const badge = s === 'completed' ? '<span class="badge" style="background:#dcfce7;color:#166534">✅ مكتمل</span>'
-      : s === 'held' ? `<span class="badge" style="background:#fee2e2;color:#991b1b">⏸️ ${d.hold.kind === 'missing' ? 'مركون: صنف ناقص' : 'مركون'}</span>${miss ? `<div style="font-size:10px;color:var(--muted);margin-top:3px">باقي:${miss}</div>` : ''}`
+    const badge = s === 'completed' ? '<span class="badge" style="background:#dcfce7;color:#166534">✅ مكتمل</span>' + (d.byHand ? `<div style="font-size:10px;color:var(--muted);margin-top:3px">أكّده ${escapeHtml(d.completedByName)} من غير سكانر <button class="pr-link" style="font:700 10px Cairo,sans-serif" data-id="${escapeHtml(d.orderId)}" onclick="phUndo(this)">رجّعه</button></div>` : '')
+      : s === 'held' ? `<span class="badge" style="background:#fee2e2;color:#991b1b">⏸️ ${d.hold.kind === 'missing' ? 'مركون: صنف ناقص' : 'مركون'}</span>${miss ? `<div style="font-size:10px;color:var(--muted);margin-top:3px">باقي:${miss}</div>` : ''}<div style="margin-top:6px"><button class="btn btn-primary btn-sm" data-id="${escapeHtml(d.orderId)}" onclick="phOpen(this.dataset.id)">راجع وأكّد</button></div>`
       : '<span class="badge" style="background:#fef3c7;color:#92400e">⏳ بيتحضّر</span>';
     return `<tr>
       <td><button class="pr-link" data-id="${escapeHtml(d.orderId)}" onclick="openOrderHistory(this.dataset.id)" title="سجل الطلب">${escapeHtml(d.orderId)}</button></td>
@@ -15908,6 +15915,36 @@ function renderPreparerReports(){
       <td><strong>${_prFmtMinutes(d.durationMinutes)}</strong></td>
       <td>${badge}</td></tr>`;
   }).join('') || empty(none);
+}
+
+// ── ⏸️ v1378: مراجعة طلب مركون وتأكيده ──
+let _phId = null;
+async function phOpen(id){
+  _phId = id; $('ph-no').textContent = id; $('ph-ok').style.display = 'none';
+  $('ph-body').innerHTML = '<div style="text-align:center;padding:30px;color:var(--muted)">⏳ جاري التحميل...</div>'; openM('m-prep-held');
+  try{
+    const r = await apiFetch('/api/preparation/held?id=' + encodeURIComponent(id)); if(_phId !== id) return;
+    if(!r || r.error) throw new Error((r && r.error) || 'السيرفر مردّش، جرّب تاني');
+    if(r.why){ $('ph-body').innerHTML = `<div style="padding:16px;text-align:center;font-weight:700">${escapeHtml(r.why)}</div>`; return; }
+    const h = r.hold || {}, n = r.missing.reduce((s, x) => s + x.n, 0), items = [...r.order.items].sort((a, b) => (a.done >= a.need) - (b.done >= b.need));
+    $('ph-body').innerHTML = `<div style="font-size:13px;line-height:1.9">${escapeHtml(r.order.customer)}<br><span style="color:var(--muted)">ركنه ${escapeHtml(h.by || 'غير معروف')}${h.at ? '، ' + _prFmtDate(h.at) : ''}${h.kind === 'missing' ? '، السبب: صنف ناقص' : ''}</span></div>
+      <div style="margin:12px 0;padding:10px 12px;border-radius:8px;font-weight:700;${n ? 'background:#fee2e2;color:#991b1b' : 'background:#dcfce7;color:#166534'}">${n ? `القطع اللي مااتسكانتش: ${n} من ${r.order.need}. أكّد بعد ما تتأكد إنها في الكرتونة.` : 'كل القطع اتسكانت، فاضل التأكيد بس.'}</div>
+      ${items.map(i => { const ok = i.done >= i.need; return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)">${i.img ? `<img src="${escapeHtml(i.img)}" loading="lazy" style="width:42px;height:42px;object-fit:contain;background:#fff;border-radius:6px;flex:none">` : '<div style="width:42px;flex:none"></div>'}
+        <div style="flex:1;min-width:0;font-weight:700;font-size:13px"><bdi>${escapeHtml(i.name)}</bdi></div><span class="badge" style="${ok ? 'background:#dcfce7;color:#166534' : 'background:#fee2e2;color:#991b1b'}">${ok ? `✓ ${i.need}` : `اتسكان ${i.done} من ${i.need}`}</span></div>`; }).join('')}
+      <div style="font-size:12px;color:var(--muted);margin-top:12px">التأكيد بيتسجّل باسمك في سجل الطلب، وتقدر ترجع فيه.</div>`;
+    $('ph-ok').disabled = false; $('ph-ok').style.display = '';
+  }catch(e){ if(_phId === id) $('ph-body').innerHTML = `<div style="color:var(--danger);padding:16px;text-align:center">❌ ${escapeHtml(e.message)}</div>`; }
+}
+async function phConfirm(){
+  const id = _phId; $('ph-ok').disabled = true;
+  try{ const r = await apiFetch('/api/preparation/held/confirm', 'POST', { id }); if(!r || r.error) throw new Error((r && r.error) || 'السيرفر مردّش، جرّب تاني'); toast(`✅ طلب ${id} اتأكد باسمك`, 'success'); closeM('m-prep-held'); loadPreparerReports(true); }
+  catch(e){ toast('❌ ' + e.message, 'error'); phOpen(id); }
+}
+async function phUndo(btn){
+  btn.disabled = true;
+  try{ const r = await apiFetch('/api/preparation/batch/manual', 'POST', { id: btn.dataset.id, undo: true }); if(!r || r.error) throw new Error((r && r.error) || 'السيرفر مردّش، جرّب تاني'); toast('التأكيد اترجع فيه', 'success'); }
+  catch(e){ toast('❌ ' + e.message, 'error'); }
+  loadPreparerReports(true);
 }
 
 function _prFmtMinutes(mins){
@@ -15929,10 +15966,10 @@ function _prFmtDate(ts){
 function exportPreparerReportsCsv(){
   const rows0 = _preparerReportsCache ? _prData().rows : [];
   if(!rows0.length) return toast('مفيش بيانات للتصدير', 'error');
-  const headers = ['رقم الطلب', 'Shopify ID', 'العميل', 'التليفون', 'الإجمالي', 'المحضّر', 'ابتدأ', 'خلص', 'المدة (دقيقة)', 'الحالة'];
+  const headers = ['رقم الطلب', 'Shopify ID', 'العميل', 'التليفون', 'الإجمالي', 'المحضّر', 'ابتدأ', 'خلص', 'المدة (دقيقة)', 'الحالة', 'أكّده من غير سكانر'];
   const at = t => t ? new Date(t).toLocaleString('en-GB',{timeZone:'Africa/Cairo'}) : '';
   const rows = rows0.map(d => [d.orderId, d.shopifyId || '', d.customerName || '', d.phone || '', d.total || 0, _prWho(d), at(d.startedAt), at(d.completedAt),
-    d.durationMinutes != null ? d.durationMinutes.toFixed(2) : '', { completed:'مكتمل', active:'بيتحضّر', held:'مركون' }[_prState(d)]]);
+    d.durationMinutes != null ? d.durationMinutes.toFixed(2) : '', { completed:'مكتمل', active:'بيتحضّر', held:'مركون' }[_prState(d)], d.byHand ? d.completedByName : '']);
   const csv = '\ufeff' + [headers, ...rows].map(r => r.map(c => { const s = String(c ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' })), a = document.createElement('a');
   a.href = url; a.download = `preparer-reports-${$('pr-from-date').value}-to-${$('pr-to-date').value}.csv`; a.click();
