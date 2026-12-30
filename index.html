@@ -13537,7 +13537,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1388';
+const UI_BUILD = 'v1390';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -48861,13 +48861,12 @@ function gjRender(){
       </div>
     </div>
     <div class="card" style="padding:12px 14px;margin-bottom:10px">
-      <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b>📦 الأصناف</b><span style="font-size:11px;color:var(--muted)">اكتب أول حروف الصنف وهيطلعلك من أصنافك</span></div>
-      <datalist id="gj-cat">${_gj.d.items.map(x => `<option value="${escapeHtml(x.name)}">${escapeHtml(String(x.price))} ج</option>`).join('')}</datalist>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><b>📦 الأصناف</b><span style="font-size:11px;color:var(--muted)">اكتب حرفين من اسم الصنف أو الـ SKU وهيطلعلك من أصنافك المحفوظة ومن منتجات الموقع</span></div>
       <table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr style="color:var(--muted);font-size:11px"><th style="text-align:right">الصنف</th><th>الوحدة</th><th>الكمية</th><th>السعر</th><th>ض</th><th>خصم</th><th></th></tr></thead><tbody>
       ${I.items.map((it, i) => `<tr>
-        <td><input class="form-input" list="gj-cat" style="min-width:150px" value="${escapeHtml(it.name)}" onchange="gjPick(${i}, this.value)" oninput="_gj.inv.items[${i}].name=this.value;gjPrev()"></td>
+        <td><input class="form-input" id="gj-nm-${i}" autocomplete="off" placeholder="اسم / SKU / باركود" style="min-width:150px" value="${escapeHtml(it.name)}" onfocus="gjSug(${i}, this)" oninput="_gj.inv.items[${i}].name=this.value;_gj.inv.items[${i}].code='';gjPrev();gjSug(${i}, this)" onkeydown="gjSugKey(event)" onblur="gjSugHide()"></td>
         <td><input class="form-input" style="width:64px" value="${escapeHtml(it.unit || '')}" oninput="_gj.inv.items[${i}].unit=this.value;gjPrev()"></td>
-        <td><input class="form-input" type="number" min="0" step="any" style="width:62px;font-family:Roboto" value="${it.qty}" oninput="_gj.inv.items[${i}].qty=this.value;gjPrev()"></td>
+        <td><input class="form-input" id="gj-qty-${i}" type="number" min="0" step="any" style="width:62px;font-family:Roboto" value="${it.qty}" oninput="_gj.inv.items[${i}].qty=this.value;gjPrev()"></td>
         <td><input class="form-input" type="number" min="0" step="any" style="width:80px;font-family:Roboto" value="${it.price}" oninput="_gj.inv.items[${i}].price=this.value;gjPrev()"></td>
         <td><select class="form-input" style="width:66px" onchange="_gj.inv.items[${i}].tax=this.value;gjPrev()">${_gjTaxOpts(it.tax)}</select></td>
         <td><input class="form-input" type="number" min="0" step="any" style="width:60px;font-family:Roboto" value="${it.disc || 0}" oninput="_gj.inv.items[${i}].disc=this.value;gjPrev()"></td>
@@ -48917,9 +48916,60 @@ function _gjSet(path, v){
   if(root === 'co') gjSave();
   gjPrev();
 }
-function gjPick(i, name){
-  const x = _gj.d.items.find(z => z.name === name); const it = _gj.inv.items[i]; it.name = name;
-  if(x){ it.unit = x.unit || ''; it.price = x.price; it.tax = x.tax; it.code = x.code || ''; gjRender(); } else gjPrev();
+// 🔎 v1390: اقتراحات الصنف وانت بتكتب — المحفوظ الأول وبعده منتجات الموقع (السعر = البيع − نسبة التكلفة، زي العشوائي)
+const _gjs = { i:-1, inp:null, L:[], at:0, t:null, seq:0 };
+const _gjCost = p => Math.max(1, Math.round((Number(p) || 0) * (1 - (Number(_gj.d.company.costPct ?? 20) || 0) / 100)));
+function gjSugHide(){ clearTimeout(_gjs.t); _gjs.seq++; _gjs.L = []; _gjs.inp = null; const b = document.getElementById('gj-sug'); if(b) b.style.display = 'none'; }
+function gjSug(i, inp){
+  clearTimeout(_gjs.t); const seq = ++_gjs.seq, q = inp.value.trim();
+  if(q.length < 2 || _gj.inv.items[i]?.code){ gjSugHide(); return; }
+  _gjs.i = i; _gjs.inp = inp; _gjs.at = 0;
+  const words = q.toLowerCase().split(/\s+/);
+  const saved = _gj.d.items.filter(x => { const n = (x.name + ' ' + (x.code || '')).toLowerCase(); return words.every(w => n.includes(w)); }).slice(0, 8)
+    .map(x => ({ name:x.name, code:x.code || '', unit:x.unit || '', price:x.price, tax:x.tax, saved:true }));
+  _gjs.L = saved; _gjSugDraw('⏳ بيدوّر في منتجات الموقع…');
+  _gjs.t = setTimeout(async () => {
+    let r; try{ r = await apiFetch('/api/inventory/search?limit=20&q=' + encodeURIComponent(q), 'GET'); }catch(e){ r = { error:e.message }; }
+    if(seq !== _gjs.seq) return;
+    const have = new Set(saved.map(x => x.name));
+    const site = (r?.results || []).map(v => ({ name:(v.product_title || '') + (v.variant_title && !/^default title$/i.test(v.variant_title) ? ' — ' + v.variant_title : ''),
+      code:v.sku || v.barcode || '', unit:'قطعة', price:Number(v.price) > 0 ? _gjCost(v.price) : 0, sale:Number(v.price) || 0 })).filter(x => x.name && !have.has(x.name));
+    _gjs.L = [...saved, ...site];
+    _gjSugDraw(!r || r.error ? '❌ ' + (r?.error || 'مفيش رد') : _gjs.L.length ? '' : 'مفيش نتايج — كمّل كتابة الاسم عادي');
+  }, 250);
+}
+function _gjSugDraw(msg){
+  let b = document.getElementById('gj-sug');
+  if(!b){ b = document.createElement('div'); b.id = 'gj-sug'; b.dir = 'rtl';
+    b.style.cssText = 'position:fixed;z-index:9000;background:var(--card,#fff);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);overflow-y:auto;font-size:12.5px';
+    b.onmousedown = e => { e.preventDefault(); const k = e.target.closest('[data-k]'); if(k) gjSugPick(Number(k.dataset.k)); };
+    document.body.appendChild(b);
+    window.addEventListener('scroll', _gjSugPos, true); window.addEventListener('resize', _gjSugPos); }
+  b.innerHTML = _gjs.L.map((x, k) => `<div data-k="${k}" style="padding:7px 10px;border-bottom:1px solid var(--border);cursor:pointer;${k === _gjs.at ? 'background:var(--elev,#eef2ff)' : ''}"><div style="font-weight:700">${x.saved ? '💾 ' : ''}${escapeHtml(x.name)}</div>
+    <div style="color:var(--muted);font-size:11px">${x.code ? escapeHtml(x.code) + ' · ' : ''}${escapeHtml(String(x.price))} ج${x.sale ? ` (بيع ${escapeHtml(String(x.sale))})` : ''}</div></div>`).join('') + (msg ? `<div style="padding:8px 10px;color:var(--muted)">${escapeHtml(msg)}</div>` : '');
+  b.style.display = 'block'; _gjSugPos();
+}
+function _gjSugPos(){
+  const b = document.getElementById('gj-sug'), inp = _gjs.inp; if(!b || !inp || b.style.display === 'none') return;
+  if(!inp.isConnected || !inp.offsetParent){ gjSugHide(); return; }
+  const r = inp.getBoundingClientRect(), w = Math.min(Math.max(r.width, 320), innerWidth - 16), below = innerHeight - r.bottom - 12, up = below < 200 && r.top > below;
+  b.style.width = w + 'px'; b.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+  b.style.maxHeight = Math.max(120, Math.min(300, up ? r.top - 12 : below)) + 'px';
+  b.style.top = up ? 'auto' : r.bottom + 4 + 'px'; b.style.bottom = up ? innerHeight - r.top + 4 + 'px' : 'auto';
+}
+function gjSugKey(e){
+  if(e.key === 'Escape'){ gjSugHide(); return; }
+  if(!_gjs.L.length) return;
+  if(e.key === 'Enter'){ e.preventDefault(); gjSugPick(_gjs.at); return; }
+  if(e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault(); const b = document.getElementById('gj-sug'), n = _gjs.L.length, mark = c => { const el = b.querySelector(`[data-k="${_gjs.at}"]`); if(el){ el.style.background = c; if(c) el.scrollIntoView({ block:'nearest' }); } };
+  mark(''); _gjs.at = (_gjs.at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; mark('var(--elev,#eef2ff)');
+}
+function gjSugPick(k){
+  const x = _gjs.L[k], i = _gjs.i, it = _gj.inv.items[i]; if(!x || !it) return;
+  Object.assign(it, { name:x.name, code:x.code, unit:x.unit, price:x.price }); if(x.saved) it.tax = x.tax;
+  gjSugHide(); gjRender();
+  const q = document.getElementById('gj-qty-' + i); if(q){ q.focus(); q.select(); }
 }
 async function gjRandom(){
   const n = Math.max(1, Math.min(50, parseInt(_gj.rndN || 3) || 3)), pct = Number(_gj.d.company.costPct ?? 20) || 0;
