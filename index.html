@@ -4289,6 +4289,7 @@ tr:hover td{background:#fafbff}
           <button class="chip" onclick="taskSetFilter('sent',this)">📤 صادر مني</button>
           <button class="chip" onclick="taskSetFilter('shared',this)">👁️ متابع</button>
           <button class="chip" onclick="taskSetFilter('all',this)">📋 الكل</button>
+          <button class="chip" id="tsk-tab-auto" style="display:none" onclick="taskSetFilter('auto',this)">🤖 الأوتوماتيك</button>
         </div>
         <select id="tasks-status-filter" onchange="loadTasks()" style="font-family:Cairo,sans-serif;padding:5px 10px;border:1px solid var(--border);border-radius:7px;font-size:12px;margin-right:10px">
           <option value="">كل الحالات</option>
@@ -4304,6 +4305,14 @@ tr:hover td{background:#fafbff}
     </div>
 
     <div id="tasks-list"></div>
+  </div>
+
+  <!-- 🤖 v1394: متابعة أوتوماتيك جديدة / تعديل -->
+  <div id="m-auto-task" class="modal-overlay" style="display:none">
+    <div class="modal" style="max-width:600px">
+      <div class="modal-header"><h3 id="atk-head" style="margin:0">🤖 متابعة أوتوماتيك</h3><button class="modal-close" onclick="closeM('m-auto-task')">×</button></div>
+      <div class="modal-body" style="padding:14px 16px;display:grid;gap:12px" id="atk-form"></div>
+    </div>
   </div>
 
   <!-- 🆕 v295: TASK CREATE/EDIT MODAL -->
@@ -13549,7 +13558,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1393';
+const UI_BUILD = 'v1394';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -26518,12 +26527,15 @@ function _allUsernames(){
 function _userDisplayName(username){
   if (!username) return '-';
   if (username === 'admin') return 'المدير';
+  if (username === '__auto') return '🤖 أوتوماتيك';
   const u = (sysUsers || []).find(x => x.username === username);
   return u?.name || username;
 }
 
 async function loadTasks(){
   if (!API_URL) return;
+  if ($('tsk-tab-auto')) $('tsk-tab-auto').style.display = currentUser?.username === 'admin' ? '' : 'none';
+  if (_tasksFilter === 'auto') return atkLoad();
   const status = document.getElementById('tasks-status-filter')?.value || '';
   try {
     const url = '/api/tasks?filter=' + _tasksFilter + (status ? '&status=' + status : '');
@@ -26570,6 +26582,7 @@ function renderTasksList(){
 
   const cont = document.getElementById('tasks-list');
   if (!cont) return;
+  if (_tasksFilter === 'auto') return atkDraw();
   if (!list.length) {
     cont.innerHTML = `<div class="card"><div class="card-body" style="text-align:center;padding:40px">
       <div style="font-size:48px;opacity:.3">📋</div>
@@ -26588,6 +26601,7 @@ function renderTasksList(){
     const dueStr = t.due_date ? new Date(t.due_date).toLocaleDateString('ar-EG-u-nu-latn') + ' ' + new Date(t.due_date).toLocaleTimeString('ar-EG-u-nu-latn',{hour:'2-digit',minute:'2-digit'}) : '';
     const createdStr = new Date(t.created_at).toLocaleDateString('ar-EG-u-nu-latn');
     const sharedCount = (t.shared_with || []).filter(Boolean).length;
+    if (t.auto_rule_id) return atkCard(t);
 
     return `
       <div class="card" style="margin-bottom:8px;cursor:pointer;${dueOverdue ? 'border-color:var(--danger);' : ''}" onclick="openTaskDetail(${t.id})">
@@ -26742,6 +26756,7 @@ async function openTaskDetail(id){
 
 function renderTaskDetail(data){
   const t = data.task;
+  if (t.auto_rule_id) return atkDetail(data);
   const comments = data.comments || [];
   const attachments = data.attachments || [];
   const shares = data.shares || [];
@@ -26907,6 +26922,149 @@ async function downloadTaskAttachment(taskId, attId, filename){
     link.href = url; link.download = filename || a.filename || 'file'; link.click();
     URL.revokeObjectURL(url);
   } catch(e) { toast('❌ ' + e.message); }
+}
+
+// ============================================================
+// 🤖 v1394: التاسكات الأوتوماتيك — كارت وتفاصيل الموظف، وشاشة المدير (مين يتابع إيه + سجل الأسبوع)
+// ============================================================
+const _ATK_DAYS = [[6,'السبت'],[0,'الأحد'],[1,'الاثنين'],[2,'الثلاثاء'],[3,'الأربعاء'],[4,'الخميس'],[5,'الجمعة']];
+let _atk = null, _atkEdit = null;
+const _atkState = t => t.status === 'completed' ? ['✅ اتراجعت', '#15803d'] : t.auto_missed ? ['⚠️ فاتت من غير تأكيد', '#b91c1c'] : t.status === 'cancelled' ? ['ملغية', '#64748b'] : ['⏳ مستنية مراجعة', '#b45309'];
+const _atkNum = t => t.auto_count == null ? '' : t.status === 'completed' && t.auto_left != null ? `كان ${t.auto_count}، فضل ${t.auto_left}` : `${t.auto_count} وقت ما نزلت`;
+const _atkOpen = t => t.status !== 'completed' && t.status !== 'cancelled';
+
+function atkCard(t){
+  const [st, col] = _atkState(t), open = _atkOpen(t), day = new Date(t.created_at).toLocaleDateString('ar-EG-u-nu-latn', { weekday:'long', day:'numeric', month:'numeric' });
+  return `<div class="card" style="margin-bottom:8px;cursor:pointer;${open ? 'border-inline-start:4px solid #b45309' : 'opacity:.75'}" onclick="openTaskDetail(${t.id})">
+    <div class="card-body" style="padding:12px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div style="flex:1 1 220px;min-width:0">
+        <div style="font-weight:700;font-size:14px">🤖 ${escapeHtml(t.title)}</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;display:flex;gap:4px 14px;flex-wrap:wrap">
+          <span style="color:${col};font-weight:700">${st}</span>${_atkNum(t) ? `<span>${_atkNum(t)}</span>` : ''}<span>${day}</span>
+          ${t.assigned_to !== _tasksMe ? `<span>👤 ${escapeHtml(_userDisplayName(t.assigned_to))}</span>` : ''}${t.comments_count > 0 ? `<span>💬 ${t.comments_count}</span>` : ''}
+        </div>
+      </div>
+      ${open ? '<button class="btn btn-primary btn-sm">راجع وأكّد</button>' : ''}
+    </div></div>`;
+}
+
+async function atkDetail(data){
+  const t = data.task, open = _atkOpen(t), [st, col] = _atkState(t), e = escapeHtml;
+  $('task-detail-title').textContent = '🤖 ' + t.title;
+  $('task-detail-content').innerHTML = `
+    <div style="display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;margin-bottom:12px"><strong style="color:${col}">${st}</strong><span>👤 ${e(_userDisplayName(t.assigned_to))}</span>${_atkNum(t) ? `<span>${_atkNum(t)}</span>` : ''}
+      ${t.completed_at ? `<span>اتأكدت ${new Date(t.completed_at).toLocaleString('ar-EG-u-nu-latn')}</span>` : ''}</div>
+    ${t.description ? `<div style="background:var(--bg);padding:10px 12px;border-radius:8px;margin-bottom:12px;font-size:13px;white-space:pre-wrap;line-height:1.6">${e(t.description)}</div>` : ''}
+    <div id="atk-live" data-id="${t.id}" style="margin-bottom:12px">${open && t.auto_count != null ? '<div style="color:var(--muted);font-size:13px;padding:10px">⏳ بنجيب القايمة...</div>' : ''}</div>
+    ${(data.comments || []).map(c => `<div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:13px"><strong>${e(_userDisplayName(c.author))}</strong> <span style="white-space:pre-wrap">${e(c.body)}</span></div>`).join('')}
+    ${open ? `<label for="atk-note" style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">ملاحظة للمدير (اختياري)</label>
+      <textarea id="atk-note" class="form-input" rows="2" placeholder="مثال: كلمت بوسطة على 3 شحنات" style="font-family:Cairo,sans-serif"></textarea>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px">
+      <button class="btn btn-ghost" id="atk-go" style="display:none"></button>
+      ${open ? `<button class="btn btn-primary" id="atk-ok" onclick="atkConfirm(${t.id})">✅ راجعتها وبأكّد</button>` : ''}
+    </div>`;
+  const go = (page, tab) => { const b = $('atk-go'), nav = page && document.querySelector(`.ni[data-p="${page}"]`); if(!b || !nav || !canPage(page)) return;
+    b.textContent = 'افتح «' + (nav.querySelector('.ni-label')?.textContent || page) + '»'; b.style.display = '';
+    b.onclick = () => { closeM('m-task-detail'); if(page === 'bosta-track' && tab) _bstTab = tab; goPage(nav, page); }; };
+  go(t.auto_page);
+  if(!open || t.auto_count == null) return;
+  const r = await apiFetch(`/api/tasks/${t.id}/live`).catch(x => ({ error:x.message })), box = $('atk-live');
+  if(!box || box.dataset.id !== String(t.id)) return;   // اتفتح تاسك تاني
+  if(!r || r.error){ box.innerHTML = `<div style="color:var(--danger);font-size:13px;padding:10px">❌ القايمة ماجتش: ${e(r?.error || 'السيرفر مش بيرد')}</div>`; return; }
+  go(r.page, r.tab);
+  const L = r.items || [];
+  box.innerHTML = `<div style="font-weight:700;font-size:14px;margin-bottom:6px">${r.count ? `دلوقتي ${r.count}` : '✅ مفيش حاجة فاضلة دلوقتي'}</div>
+    ${r.no_access ? '<div style="font-size:12px;color:var(--muted)">التفاصيل محتاجة صلاحية الصفحة بتاعتها — اطلبها من المدير</div>' : ''}
+    ${L.length ? `<div style="max-height:300px;overflow:auto;border:1px solid var(--border);border-radius:8px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      ${L.map(x => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:7px 10px;font-weight:700;white-space:nowrap"><bdi>${e(x.ref)}</bdi></td><td style="padding:7px 10px">${e(x.who)}</td><td style="padding:7px 10px;color:var(--muted)">${e(x.info)}</td>
+        <td style="padding:7px 10px;white-space:nowrap;color:var(--muted)">${x.at ? new Date(x.at).toLocaleDateString('ar-EG-u-nu-latn') : ''}</td></tr>`).join('')}</table></div>
+      ${r.count > L.length ? `<div style="font-size:12px;color:var(--muted);margin-top:4px">أول ${L.length}، والباقي في الصفحة</div>` : ''}` : ''}`;
+}
+async function atkConfirm(id){
+  const b = $('atk-ok'); b.disabled = true;
+  const r = await apiFetch(`/api/tasks/${id}/confirm`, 'POST', { note:$('atk-note')?.value || '' }).catch(x => ({ error:x.message }));
+  if(!r || r.error){ b.disabled = false; toast('❌ ' + escapeHtml(r?.error || 'السيرفر مش بيرد')); return; }
+  toast('✅ اتأكدت'); closeM('m-task-detail'); loadTasks(); refreshTasksBadge();
+}
+
+async function atkLoad(){
+  if(!_atk) $('tasks-list').innerHTML = '<div class="card"><div class="card-body" style="text-align:center;padding:30px">⏳ جاري التحميل...</div></div>';
+  const r = await apiFetch('/api/auto-tasks').catch(x => ({ error:x.message }));
+  if(_tasksFilter !== 'auto') return;
+  if(!r?.ok){ $('tasks-list').innerHTML = `<div class="card"><div class="card-body" style="text-align:center;color:var(--danger)">❌ ${escapeHtml(r?.error || 'السيرفر مش بيرد')}</div></div>`; return; }
+  _atk = r; atkDraw();
+}
+const _atkName = u => _atk.users.find(x => x.username === u)?.name || u;
+const _atkLacks = (u, page) => { const x = _atk.users.find(y => y.username === u); return x && page && x.pages.length && !x.pages.includes(page); };
+function atkWarn(users, page){
+  const noT = users.filter(u => _atkLacks(u, 'tasks')).map(_atkName), noP = users.filter(u => _atkLacks(u, page)).map(_atkName), e = escapeHtml, nm = PAGE_T[page] || page;
+  return (noT.length ? `<div style="color:#b91c1c;font-size:12px">⚠️ ${e(noT.join('، '))}: مش شايفين صفحة «التاسكات». افتحهالهم من المستخدمين</div>` : '') + (noP.length ? `<div style="color:#b45309;font-size:12px">⚠️ ${e(noP.join('، '))}: مالهمش صلاحية «${e(nm)}»، فهيشوفوا العدد من غير التفاصيل</div>` : '');
+}
+function atkDraw(){
+  if(!_atk) return;
+  const e = escapeHtml, K = Object.fromEntries(_atk.kinds.map(k => [k.kind, k]));
+  const days = d => d.length === 7 ? 'كل يوم' : _ATK_DAYS.filter(x => d.includes(x[0])).map(x => x[1]).join('، ');
+  const rules = _atk.rules.map(r => { const k = K[r.kind] || {}, td = _atk.log.filter(t => t.auto_rule_id === r.id && t.day === _atk.today);
+    return `<div class="card" style="margin-bottom:8px;${r.active ? '' : 'opacity:.6'}"><div class="card-body" style="padding:12px 14px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+      <div style="flex:1 1 260px;min-width:0;display:grid;gap:4px"><div style="font-weight:700;font-size:14px">${e(r.title)} ${r.active ? '' : '(متوقفة)'}</div>
+        <div style="font-size:12px;color:var(--muted)">${days(r.days)} الساعة ${r.hour}:00${r.min_days == null ? '' : r.kind === 'expiry' ? ` · باقي ${r.min_days} يوم أو أقل` : ` · عدّى عليها ${r.min_days} يوم`}</div>
+        <div style="font-size:13px;display:flex;gap:4px 14px;flex-wrap:wrap">${r.users.map(u => { const t = td.find(x => x.assigned_to === u), s = t && _atkState(t); return `<span>👤 <strong>${e(_atkName(u))}</strong> <span style="color:${s ? s[1] : 'var(--muted)'}">${s ? s[0] : 'مانزلتش النهارده'}</span></span>`; }).join('')}</div>
+        ${k.error ? `<div style="color:#b91c1c;font-size:12px">❌ مصدرها مش شغال: ${e(k.error)}</div>` : ''}${atkWarn(r.users, r.page)}</div>
+      <button class="btn btn-ghost btn-sm" onclick="atkForm(${r.id})">✏️ تعديل</button></div></div>`; }).join('');
+  const by = {}; _atk.log.forEach(t => { const x = by[t.assigned_to] ||= { n:0, ok:0, miss:0 }; x.n++; if(t.status === 'completed') x.ok++; else if(t.auto_missed) x.miss++; });
+  const td = (h, s = '') => `<td style="padding:8px 10px;${s}">${h}</td>`;
+  $('tasks-list').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 10px"><h3 style="margin:0;font-size:16px">مين بيتابع إيه</h3><button class="btn btn-primary btn-sm" onclick="atkForm()">➕ متابعة جديدة</button></div>
+    ${rules || '<div class="card"><div class="card-body" style="text-align:center;padding:30px">لسه مفيش متابعات. دوس «متابعة جديدة»، اختار النوع والموظف، والتاسك هينزله لوحده كل يوم.</div></div>'}
+    ${_atk.log.length ? `<h3 style="margin:18px 0 10px;font-size:16px">آخر 7 أيام</h3>
+    <div class="card" style="margin-bottom:10px"><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:start;color:var(--muted)">${['الموظف', 'نزله', 'أكّد', 'فاتت'].map(h => `<th style="padding:8px 10px;text-align:start">${h}</th>`).join('')}</tr>
+      ${Object.entries(by).map(([u, x]) => `<tr style="border-top:1px solid var(--border)">${td(`<strong>${e(_atkName(u))}</strong>`)}${td(x.n)}${td(x.ok)}${td(x.miss, x.miss ? 'color:#b91c1c;font-weight:700' : '')}</tr>`).join('')}</table></div></div>
+    <div class="card"><div style="overflow:auto;max-height:420px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      ${_atk.log.map(t => { const s = _atkState(t); return `<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="openTaskDetail(${t.id})">${td(e(t.day.slice(8) + '/' + t.day.slice(5, 7)), 'white-space:nowrap')}${td(e(_atkName(t.assigned_to)))}${td(e(t.title))}${td(s[0], `color:${s[1]};white-space:nowrap`)}${td(_atkNum(t), 'color:var(--muted);white-space:nowrap')}</tr>`; }).join('')}</table></div></div>` : ''}`;
+}
+function atkForm(id){
+  const r = id ? _atk.rules.find(x => x.id === id) : null, e = escapeHtml, groups = [...new Set(_atk.kinds.map(k => k.group))];
+  _atkEdit = r ? { ...r } : { kind:'bosta_lost', users:[], days:[6,0,1,2,3,4], hour:9, active:true };
+  $('atk-head').textContent = r ? '✏️ تعديل المتابعة' : '🤖 متابعة جديدة';
+  const lb = (f, t) => `<label for="${f}" style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">${t}</label>`;
+  const chk = (c, v, t, on) => `<label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;cursor:pointer"><input type="checkbox" class="${c}" value="${e(v)}" ${on ? 'checked' : ''} onchange="atkHint()"> ${e(t)}</label>`;
+  $('atk-form').innerHTML = `
+    <div>${lb('atk-kind', 'يتابع إيه؟')}<select id="atk-kind" class="form-input" onchange="atkKind()">${groups.map(g => `<optgroup label="${e(g)}">${_atk.kinds.filter(k => k.group === g).map(k => `<option value="${k.kind}" ${k.kind === _atkEdit.kind ? 'selected' : ''}>${e(k.title)}${k.count != null ? ` (دلوقتي ${k.count})` : ''}</option>`).join('')}</optgroup>`).join('')}</select></div>
+    <div id="atk-title-w">${lb('atk-title', 'المراجعة المطلوبة')}<input id="atk-title" class="form-input" maxlength="200" placeholder="مثال: راجع تقييمات جوجل ورد عليها"></div>
+    <div id="atk-page-w">${lb('atk-page', 'الصفحة اللي يفتحها (اختياري)')}<select id="atk-page" class="form-input" onchange="atkHint()"><option value="">من غير صفحة</option>${[...document.querySelectorAll('.sb-nav .nav-group .ni[data-p]')].map(n => `<option value="${e(n.dataset.p)}" ${n.dataset.p === _atkEdit.page ? 'selected' : ''}>${e(n.querySelector('.ni-label')?.textContent || n.dataset.p)}</option>`).join('')}</select></div>
+    <div><div style="font-size:12px;font-weight:700;margin-bottom:4px">الموظف</div><div style="display:flex;flex-wrap:wrap;gap:6px">${_atk.users.map(u => chk('atk-u', u.username, u.name || u.username, _atkEdit.users.includes(u.username))).join('')}</div></div>
+    <div id="atk-hint"></div>
+    <div><div style="font-size:12px;font-weight:700;margin-bottom:4px">الأيام</div><div style="display:flex;flex-wrap:wrap;gap:6px">${_ATK_DAYS.map(d => chk('atk-d', d[0], d[1], _atkEdit.days.includes(d[0]))).join('')}</div></div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:1 1 160px">${lb('atk-hour', 'تنزل الساعة')}<select id="atk-hour" class="form-input">${Array.from({ length:24 }, (_, h) => `<option value="${h}" ${h === _atkEdit.hour ? 'selected' : ''}>${h % 12 || 12} ${h < 12 ? 'صباحًا' : 'مساءً'}</option>`).join('')}</select></div>
+      <div id="atk-min-w" style="flex:1 1 160px"><label for="atk-min" id="atk-min-l" style="display:block;font-size:12px;font-weight:700;margin-bottom:4px"></label><input id="atk-min" type="number" min="0" max="365" class="form-input"></div></div>
+    <div>${lb('atk-desc', 'تعليمات للموظف (اختياري)')}<textarea id="atk-desc" class="form-input" rows="2" maxlength="1000" style="font-family:Cairo,sans-serif"></textarea></div>
+    ${r ? `<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="atk-active" ${r.active ? 'checked' : ''}> شغالة</label>` : ''}
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${r ? `<button class="btn btn-ghost" style="color:var(--danger);margin-inline-end:auto" onclick="atkDel(${r.id})">🗑️ حذف</button>` : ''}<button class="btn btn-ghost" onclick="closeM('m-auto-task')">إلغاء</button><button class="btn btn-primary" id="atk-save" onclick="atkSave()">💾 حفظ</button></div>`;
+  $('atk-title').value = _atkEdit.title || ''; $('atk-desc').value = _atkEdit.note || '';
+  atkKind(true); openM('m-auto-task');
+}
+const _atkSel = c => [...document.querySelectorAll('#atk-form .' + c + ':checked')].map(x => x.value);
+function atkKind(first){
+  const k = _atk.kinds.find(x => x.kind === $('atk-kind').value), cu = k.kind === 'custom';
+  $('atk-title-w').style.display = $('atk-page-w').style.display = cu ? '' : 'none';
+  $('atk-min-w').style.display = k.days == null ? 'none' : '';
+  $('atk-min-l').textContent = k.kind === 'expiry' ? 'باقي على الانتهاء (أيام) أو أقل' : 'عدّى عليها كام يوم؟';
+  $('atk-min').value = first && _atkEdit.kind === k.kind && _atkEdit.min_days != null ? _atkEdit.min_days : k.days ?? '';
+  atkHint();
+}
+function atkHint(){ const k = _atk.kinds.find(x => x.kind === $('atk-kind').value); $('atk-hint').innerHTML = atkWarn(_atkSel('atk-u'), k.kind === 'custom' ? $('atk-page').value : k.page); }
+async function atkSave(){
+  const kind = $('atk-kind').value, b = $('atk-save'); b.disabled = true;
+  const r = await apiFetch('/api/auto-tasks', 'POST', { id:_atkEdit.id, kind, title:kind === 'custom' ? $('atk-title').value : '', page:$('atk-page').value, users:_atkSel('atk-u'), days:_atkSel('atk-d').map(Number), hour:Number($('atk-hour').value), min_days:$('atk-min').value, note:$('atk-desc').value, active:$('atk-active') ? $('atk-active').checked : true }).catch(x => ({ error:x.message }));
+  b.disabled = false;
+  if(!r?.ok){ toast('❌ ' + escapeHtml(r?.error || 'السيرفر مش بيرد')); return; }
+  closeM('m-auto-task'); toast(r.error_now ? '⚠️ اتحفظت بس مصدرها مش شغال دلوقتي' : r.created ? `✅ اتحفظت ونزلت لـ ${r.created}` : '✅ اتحفظت'); atkLoad(); refreshTasksBadge();
+}
+async function atkDel(id){
+  if(!confirm('تحذف المتابعة دي؟ مش هتنزل تاني، والسجل القديم بيفضل.')) return;
+  const r = await apiFetch('/api/auto-tasks/' + id, 'DELETE').catch(x => ({ error:x.message }));
+  if(!r?.ok){ toast('❌ ' + escapeHtml(r?.error || 'السيرفر مش بيرد')); return; }
+  closeM('m-auto-task'); toast('✅ اتحذفت'); atkLoad(); refreshTasksBadge();
 }
 
 // ============================================================
@@ -27157,6 +27315,10 @@ async function refreshTasksBadge(){
     const r = await apiFetch('/api/tasks-summary');
     const el = document.getElementById('nb-tasks');
     if (el) el.textContent = r?.inbox_open || '';
+    if (r?.auto_open && canPage('tasks')) {   // 🤖 v1394: تنبيه مرة في اليوم
+      const k = 'at_seen_' + (currentUser?.username || ''), d = new Date().toDateString();
+      if (localStorage.getItem(k) !== d) { localStorage.setItem(k, d); toast(`🤖 عندك ${r.auto_open} مراجعة النهارده — افتح «التاسكات»`); }
+    }
   } catch(e) {}
 }
 
