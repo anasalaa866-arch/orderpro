@@ -3561,6 +3561,13 @@ tr:hover td{background:#fafbff}
       <div id="amz-st" style="margin-top:10px;font-size:13px"></div>
     </div>
     <div class="card" style="padding:14px;margin-top:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="font-weight:800">🩺 صحة الحساب</div>
+        <a class="btn btn-sm" href="https://sellercentral.amazon.eg/performance/dashboard" target="_blank" rel="noopener">افتحها على Seller Central</a>
+      </div>
+      <div id="amz-ah" style="margin-top:10px;font-size:13px"></div>
+    </div>
+    <div class="card" style="padding:14px;margin-top:12px">
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <span id="amz-f" style="display:flex;gap:6px;flex-wrap:wrap"></span>
         <input id="amz-q" placeholder="🔍 رقم الأوردر / SKU / ASIN / اسم الصنف" style="flex:1;min-width:200px" onkeydown="if(event.key==='Enter')amzOrders()">
@@ -13537,7 +13544,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1388';
+const UI_BUILD = 'v1389';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -83252,7 +83259,34 @@ async function amzLoad(){
         <span style="color:${c.unmapped ? '#b91c1c' : 'inherit'};cursor:pointer;text-decoration:underline" onclick="goPage(document.querySelector('.ni[data-p=amz-items]'),'amz-items')">🔗 ${c.unmapped || 0} SKU مش متربط</span>${c.attn ? `<span style="color:#b91c1c;font-weight:800">⚠️ ${c.attn} محتاج تدخل</span>` : ''}${c.ret_wait ? `<span style="color:#b45309;font-weight:800">↩️ ${c.ret_wait} مستني يرجع المخزن</span>` : ''}<span>🛍️ إنشاء أوردرات شوبيفاي: ${r.so_on ? '✅ شغال' : '⏸️ مقفول'}</span>
         <span>🕒 آخر سحب: ${_amzD(s.last_ok)}</span>${r.busy ? '<span>⏳ بيسحب دلوقتي...</span>' : ''}${r.on ? '' : '<span style="color:#b91c1c">⏸️ السحب الأوتوماتيك واقف</span>'}</div>
       ${s.last_error ? `<div style="color:#b91c1c;margin-top:6px">⚠️ آخر خطأ (${_amzD(s.last_error_at)}): ${escapeHtml(s.last_error)}</div>` : ''}`;
-  amzOrders(); amzProfit();
+  amzHealth(); amzOrders(); amzProfit();
+}
+// 🩺 v1389: صحة حساب أمازون — آخر قراءة يومية والفرق عن اللي قبلها (قراءة بس)
+async function amzHealth(){
+  const el = $('amz-ah'); if(!el) return;
+  const r = await apiFetch('/api/amz/account-health');
+  if(!r || !r.ok){ el.innerHTML = escapeHtml(r?.error || 'فشل'); return; }
+  const c = r.latest || r.trial, d = r.latest?.diff, e = escapeHtml, bad = '#b91c1c', good = '#15803d';
+  const err = r.error ? `<div style="color:${bad};margin-top:8px">⚠️ آخر محاولة (${_amzD(r.error_at)}): ${e(r.error)}</div>` : '';
+  if(!c){ el.innerHTML = `<div style="color:var(--muted)">${r.pending ? '⏳ التقرير اتطلب من أمازون ولسه بيتجهز' : 'لسه مفيش قراءة'}</div>${err}`; return; }
+  // up = الزيادة حاجة كويسة (التقييم والتتبع)، وإلا الزيادة وحشة
+  const ch = (v, up, u = '') => v == null ? '' : v === 0 ? '<span style="color:var(--muted);font-size:12px">زي ما هو</span>' : `<span style="font-size:12px;font-weight:800;color:${(v > 0) === !!up ? good : bad}">${v > 0 ? '▲ زاد' : '▼ قل'} ${Math.abs(v)}${u}</span>`;
+  const tile = (l, v, x, sub, col) => `<div style="border:1px solid var(--border,#e5e7eb);border-radius:10px;padding:10px 12px"><div style="font-size:12px;color:var(--muted)">${l}</div><div style="font-size:20px;font-weight:800;color:${col || 'inherit'}">${v}</div><div>${x}</div>${sub ? `<div style="font-size:11px;color:var(--muted)">${sub}</div>` : ''}</div>`;
+  const ST = { GREAT:'✅ سليم', WARNED:'⚠️ عليه تحذير' }, AC = { NORMAL:'✅ شغال عادي', AT_RISK:'⚠️ مهدد', DEACTIVATED:'⛔ موقوف', SUSPENDED:'⛔ موقوف' };
+  const stT = ST[c.status] || e(c.status || '—'), prev = r.latest ? r.previous : null;
+  const chg = (a, b, M) => prev && b && a !== b ? `<span style="font-size:12px;font-weight:800;color:${bad}">كانت ${M[b] || e(b)}</span>` : '';
+  const tiles = [tile('التقييم (AHR)', c.score ?? stT, ch(d?.score, true), c.score == null ? 'أمازون مابتبعتش الرقم في التقرير' : stT),
+    tile('حالة الحساب', AC[c.account_status] || e(c.account_status || '—'), chg(c.account_status, prev?.account_status, AC) + (c.status !== prev?.status ? chg(c.status, prev?.status, ST) : '')),
+    tile('إجمالي المخالفات', c.total, ch(d?.total, false), '', c.total ? bad : good)];
+  const dt = Object.entries(r.rate_labels || {}).filter(([k]) => c.rates?.[k]).map(([k, l]) => { const x = c.rates[k], up = k === 'tracking';
+    return tile(e(l), x.pct == null ? '—' : x.pct + '%', ch(d?.rates?.[k], up, '%'), `${x.of != null ? `${x.count ?? 0} من ${x.of}` : ''}${x.target != null ? ` · المطلوب ${up ? 'فوق' : 'تحت'} ${x.target}%` : ''}`, x.status === 'BAD' ? bad : ''); });
+  const V = Object.entries(c.violations || {}).sort((a, b) => b[1] - a[1]), row = ([k, n]) => `<tr><td>${e(r.labels?.[k] || k)}</td><td style="font-weight:800;color:${n ? bad : 'inherit'}">${n}</td><td>${ch(d?.violations?.[k], false)}</td></tr>`;
+  const grid = L => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px">${L.join('')}</div>`;
+  el.innerHTML = `<div style="color:var(--muted)">${r.latest ? `قراءة يوم <span style="font-weight:800">${e(c.day)}</span>${prev ? ` مقارنة بيوم <span style="font-weight:800">${e(prev.day)}</span>` : ' — أول قراءة، المقارنة من بكرة'}` : `🧪 قراءة تجريبية ${_amzD(c.at)}`}${r.on ? '' : ' · ⏸️ القراءة اليومية مقفولة'}</div>${err}
+    ${d?.worse?.length ? `<div style="background:#fef2f2;color:${bad};border-radius:8px;padding:8px 10px;margin-top:8px;font-weight:700">${d.worse.map(x => '• ' + e(x)).join('<br>')}</div>` : ''}
+    ${grid(tiles)}${grid(dt)}
+    <table class="tbl" style="width:100%;font-size:13px;margin-top:10px"><thead><tr><th>نوع المخالفة</th><th>العدد</th><th>الفرق</th></tr></thead><tbody>${V.map(row).join('')}</tbody></table>
+    <div style="font-size:12px;color:var(--muted);margin-top:6px">التقرير بيجيب أعداد بس، من غير أسماء المنتجات. التفاصيل على Seller Central.</div>`;
 }
 async function amzSync(b){
   if(b) b.disabled = true;
