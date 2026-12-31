@@ -82641,7 +82641,7 @@ async function phOpen(){
          style="border:2px dashed var(--border);border-radius:12px;padding:22px 16px;text-align:center;cursor:pointer;margin-bottom:12px">
       <div style="font-size:32px">📸</div>
       <div style="font-weight:800">صوّر الأصناف أو اختار صورها</div>
-      <div style="font-size:12px;color:var(--muted);margin-top:4px;line-height:1.8">صورة لكل صنف، يبان فيها وش العبوة والباركود. تقدر تختار كذا صورة مرة واحدة</div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;line-height:1.8">صورة لكل صنف، يبان فيها وش العبوة والباركود. وبعدها اكتب باركود كل صنف أو اضربه بالماسح</div>
     </div>
     <input type="file" id="ph-file" accept="image/jpeg,image/png,image/webp" multiple style="display:none" onchange="phUpload(this.files);this.value=''">
     <div id="ph-note" style="font-size:12.5px;color:var(--muted);margin-bottom:8px"></div>
@@ -82689,11 +82689,24 @@ async function phLoad(){
   if(!r){
     if(!s.list.length) $('ph-list').innerHTML = '❌ ' + escapeHtml(_errText(_apiLastErr, 'السيرفر مش بيرد'));
   }else if(!_phBusy){
-    // اللي الموظف كتبه مايتمسحش: الكارت بيتبدّل بس لو حالته اتغيّرت
-    s.list = r.photos.map(p => { const o = _phGet(p.id); return o && o.status === p.status && (o.touched || o.kind === p.kind) ? o : { ...p, price: '', cost: '', use_img: p.has_front, dirty: true }; });
+    const a = document.activeElement, at = a?.dataset?.k === 'barcode' && a.closest('#ph-list > div')?.id;
+    s.list = r.photos.map(p => phMerge(_phGet(p.id), p));
     phRender();
+    if(at && document.activeElement !== a) document.querySelector(`#${at} [data-k=barcode]`)?.focus();   // الكارت اتبدّل وهو بيكتب
   }
   if(!r || s.list.some(p => p.status === 'reading')) _phTimer = setTimeout(phLoad, 4000);
+}
+
+// اللي الموظف كتبه مايتمسحش: من السيرفر بناخد الحالة والتحذيرات بس، والكارت بيترسم تاني لو فيه جديد
+function phMerge(o, p){
+  if(!o) return { ...p, saved: p.barcode, price: '', cost: '', use_img: p.has_front, dirty: true };
+  const typing = o.barcode !== o.saved;   // لسه بيكتب ومااتحفظش
+  const base = o.status === p.status && o.kind !== undefined ? { ...p, fresh: o.fresh || p.fresh, price: o.price, cost: o.cost, use_img: o.use_img, turn: o.turn } : { ...p, price: '', cost: '', use_img: p.has_front };
+  if(o.forced && p.kind !== 'match' && p.status === 'ready') Object.assign(base, { kind: o.kind, product: o.product, reason: '', sure: true, forced: true });
+  const n = { ...base, barcode: typing ? o.barcode : p.barcode, saved: typing ? o.saved : p.barcode, err: o.err, codeok: o.codeok && o.barcode === p.barcode };
+  const key = q => JSON.stringify([q.status, q.kind, q.product?.variant_id, q.warn, q.check, q.error]);
+  n.dirty = o.dirty || key(o) !== key(n);
+  return n;
 }
 
 function phRender(){
@@ -82742,18 +82755,20 @@ function phCard(p){
     <div class="ph-img"><img alt="" title="افتح الصورة الأصلية" onclick="phFull(${p.id})">${p.kind === 'new' && p.has_front ? `<label><input type="checkbox" ${p.use_img ? 'checked' : ''} onchange="_phGet(${p.id}).use_img=this.checked"> صورة المنتج</label><button class="btn btn-ghost btn-xs" onclick="phTurn(${p.id})">↻ لفّها</button>` : ''}</div>
     <div class="si-main">${chip || ''}${p.err ? `<div class="si-warn" style="color:#dc2626">❌ ${x(p.err)}</div>` : ''}${(p.warn || []).map(w => `<div class="si-warn">⚠️ ${x(w)}</div>`).join('')}${main}</div></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px">${foot}</div></div>`;
+  const code = `<div style="margin-top:8px;max-width:260px"><label style="font-size:11.5px;font-weight:800">الباركود * <span style="font-weight:400;color:var(--muted)">اكتبه أو اضربه بالماسح</span></label>
+    <input class="form-input" data-k="barcode" dir="ltr" inputmode="numeric" autocomplete="off" value="${x(p.barcode || '')}" style="width:100%;font-weight:800;border-color:${p.barcode && !p.check ? '' : '#f59e0b'}" oninput="phSet(${p.id},'barcode',this)" onchange="phCode(${p.id})" onkeydown="if(event.key==='Enter')this.blur()"></div>
+    ${p.check && !p.codeok ? `<div class="si-warn" style="color:#dc2626">⚠️ ${x(p.check)}. راجعه على العبوة <button class="btn btn-ghost btn-xs" onclick="phCodeOk(${p.id})">✔️ اللي كتبته صح</button></div>` : ''}`;
   const chip = (t, c) => `<span class="si-chip" style="background:${c}1a;color:${c}">${t}</span>`;
-  if(p.status === 'reading') return wrap('', '<div style="font-size:12.5px;color:var(--muted);margin-top:6px">بتاخد حوالي دقيقة</div>', chip('🤖 كلود بيقرا الصورة', '#2563eb'), del);
+  if(p.status === 'reading') return wrap('', '<div style="font-size:12.5px;color:var(--muted);margin-top:6px">بتاخد حوالي دقيقة. اكتب الباركود لحد ما تخلص</div>' + code, chip('🤖 كلود بيقرا الصورة', '#2563eb'), del);
   if(p.status === 'error') return wrap('ask', `<div class="si-warn" style="color:#dc2626">${x(p.error || '')}</div>`, chip('❌ ماتقرتش', '#dc2626'), `<button class="btn btn-primary btn-xs" onclick="phRetry(${p.id})">🔄 اقرا تاني</button>${del}`);
   const prod = p.product && `<div style="display:flex;gap:9px;align-items:center;margin-top:6px">${_poThumb(p.product, 44)}<div><div style="font-weight:700;font-size:13px">${x([p.product.title, p.product.variant].filter(Boolean).join(' - '))}</div><div style="font-size:11.5px;color:var(--muted);font-family:Roboto,sans-serif">${x(p.product.sku)}</div></div></div>`;
-  if(p.kind === 'match') return wrap('', prod, chip('✅ متسجّل عندنا بالفعل', '#16a34a'), `<button class="btn btn-primary btn-xs" onclick="phDone(${p.id},'match')">👌 تمام، شيله من القايمة</button>`);
+  if(p.kind === 'match') return wrap('', prod + code, chip('✅ متسجّل عندنا بالفعل', '#16a34a'), `<button class="btn btn-primary btn-xs" onclick="phDone(${p.id},'match')">👌 تمام، شيله من القايمة</button>`);
   const why = p.reason ? `<div style="font-size:11.5px;color:#5c524d;margin-top:3px">🤖 ${p.sure ? '' : '<b style="color:#b45309">مش متأكد:</b> '}${x(p.reason)}</div>` : '';
   const inp = (k, lb, o = {}) => `<div ${o.wide ? 'style="grid-column:1/-1"' : ''}><label>${lb}</label><input class="form-input" data-k="${k}" value="${x(String((o.top ? p[k] : f[k]) ?? ''))}" ${o.list ? `list="${o.list}"` : ''} ${o.attr || ''} oninput="phSet(${p.id},'${k}',this)" onchange="phFix(${p.id},'${k}',this)"></div>`;
-  const code = inp('barcode', 'الباركود *', { top: 1, attr: 'dir="ltr" inputmode="numeric"' });
-  if(p.kind === 'existing') return wrap('ask', prod + why + `<div class="si-grid">${code}</div>`, chip('🏷️ موجود بباركود جديد', '#2563eb'),
+  if(p.kind === 'existing') return wrap('ask', prod + why + code, chip('🏷️ موجود بباركود جديد', '#2563eb'),
     `<button class="btn btn-primary btn-xs" onclick="phBarcode(${p.id})">🏷️ ضيف الباركود على الصنف ده</button><button class="btn btn-ghost btn-xs" onclick="phAsNew(${p.id})">🆕 لأ، ده صنف جديد</button>${del}`);
-  return wrap(p.warn.length || !p.sure ? 'ask' : '', why + `<div class="si-grid">
-      ${inp('title', 'اسم المنتج *', { wide: 1, attr: 'dir="ltr"' })}${code}${inp('vendor', 'البراند *', { list: 'np-vendors' })}
+  return wrap(p.warn.length || !p.sure ? 'ask' : '', why + code + `<div class="si-grid">
+      ${inp('title', 'اسم المنتج *', { wide: 1, attr: 'dir="ltr"' })}${inp('vendor', 'البراند *', { list: 'np-vendors' })}
       ${inp('product_type', 'النوع', { list: 'np-types' })}${inp('cat_tag', 'الكاتيجوري (اختياري)', { list: 'np-t-cat' })}${inp('sub_tag', 'الساب كاتيجوري (اختياري)', { list: 'np-t-sub' })}
       ${inp('cost', 'التكلفة (اختياري)', { top: 1, attr: 'inputmode="decimal"' })}${inp('price', 'سعر البيع *', { top: 1, attr: 'inputmode="decimal" style="border-color:#f59e0b;font-weight:800"' })}</div>
       <div class="ph-hint">${phHint(p)}</div>`, chip('🆕 صنف جديد', '#d97706'),
@@ -82765,21 +82780,30 @@ function phHint(p){
   const out = (c > 0 && p.ratio ? b(Math.ceil(c * p.ratio / 5) * 5, 'مقترح من التكلفة') : '') + (p.near || []).map(n => b(Number(n.price), escapeHtml(n.title))).join('');
   return out ? `<div style="font-size:11px;color:var(--muted);margin-top:7px">أسعار تساعدك، دوس على السعر عشان يتحط:</div>${out}` : '';
 }
-function phPrice(id, v){ const p = _phGet(id); p.price = String(v); p.touched = true; const e = document.querySelector(`#ph-${id} [data-k=price]`); if(e) e.value = v; phFoot(); }
+function phPrice(id, v){ const p = _phGet(id); p.price = String(v); const e = document.querySelector(`#ph-${id} [data-k=price]`); if(e) e.value = v; phFoot(); }
 function phSet(id, k, el){
   const p = _phGet(id); if(!p) return;
-  p.touched = true;
   if(k === 'barcode' || k === 'cost' || k === 'price') p[k] = el.value.trim(); else p.fresh[k] = el.value;
   if(k === 'cost'){ const h = document.querySelector(`#ph-${id} .ph-hint`); if(h) h.innerHTML = phHint(p); }
   phFoot();
 }
+// الباركود بيتحفظ على السيرفر أول ما يخلص كتابة، والسيرفر بيقارنه بالصورة وبالأصناف اللي عندنا
+async function phCode(id){
+  const p = _phGet(id); if(!p) return;
+  const v = p.barcode, r = await apiFetch(`/api/products/photos/${id}/barcode`, 'POST', { barcode: v }), q = _phGet(id);
+  if(!q) return;
+  if(!r){ q.err = 'الباركود ماتحفظش: ' + _errText(_apiLastErr, 'جرّب تاني'); return phDraw(q); }
+  if(q.barcode === v){ q.barcode = q.saved = r.barcode; q.codeok = false; q.err = ''; q.dirty = true; }
+  phLoad();
+}
+function phCodeOk(id){ const p = _phGet(id); p.codeok = true; phDraw(p); }
 function phFix(id, k, el){
   const p = _phGet(id); if(!p || !(k in (p.fresh || {}))) return;
   const v = el.value.trim();
   p.fresh[k] = el.value = k === 'title' ? _titleCase(v) : _tcSnap(v, k === 'vendor' ? _npMeta?.vendors : k === 'product_type' ? _npMeta?.product_types : _npMeta?.tags);
 }
 function phTurn(id){ const p = _phGet(id); p.turn = (p.turn + 90) % 360; phImg(p); }
-function phAsNew(id){ const p = _phGet(id); Object.assign(p, { kind: 'new', product: null, touched: true, reason: '', err: '' }); phDraw(p); }
+function phAsNew(id){ const p = _phGet(id); Object.assign(p, { kind: 'new', product: null, forced: true, reason: '', err: '' }); phDraw(p); }
 function phFind(id){
   const b = document.querySelector(`#ph-${id} .ph-find`); if(!b) return;
   if(b.innerHTML){ b.innerHTML = ''; return; }
@@ -82799,7 +82823,7 @@ function phSearch(id, q){
 }
 function phPick(id, key){
   const v = _argTake(key), p = _phGet(id); if(!v || !p) return;
-  Object.assign(p, { kind: 'existing', touched: true, sure: true, reason: '', err: '', product: { variant_id: String(v.variant_id), title: v.product_title, variant: v.variant_title && v.variant_title !== 'Default Title' ? v.variant_title : '', sku: v.sku || '', image_url: v.image_url || '' } });
+  Object.assign(p, { kind: 'existing', forced: true, sure: true, reason: '', err: '', product: { variant_id: String(v.variant_id), title: v.product_title, variant: v.variant_title && v.variant_title !== 'Default Title' ? v.variant_title : '', sku: v.sku || '', image_url: v.image_url || '' } });
   phDraw(p);
 }
 async function phDel(id){
@@ -82816,12 +82840,13 @@ async function phDone(id, result, vid){
   return r;
 }
 
-const _phCodeOk = c => /^[0-9A-Za-z-]{4,}$/.test(c || '');
+const _phCodeBad = p => !_phCodeFmt(p.barcode) ? 'اكتب الباركود' : p.barcode !== p.saved ? 'الباركود لسه بيتحفظ' : p.check && !p.codeok ? 'راجع الباركود' : '';
+const _phCodeFmt = c => /^[0-9A-Za-z-]{4,}$/.test(c || '');
 function phMiss(p){
   const f = p.fresh || {}, price = parseFloat(p.price), cost = parseFloat(p.cost), m = [];
   if(!String(f.title || '').trim()) m.push('ناقص الاسم');
   if(!String(f.vendor || '').trim()) m.push('ناقص البراند');
-  if(!_phCodeOk(p.barcode)) m.push('الباركود ناقص أو مش مظبوط');
+  const cb = _phCodeBad(p); if(cb) m.push(cb);
   if(!(price > 0)) m.push('ناقص سعر البيع');
   else if(cost > 0 && price <= cost) m.push('سعر البيع أقل من التكلفة أو قدّها');
   return m.join(' · ');
@@ -82864,7 +82889,7 @@ function phOne(id){ const p = _phGet(id); if(p) phRun([p]); }
 function phAll(){ phRun(_ph.list.filter(p => p.kind === 'new' && !phMiss(p))); }
 async function phBarcode(id){
   const p = _phGet(id); if(!p || _phBusy) return;
-  if(!_phCodeOk(p.barcode)){ p.err = 'الباركود ناقص أو مش مظبوط'; return phDraw(p); }
+  p.err = _phCodeBad(p); if(p.err) return phDraw(p);
   _phBusy = true;
   const r = await apiFetch(`/api/products/${p.product.variant_id}/add-barcode`, 'POST', { barcode: p.barcode, notes: 'من صورة الصنف' });
   _phBusy = false;
