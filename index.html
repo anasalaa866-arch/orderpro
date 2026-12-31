@@ -13558,7 +13558,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1394';
+const UI_BUILD = 'v1395';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -14452,7 +14452,8 @@ function _dropQueuedFor(method, path){
 function addToOfflineQueue(path, method, body){
   // ما تحفظش GET requests
   if(method==='GET') return;
-  if(_NO_REPLAY.some(p => path.startsWith(p))){
+  // 📨 v1395: رسالة العميل اللي فشلت بترجع للموظف يبعتها بإيده، مش تتبعت لوحدها بعدين
+  if(_NO_REPLAY.some(p => path.startsWith(p)) || /^\/api\/wa\/conversations\/[^/]+\/send$/.test(path)){
     console.warn('[v618] مش هيتعاد إرساله تلقائياً:', path);
     return;
   }
@@ -51361,8 +51362,19 @@ function _waaRestockText(x){ return `أخبار حلوة يا فندم 🎉 «${
 async function waaRestockMsg(id){ const x = (_waa.d?.restock || []).find(r => r.id === id); if(!x) return; _waaPut(_waaRestockText(x)); }
 async function waaRestockDone(id){ await apiFetch('/api/wa/actions/' + _wai.cur + '/restock/' + id + '/done', 'POST', {}); waaLoad(); }
 // 💳 v1357: نص بيتبعت على طول (لينك الدفع) — لنفس المحادثة اللي الزرار اتداس فيها، من غير ما يمسح اللي مكتوب
+// 📨 v1395: نفس محاولة الإرسال ليها مفتاح ثابت لحد ما السيرفر يرد، فلو النت قطع ودوست تاني العميل ماتوصلوش مرتين
+const _waSendKeys = new Map();
+async function _waSendOnce(id, body){
+  const sig = JSON.stringify([id, body.text || '', body.reply_to || '', !!body.ready, body.media ? [body.media.filename, body.media.b64.length] : 0]);
+  let k = _waSendKeys.get(sig);
+  if(!k || Date.now() - k.at > 600000) k = { id:Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12).padEnd(10, '0') };
+  k.at = Date.now(); _waSendKeys.set(sig, k);
+  const r = await apiFetch('/api/wa/conversations/' + id + '/send', 'POST', { ...body, client_key:k.id });
+  if(r?.ok) _waSendKeys.delete(sig);
+  return r;
+}
 async function _waaSend(id, text){
-  let r = await apiFetch('/api/wa/conversations/' + id + '/send', 'POST', { text });
+  let r = await _waSendOnce(id, { text });
   if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;
   if(r?.ok){
     const msg = r.message;
@@ -51501,7 +51513,7 @@ async function _waiReplSend(waId, order, text){
     const rr = await apiFetch('/api/orders/' + encodeURIComponent(order) + '/recreate-paid', 'POST', {});
     if(!rr?.ok) return toast('❌ ' + err(rr, 'الأوردر البديل ماتعملش'), 'warn', 7000);
     const old = String(order).replace(/^SH-/, ''), nn = String(rr.name).replace('#', '');
-    const r = await apiFetch('/api/wa/conversations/' + waId + '/send', 'POST', { text:text.split(old).join(nn), ready:true });
+    const r = await _waSendOnce(waId, { text:text.split(old).join(nn), ready:true });
     if(!r?.ok) return toast(`⚠️ اتعمل أوردر بديل ${nn} بس الرسالة ماتبعتتش: ${err(r, 'الإرسال فشل')}`, 'warn', 9000);
     if(_wai.cur === waId){
       if(r.message && !_wai.msgs.find(x => x.id === r.message.id)){ _wai.msgs.push(r.message); _wai.lastId = Math.max(_wai.lastId, r.message.id); }
@@ -51707,7 +51719,7 @@ async function waiSend(force){
     if(_wai.replyTo?.wamid) body.reply_to = _wai.replyTo.wamid;
     if(force) body.force = true;
     if(_wai.readySend && _wai.ready) body.ready = true;
-    let r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/send', 'POST', body);
+    let r = await _waSendOnce(_wai.cur, body);
     if(!r && _apiLastErr?.data && /\/send$/.test(_apiLastErr.path || '')) r = _apiLastErr.data;   // 🔒 v1091: 409 (مقفولة على موظف/عدّى 24 ساعة) بقى بيوصل
     if(r?.code === 'cancelled' && body.ready){   // 🚫 v1349: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع
       _wai.busy = false; if(btn) btn.disabled = false;
