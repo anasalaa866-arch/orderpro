@@ -6536,9 +6536,9 @@ tr:hover td{background:#fdfaf6}
 <div class="page" id="page-profit">
   <div class="card" style="margin-bottom:14px">
     <div style="padding:12px 14px;border-bottom:1px solid var(--border)">
-      <div style="font-weight:800">📊 الربح الإجمالي (إيراد − تكلفة البضاعة)</div>
+      <div style="font-weight:800">📊 الربح الإجمالي والمصاريف وصافي الربح</div>
       <div style="font-size:12px;color:var(--muted);margin-top:3px">
-        الإيراد صافي (من غير الملغي/المرتجع/المدمج) والتكلفة = كمية × <b>تكلفة الصنف وقت البيع</b> (متوسط التكلفة ساعتها)، فتغيير التكلفة بعد كده مابيغيّرش ربح الفترات اللي فاتت. <strong>ده ربح إجمالي مش صافي</strong> — مفيش شحن مدفوع ولا رواتب ولا عمولات منصات.
+        الإيراد صافي (من غير الملغي/المرتجع/المدمج) والتكلفة = كمية × <b>تكلفة الصنف وقت البيع</b> (متوسط التكلفة ساعتها)، فتغيير التكلفة بعد كده مابيغيّرش ربح الفترات اللي فاتت. المصاريف بتتقري من <b>زوهو بوكس</b> بتاريخ تسجيلها هناك، وبتتخصم من الربح الإجمالي عشان يطلع <b>صافي الربح</b>.
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
         <label style="font-size:12px">من <input type="date" id="gp-from" class="form-input" value="2026-07-01" style="width:auto"></label>
@@ -13569,7 +13569,7 @@ const PAGE_T={'order-mail':'📧 إيميلات الأوردرات','noon':'🟡
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1401';
+const UI_BUILD = 'v1403';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -76188,8 +76188,72 @@ async function profitLoad(){
         </tr>`).join('')}</tbody></table>`);
       ($('gp-dl')||{}).style.display = 'inline-block';
     }
-    out.innerHTML = lines.join('');
+    out.innerHTML = '<div id="gp-exp" style="margin-bottom:12px"></div>' + lines.join('');
+    pexpLoad(from, to);
   }catch(e){ out.innerHTML = `<span style="color:#dc2626">❌ ${escapeHtml(e.message||'خطأ')}</span>`; }
+}
+
+// 💸 v1403: المصاريف من زوهو بوكس (قراية بس) وصافي الربح — أول قراية للفترة بتاخد حوالي دقيقة فبنسأل السيرفر كل كام ثانية
+let _pexp = null, _pexpRun = 0;
+// apiFetch بيرجّع null في أي فشل — هنا بنرجّع سبب السيرفر، وnet = الشبكة نفسها وقعت
+async function pexpApi(path, method, body){
+  _apiLastErr = null; let r = null; try{ r = await apiFetch(path, method || 'GET', body || null); }catch(e){}
+  if(r) return r;
+  const e = _apiLastErr && _apiLastErr.path === path ? _apiLastErr : null;
+  return { error: (e && e.http && e.msg) || 'السيرفر مش بيرد', net: !(e && e.http) };
+}
+async function pexpLoad(from, to, fresh){
+  const run = ++_pexpRun, box = () => run === _pexpRun ? $('gp-exp') : null;
+  const fail = m => { const b = box(); if(b) b.innerHTML = `<div style="padding:10px 12px;border:1px solid #dc2626;border-radius:10px;color:#dc2626">❌ المصاريف ماتقرتش من زوهو، فصافي الربح مش محسوب: ${escapeHtml(m)} <button class="btn btn-sm" onclick="pexpLoad('${from}','${to}')">جرّب تاني</button></div>`; };
+  let q = fresh ? '&fresh=1' : '', misses = 0;
+  while(box()){
+    const r = await pexpApi(`/api/reports/profit-expenses?from=${from}&to=${to}${q}`);
+    if(!box()) return;
+    if(r.net && ++misses < 4){ await new Promise(ok => setTimeout(ok, 3000)); continue; }
+    if(r.error) return fail(String(r.error));
+    q = ''; misses = 0;
+    if(!r.running){ _pexp = r; return pexpRender(); }
+    box().innerHTML = `<div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px">⏳ بنقرا المصاريف من زوهو${r.total ? ` — <b style="font-family:Roboto">${r.done} / ${r.total}</b> حساب` : ''} · أول مرة للفترة بتاخد حوالي دقيقة</div>`;
+    await new Promise(ok => setTimeout(ok, 2500));
+  }
+}
+function pexpRender(){
+  const b = $('gp-exp'), r = _pexp; if(!b || !r || !_gp) return;
+  const total = r.accounts.filter(a => a.counted).reduce((s, a) => s + a.total, 0), net = _gp.grossProfit - total;
+  const pct = _gp.revenue > 0 ? Math.round(net / _gp.revenue * 1000) / 10 : 0, col = net >= 0 ? '#16a34a' : '#dc2626';
+  const card = (l, v, c) => `<div style="flex:1;min-width:150px;border:1px solid var(--border);border-radius:10px;padding:10px 12px"><div style="font-size:11px;color:var(--muted)">${l}</div><div style="font-size:19px;font-weight:900;color:${c}">${v}</div></div>`;
+  b.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap">
+      ${card('الربح الإجمالي', _gpMoney(_gp.grossProfit), '#16a34a')}${card('− المصاريف من زوهو', _gpMoney(total), '#dc2626')}${card('= صافي الربح', _gpMoney(net), col)}${card('نسبة الصافي من الإيراد', pct + '%', col)}
+    </div>
+    ${r.pending && r.pending.count ? `<div style="margin-top:8px;padding:8px 12px;border:1px solid #d97706;border-radius:10px;font-size:12px">⚠️ لسه <b>${r.pending.count.toLocaleString('en-US')}</b> حركة منصرف في الخزنة بقيمة <b>${_gpMoney(r.pending.amount)}</b> مانزلتش زوهو، فمش محسوبة هنا.</div>` : ''}
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px"><b>💸 المصاريف بالحساب</b>
+      <span style="font-size:11px;color:var(--muted)">اتقرت ${new Date(r.at).toLocaleString('en-GB', { timeZone:'Africa/Cairo', day:'numeric', month:'numeric', hour:'2-digit', minute:'2-digit' })} · شيل العلامة من أي حساب مش عايزه يتخصم</span>
+      <button class="btn btn-sm" style="margin-inline-start:auto" onclick="pexpLoad('${r.from}','${r.to}',true)">🔄 اقرا من زوهو تاني</button></div>
+    ${r.accounts.length ? `<div style="overflow-x:auto"><table style="width:100%;font-size:13px;border-collapse:collapse;margin-top:4px">
+      <thead><tr style="border-bottom:2px solid var(--border)"><th style="padding:5px;width:40px">يتخصم</th><th style="text-align:right;padding:5px">الحساب</th><th>حركات</th><th>المبلغ</th><th>من المصاريف</th></tr></thead>
+      <tbody>${r.accounts.map((a, i) => `<tr style="border-bottom:1px solid var(--border);${a.counted ? '' : 'opacity:.55'}">
+        <td style="text-align:center"><input type="checkbox" ${a.counted ? 'checked' : ''} onchange="pexpCount(${i},this)"></td>
+        <td style="padding:6px 5px;cursor:pointer" onclick="pexpTx(${i})">▸ ${escapeHtml(a.name)}${a.type === 'cost_of_goods_sold' ? ' <span style="font-size:11px;color:var(--muted)">(تكلفة بضاعة، متخصومة فوق أصلاً)</span>' : ''}</td>
+        <td style="text-align:center">${a.count.toLocaleString('en-US')}</td><td style="text-align:center;font-weight:700">${_gpMoney(a.total)}</td>
+        <td style="text-align:center">${a.counted && total > 0 ? Math.round(a.total / total * 1000) / 10 + '%' : '—'}</td></tr>
+        <tr id="pexp-tx-${i}" style="display:none"><td></td><td colspan="4" style="padding:4px 5px 12px"></td></tr>`).join('')}</tbody></table></div>`
+      : '<div style="margin-top:6px;color:var(--muted)">مفيش أي مصروف متسجل في زوهو في الفترة دي</div>'}`;
+}
+async function pexpCount(i, el){
+  const a = _pexp.accounts[i], on = el.checked; el.disabled = true;
+  const r = await pexpApi('/api/reports/profit-expenses/counted', 'POST', { account: a.id, counted: on });
+  if(r.error) toast('❌ ماتحفظش: ' + r.error); else a.counted = on;
+  pexpRender();
+}
+async function pexpTx(i){
+  const row = $('pexp-tx-' + i), a = _pexp.accounts[i]; if(!row) return;
+  if(row.style.display !== 'none'){ row.style.display = 'none'; return; }
+  const td = row.lastElementChild; row.style.display = ''; td.textContent = '⏳';
+  const r = await pexpApi(`/api/reports/profit-expenses/tx?from=${_pexp.from}&to=${_pexp.to}&account=${encodeURIComponent(a.id)}`);
+  if(r.error){ td.innerHTML = `<span style="color:#dc2626">❌ ${escapeHtml(String(r.error))}</span>`; return; }
+  td.innerHTML = `${r.count > r.tx.length ? `<div style="font-size:11px;color:var(--muted)">أكبر ${r.tx.length} حركة من ${r.count.toLocaleString('en-US')}</div>` : ''}<table style="width:100%;font-size:12px;border-collapse:collapse"><tbody>${r.tx.map(t => `<tr style="border-bottom:1px solid var(--border)">
+    <td style="padding:4px;white-space:nowrap;font-family:Roboto">${escapeHtml(t.date)}</td><td style="padding:4px">${escapeHtml(t.desc || t.ref || '—')}${t.from ? `<span style="color:var(--muted)"> · ${escapeHtml(t.from)}</span>` : ''}</td>
+    <td style="padding:4px;text-align:left;font-weight:700;white-space:nowrap">${_gpMoney(t.amount)}</td></tr>`).join('')}</tbody></table>`;
 }
 
 function profitMissingExcel(){
