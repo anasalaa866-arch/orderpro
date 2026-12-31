@@ -352,7 +352,7 @@ async function doLogin(){
   finally{ $('l-btn').disabled = false; }
 }
 function logout(silent){
-  S.token = null; S.saved = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); clearInterval(S.ci); S.cur = null;
+  S.token = null; S.saved = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); preClear(); clearInterval(S.ci); S.cur = null;
   view('login'); if(!silent) toast('خرجت');
 }
 async function boot(){
@@ -361,6 +361,7 @@ async function boot(){
   catch(e){ view('login'); $('l-err').textContent = e.status === 403 ? 'حسابك مالوش صلاحية محادثات واتساب' : e.message; if(e.status === 403){ localStorage.removeItem('laxchat_token'); S.token = null; } return; }
   view('list'); history.replaceState({ v:'list' }, '');
   clearInterval(S.pi); S.pi = setInterval(() => { if(!document.hidden && (desk() || !S.cur)) loadList().catch(() => {}); }, S.poll * 1000);
+  clearInterval(pre.t); pre.t = setInterval(preSync, PRE_EVERY); preSync();
   pushRefresh(); svLoad().catch(() => {});
   const c = new URLSearchParams(location.search).get('c');
   if(c){ history.replaceState({ v:'list' }, '', location.pathname); openChat(c); }
@@ -419,12 +420,14 @@ async function bulk(action, value){
   catch(e){ toast(e.message, 4000); }
 }
 async function loadList(){
-  const q = $('q').value.trim();
+  const gen = pre.gen, q = $('q').value.trim();
   const r = await api(`/api/wa/conversations?f=${F.f}&box=${F.box}${F.ch ? '&ch=' + F.ch : ''}${F.agent ? '&agent=' + encodeURIComponent(F.agent) : ''}${F.line != null && F.line !== '' ? '&line=' + encodeURIComponent(F.line) : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`);
+  if(gen !== pre.gen) return;   // خرج من الحساب والرد لسه في السكة
   S.list = r.conversations || []; S.counts = r.counts || {}; S.me = r.me; S.quick = r.quick || []; S.poll = r.poll_s || 5; S.agents = r.agents || []; S.lines = r.lines || [];
   S.statuses = r.statuses || []; S.closed = r.closed; S.alertMin = r.wait_alert_min || 15; S.other = r.other_label || 'الشركة';
   if(S.sel) for(const id of [...S.sel]) if(!S.list.some(x => x.wa_id === id)) S.sel.delete(id);
   renderTabs(); renderList();
+  preFeed(S.list, F.f === 'all' && F.box === 'open' && !F.agent && !srcKey() && !q);
   if(navigator.setAppBadge){ const n = S.counts.unread || 0; (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }
 }
 function renderList(){
@@ -445,19 +448,95 @@ function renderList(){
 async function openChat(id, fromPop){
   if(S.rec || S.recDone) recStop(true);
   S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true; S.act = null; S.actOrd = null; $('actp').hidden = true;
+  S.more = false; S.oldBusy = false; clearInterval(S.ci);
   $('msgs').innerHTML = '<div class="empty">⏳</div>'; $('c-name').textContent = ''; $('c-sub').textContent = ''; $('c-ph').innerHTML = ''; $('c-ord').hidden = true; $('c-bars').innerHTML = ''; $('qr').innerHTML = ''; $('botp').hidden = true; $('b-bot').hidden = true;
   const li = S.list.find(x => x.wa_id === S.cur); if(li){ $('c-name').textContent = chIco(li.channel) + nameOf(li); li.unread = 0; }
   view('chat'); renderList();
   if(!fromPop){ if(desk()) history.replaceState({ v:'chat', c:S.cur }, '', '?c=' + encodeURIComponent(S.cur)); else history.pushState({ v:'chat', c:S.cur }, '', '?c=' + encodeURIComponent(S.cur)); }
   navigator.serviceWorker?.controller?.postMessage({ type:'clear', tag:'wa-' + S.cur });
-  try{
-    const r = await api(`/api/wa/conversations/${S.cur}/messages`);
-    if(S.cur !== String(id)) return;
-    S.proofs = r.proofs || {}; S.msgs = {}; S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); $('msgs').innerHTML = ''; $('msgs').dataset.day = ''; $('msgs').dataset.lastDir = ''; S.lastEv = 0; addMsgs(mergeEv(r.messages || [], r.events), true);
-    markRead(); botAuto(); actLoad();
-  }catch(e){ $('msgs').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-  clearInterval(S.ci); S.ci = setInterval(() => { if(!document.hidden) pollChat(); }, 3000);
+  // ⚡ v49: النسخة المحفوظة بتظهر فوراً، والرد الجديد من السيرفر بيكمّل عليها. الرد الجاهز (وصل التحويل)
+  //   واقتراح Lax Bot بيستنوا السيرفر دايماً عشان مايطلعوش من نسخة قديمة
+  const seq = S.seq = (S.seq || 0) + 1, hit = pre.m.get(S.cur), draft = $('txt').value;
+  if(hit){ S.proofs = { ...hit.proofs }; S.contact = { ...hit.contact }; S.ai = hit.ai; renderHead({ contact:S.contact, orders:hit.orders }); paint(hit.msgs, hit.events, hit.more); }
   sendIcon(); if(desk()) $('txt').focus();
+  try{
+    const r = await api(`/api/wa/conversations/${id}/messages?limit=${PAGE}`);
+    preMerge(String(id), r, true);
+    if(S.seq !== seq || S.cur !== String(id)) return;
+    const box = $('msgs'), near = !hit || nearEnd(box);
+    S.proofs = Object.assign(S.proofs && hit ? S.proofs : {}, r.proofs || {}); S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); sendIcon(); if(desk() && document.activeElement === document.body) $('txt').focus();
+    hit ? refresh(r) : paint(r.messages || [], r.events, (r.messages || []).length >= PAGE);
+    if(near) box.scrollTop = box.scrollHeight;
+    markRead(); if(!S.bot && $('txt').value === draft) botAuto(); actLoad();
+  }catch(e){
+    if(S.seq !== seq || S.cur !== String(id)) return;
+    if(!hit || e.status === 403 || e.status === 404){ pre.m.delete(String(id)); S.more = false; $('msgs').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    else toast('⚠️ النت ضعيف — دي آخر نسخة محفوظة من الشات', 3500);
+  }
+  if(S.seq !== seq || S.cur !== String(id)) return;
+  clearInterval(S.ci); S.ci = setInterval(() => { if(!document.hidden) pollChat(); }, 3000);
+}
+// ⚡ v49: كل المحادثات المفتوحة محمّلة في الذاكرة (كلام بس — الصور والفويسات بتتحمّل لما الشات يتفتح)
+//   المقفولة بتتشال، والحد الأقصى PRE_MAX. الذاكرة دي مابتتحفظش على الجهاز وبتتمسح مع الخروج
+const PAGE = 50, PRE_MAX = 100, PRE_EVERY = 20000;
+const pre = { m:new Map(), q:new Map(), run:0, gen:0, t:null, busy:false, full:0 };
+function preClear(){ pre.gen++; pre.m.clear(); pre.q.clear(); pre.full = 0; clearInterval(pre.t); }
+const byId = (a, b) => a.id - b.id;
+const gapped = (oldLast, ms) => ms.length >= PAGE && oldLast < Number(ms[0].id);   // الجديد مش متصل بالقديم ← فيه رسايل ناقصة في النص
+function preMerge(id, r, full){
+  let e = pre.m.get(id); const ms = r.messages || [];
+  if(r.contact && r.contact.status === S.closed){ pre.m.delete(id); return; }
+  if(!e && (!full || !S.token || !r.contact)) return;
+  if(!e || (full && gapped(e.last, ms))) e = { msgs:[], events:[], proofs:{}, orders:[], more:false, last:0, seen:e?.seen };
+  const M = new Map(e.msgs.map(m => [Number(m.id), m])), from = e.msgs.length ? Number(e.msgs[0].id) : Infinity;
+  for(const m of ms){ delete m.raw; M.set(Number(m.id), m); }
+  for(const v of r.revokes || []){ const m = M.get(Number(v.id)); if(m) m.revoked_at = v.revoked_at; }
+  const all = [...M.values()].sort(byId);
+  if(full && (!ms.length || Number(ms[0].id) <= from)) e.more = ms.length >= PAGE;
+  if(all.length > PAGE) e.more = true;
+  e.msgs = all.slice(-PAGE); e.last = Math.max(e.last, ...ms.map(m => Number(m.id)));
+  if(r.events) e.events = r.events;
+  Object.assign(e.proofs, r.proofs || {}); e.contact = r.contact || e.contact;
+  if(full){ e.orders = r.orders || []; e.ai = r.ai || null; }
+  pre.m.set(id, e);
+}
+// rows = صفوف من قايمة المحادثات. complete = دي كل المفتوح ← اللي مش فيها اتقفل أو اتنقل
+function preFeed(rows, complete){
+  for(const c of rows) if(c.status === S.closed){ pre.m.delete(c.wa_id); pre.q.delete(c.wa_id); }
+  const open = rows.filter(c => c.status !== S.closed).slice(0, PRE_MAX);
+  if(complete){
+    pre.full = Date.now(); const ids = new Set(open.map(c => c.wa_id));
+    for(const k of [...pre.m.keys()]) if(!ids.has(k) && k !== S.cur) pre.m.delete(k);
+    for(const k of [...pre.q.keys()]) if(!ids.has(k)) pre.q.delete(k);
+  }
+  for(const c of open){
+    const e = pre.m.get(c.wa_id);
+    if(e){ Object.assign(e.contact, c); if(e.seen === c.last_msg_at) continue; }
+    else if(pre.m.size + pre.q.size >= PRE_MAX && !pre.q.has(c.wa_id)) continue;
+    if(c.wa_id !== S.cur) pre.q.set(c.wa_id, c.last_msg_at);   // المعروض قدامه بيتحدّث لوحده
+  }
+  while(pre.run < 2 && pre.q.size > pre.run) preWork();
+}
+async function preWork(){
+  pre.run++; const gen = pre.gen;
+  try{
+    while(pre.q.size && gen === pre.gen && !document.hidden){
+      const [id, seen] = pre.q.entries().next().value; pre.q.delete(id);
+      if(id === S.cur) continue;
+      const e = pre.m.get(id), after = e && e.last;
+      let r; try{ r = await api(`/api/wa/conversations/${id}/messages?${after ? 'after=' + after : 'limit=' + PAGE}`); }
+      catch(x){ if(x.status) continue; throw x; }   // محادثة واحدة فيها مشكلة ماتوقفش الباقي
+      if(gen !== pre.gen) return;
+      if(after && (r.messages || []).length >= 200){ pre.m.delete(id); pre.q.set(id, seen); continue; }
+      preMerge(id, r, !after); const n = pre.m.get(id); if(n) n.seen = seen;
+    }
+  }catch(_){ pre.q.clear(); }   // النت وقع ← المحاولة الجاية مع preSync
+  finally{ pre.run--; }
+}
+async function preSync(){
+  if(!S.token || document.hidden || pre.busy || Date.now() - pre.full < PRE_EVERY / 2) return;
+  pre.busy = true; const gen = pre.gen;
+  try{ const r = await api('/api/wa/conversations?f=all&box=open'); if(gen === pre.gen) preFeed(r.conversations || [], true); }catch(_){} finally{ pre.busy = false; }
 }
 // ✏️ v8: تعديل الطلب — بيفتح «تعديل الطلب» بتاع OrderPro في تاب لوحده (نفس الحساب)
 function ordEdit(id){
@@ -497,7 +576,7 @@ async function ordShow(id){
         ${o.cancellation_reason ? row('سبب الإلغاء', esc(o.cancellation_reason)) : ''}
         ${(o.customer_note || o.note) ? `<div class="od-n">📝 ${esc(o.customer_note || o.note)}</div>` : ''}
         <div class="od-items">${(o.items_list || []).map(i => `<div class="od-i">${i.image ? `<img src="${esc(i.image)}${String(i.image).includes('?') ? '&' : '?'}width=120" loading="lazy">` : '<span class="od-ph">📦</span>'}
-          <span class="od-t">${esc(i.title || '')}${i.variant ? `<small>${esc(i.variant)}</small>` : ''}</span><span class="od-q"><bdi dir="ltr">${N(i.qty)} ×</bdi> ${N(i.price)}</span></div>`).join('') || '<div style="color:#667781;padding:8px">مفيش أصناف</div>'}</div>
+          <span class="od-t">${esc(i.title || '')}${i.variant ? `<small>${esc(i.variant)}</small>` : ''}</span><span class="od-q"><bdi dir="ltr">${N(i.qty)} ×</bdi> ${N(i.price)}</span></div>`).join('') || '<div style="color:#667781;padding:8px">' + (o.items_err ? '⚠️ ماقدرناش نجيب الأصناف من Shopify، اقفل الطلب وافتحه تاني' : 'مفيش أصناف') + '</div>'}</div>
         ${row('المنتجات', N(o.subtotal_price) + ' ج')}
         ${Number(o.total_discounts) ? row('الخصم', '−' + N(o.total_discounts) + ' ج' + (o.discount_codes ? ' · ' + esc(String(o.discount_codes)) : '')) : ''}
         ${row('الشحن', N(o.shipping_price ?? o.ship) + ' ج')}
@@ -523,7 +602,7 @@ function renderHead(r){
 // ── قفل الشات + التوزيع + الحالة ──
 function closeBtn(){ const closed = S.contact && S.contact.status === S.closed; const b = $('b-close'); b.style.color = closed ? 'var(--g)' : ''; b.setAttribute('aria-label', closed ? 'افتح المحادثة' : 'اقفل المحادثة'); b.title = closed ? 'مقفولة — دوس تفتحها' : 'اقفل المحادثة'; }
 async function setStatus(st, quiet){
-  try{ await api(`/api/wa/conversations/${S.cur}/status`, { method:'POST', body:{ status:st } }); if(S.contact) S.contact.status = st; renderSub(); closeBtn(); if(!quiet) toast('اتغيّرت: ' + st, 1500); loadList().catch(() => {}); return true; }
+  try{ await api(`/api/wa/conversations/${S.cur}/status`, { method:'POST', body:{ status:st } }); if(st === S.closed) pre.m.delete(S.cur); if(S.contact) S.contact.status = st; renderSub(); closeBtn(); if(!quiet) toast('اتغيّرت: ' + st, 1500); loadList().catch(() => {}); return true; }
   catch(e){ toast(e.message, 4000); return false; }
 }
 async function closeToggle(){
@@ -684,7 +763,7 @@ function prevText(m){
 }
 function quoteHtml(w){
   const o = byWamid(w), who = !o ? '' : o.dir === 'out' ? (o.sent_by && o.sent_by !== S.me ? agName(o.sent_by) : 'إنت') : (S.contact?.name || 'العميل');
-  return `<div class="rq${o && o.dir === 'out' ? ' o' : ''}" onclick="event.stopPropagation();${o ? `jumpTo(${o.id})` : ''}"><b>${esc(who || '↩️')}</b><span>${esc(prevText(o).slice(0, 140))}</span></div>`;
+  return `<div class="rq${o && o.dir === 'out' ? ' o' : ''}"${o ? '' : ` data-w="${esc(w)}"`} onclick="event.stopPropagation();${o ? `jumpTo(${o.id})` : ''}"><b>${esc(who || '↩️')}</b><span>${esc(prevText(o).slice(0, 140))}</span></div>`;
 }
 // 📣 v24: العميل جاي من إعلان (Click-to-WhatsApp)
 function adCard(r){
@@ -794,7 +873,7 @@ async function fwdSend(to){
       body.media = { b64, mime: m.mime || blob.type || 'application/octet-stream', filename: m.filename || ('file.' + ((blob.type || '').split('/')[1] || 'bin')), voice: m.type === 'audio' && /ogg/.test(m.mime || '') };
       if(t && m.type !== 'audio') body.text = t;
     } else { if(!t) throw new Error('الرسالة دي مينفعش تتحوّل'); body.text = t; }
-    await api(`/api/wa/conversations/${to}/send`, { method:'POST', body });
+    await sendMsg(to, body);
     const c = (S.list || []).find(x => x.wa_id === to);
     toast('↪️ اتحوّلت لـ ' + (c?.name || to));
   }catch(x){ toast('التحويل فشل: ' + x.message, 4000); }
@@ -865,39 +944,95 @@ function evHtml(e){ return `<div class="ev" data-ev="${e.id}"><span>${esc(evText
 function mergeEv(ms, evs){ return [...ms.map(m => ({ t:+new Date(m.ts), m })), ...(evs || []).map(e => ({ t:+new Date(e.at), m:{ ...e, _ev:true, ts:e.at } }))].sort((a, b) => a.t - b.t).map(x => x.m); }
 // 📅 v42: التاريخ ظاهر طول الوقت، فلو الشات فضل مفتوح بعد نص الليل «النهارده» لازم تتحوّل لـ«امبارح»
 function daysFresh(box){ for(const el of box.querySelectorAll('.day span')){ const l = dayLbl(+el.dataset.ts); if(el.textContent !== l) el.textContent = l; } }
+const nearEnd = box => box.scrollHeight - box.scrollTop - box.clientHeight < 150;
+// رسايل ← HTML متقسّم أيام. أول جزء تكملة لليوم اللي قبله (day)
+function dayParts(ms, day, dir){
+  const days = []; let h = '';
+  for(const m of ms){
+    const d = new Date(m.ts).toDateString();
+    if(d !== day){ days.push(h); h = `<div class="day"><span data-ts="${+new Date(m.ts)}">${esc(dayLbl(m.ts))}</span></div>`; day = d; dir = ''; }
+    if(m._ev){ h += evHtml(m); dir = ''; continue; }
+    const k = m.dir === 'out' ? 'o' + (m.sent_by || '') : 'i';
+    h += msgHtml(m, k !== dir); dir = k;
+  }
+  days.push(h); return { days, day, dir };
+}
 function addMsgs(ms, first){
   const box = $('msgs'); daysFresh(box);
+  ms = ms.filter(m => !box.querySelector(m._ev ? `[data-ev="${m.id}"]` : `[data-id="${m.id}"]`));
   if(!ms.length) return;
-  const near = box.scrollHeight - box.scrollTop - box.clientHeight < 150;
+  const near = nearEnd(box);
   const grp = box.lastElementChild?.classList.contains('dg') ? box.lastElementChild : null;   // يوم آخر رسالة معروضة
-  const days = [];   // الأيام الجديدة — كل يوم HTML رسايله
-  let h = '', lastDay = grp ? box.dataset.day || '' : '', lastDir = box.dataset.lastDir || '';
-  for(const m of ms){
-    if(m._ev){ if(box.querySelector(`[data-ev="${m.id}"]`)) continue; }
-    else if(box.querySelector(`[data-id="${m.id}"]`)) continue;
-    const d = new Date(m.ts).toDateString();
-    if(d !== lastDay){ days.push(h); h = `<div class="day"><span data-ts="${+new Date(m.ts)}">${esc(dayLbl(m.ts))}</span></div>`; lastDay = d; lastDir = ''; }
-    if(m._ev){ h += evHtml(m); lastDir = ''; S.lastEv = Math.max(S.lastEv || 0, m.id); continue; }
-    const dir = m.dir === 'out' ? 'o' + (m.sent_by || '') : 'i';
-    h += msgHtml(m, dir !== lastDir); lastDir = dir;
-    S.last = Math.max(S.last, m.id);
-    if(m.dir === 'out' && !S.lastStat) S.lastStat = m.id;
-  }
-  box.dataset.day = lastDay; box.dataset.lastDir = lastDir; days.push(h);
-  if(grp) grp.insertAdjacentHTML('beforeend', days[0]);   // أول جزء تكملة لليوم المفتوح
-  box.insertAdjacentHTML('beforeend', days.slice(1).map(x => `<div class="dg">${x}</div>`).join(''));
+  const P = dayParts(ms, grp ? box.dataset.day || '' : '', box.dataset.lastDir || '');
+  for(const m of ms){ if(m._ev) S.lastEv = Math.max(S.lastEv || 0, m.id); else if(m.dir === 'out' && !S.lastStat) S.lastStat = m.id; }
+  box.dataset.day = P.day; box.dataset.lastDir = P.dir;
+  if(grp) grp.insertAdjacentHTML('beforeend', P.days[0]);   // أول جزء تكملة لليوم المفتوح
+  box.insertAdjacentHTML('beforeend', P.days.slice(1).map(x => `<div class="dg">${x}</div>`).join(''));
   if(first || near) box.scrollTop = box.scrollHeight;
 }
+// S.last = آخر رسالة جت من السيرفر بالترتيب. الرسالة اللي لسه مبعوتة مابتحركوش، عشان رسالة عميل وصلت قبلها بلحظة ماتضيعش
+function gotTo(ms){ for(const m of ms) S.last = Math.max(S.last, Number(m.id)); }
+// رسم الشات من الأول
+function paint(ms, evs, more){
+  const box = $('msgs'); S.msgs = {}; S.last = 0; S.lastStat = 0; S.evs = evs || []; S.lastEv = Math.max(0, ...S.evs.map(e => e.id));
+  S.more = !!more; S.first = ms.length ? Number(ms[0].id) : 0; S.firstTs = ms.length ? +new Date(ms[0].ts) : 0;
+  box.innerHTML = ''; box.dataset.day = ''; box.dataset.lastDir = ''; gotTo(ms);
+  for(const m of ms) S.msgs[m.id] = m;   // عشان الاقتباس يلاقي الرسالة
+  addMsgs(mergeEv(ms, S.more ? S.evs.filter(e => +new Date(e.at) >= S.firstTs) : S.evs), true);
+  if(S.more && box.scrollHeight <= box.clientHeight + 300) loadOlder();
+}
+// رد السيرفر على نسخة معروضة من الذاكرة: نزوّد الجديد ونعدّل اللي اتغيّر من غير ما الشات يرعش
+function refresh(r){
+  const ms = r.messages || [], box = $('msgs'), top = S.last;
+  const miss = ms.some(m => Number(m.id) <= top && !S.msgs[m.id]);
+  if(miss || gapped(top, ms)){
+    const fresh = new Set(ms.map(m => String(m.id))), max = ms.length ? Number(ms[ms.length - 1].id) : 0;
+    return paint([...ms, ...Object.values(S.msgs).filter(m => !fresh.has(String(m.id)) && Number(m.id) > max)].sort(byId), r.events, ms.length >= PAGE);
+  }
+  const cmp = m => JSON.stringify({ ...m, raw:0 });
+  for(const m of ms){
+    const o = S.msgs[m.id], im = m.type === 'image' && m.dir !== 'out'; if(!o || (cmp(o) === cmp(m) && !im)) continue;
+    const el = box.querySelector(`.ln[data-id="${m.id}"]`); if(!el) continue;
+    const t = document.createElement('div'); t.innerHTML = msgHtml(m, el.classList.contains('first'));
+    if(t.firstElementChild.outerHTML !== el.outerHTML) el.replaceWith(t.firstElementChild);
+  }
+  const evs = (r.events || []).filter(e => e.id > (S.lastEv || 0)); S.evs = r.events || S.evs;
+  addMsgs(mergeEv(ms.filter(m => Number(m.id) > top), evs)); gotTo(ms);
+}
+// ⬆️ v49: الرسايل الأقدم بتتحمّل لما يطلع لفوق
+async function loadOlder(){
+  if(!S.more || S.oldBusy || !S.cur || !S.first) return;
+  const id = S.cur, seq = S.seq, first = S.first; S.oldBusy = true;
+  try{
+    const r = await api(`/api/wa/conversations/${id}/messages?before=${first}&limit=${PAGE}`);
+    if(S.seq !== seq || S.cur !== id || S.first !== first) return;
+    const ms = r.messages || [], box = $('msgs'), to = S.firstTs;
+    S.more = ms.length >= PAGE; Object.assign(S.proofs, r.proofs || {});
+    if(ms.length){ S.first = Number(ms[0].id); S.firstTs = +new Date(ms[0].ts); for(const m of ms) S.msgs[m.id] = m; }
+    const evs = (S.evs || []).filter(e => { const t = +new Date(e.at); return t < to && (!S.more || t >= S.firstTs); });
+    const P = dayParts(mergeEv(ms, evs), '', ''), d = document.createElement('div');
+    d.innerHTML = P.days.slice(1).map(x => `<div class="dg">${x}</div>`).join('');
+    const h0 = box.scrollHeight, t0 = box.scrollTop, head = box.querySelector('.dg');
+    if(head && d.lastElementChild && new Date(+head.querySelector('.day span').dataset.ts).toDateString() === P.day){   // نفس اليوم ← يوم واحد بتاريخ واحد
+      const g = d.lastElementChild; head.querySelector('.day').remove(); head.prepend(...g.childNodes); g.remove(); }
+    box.prepend(...d.childNodes);
+    for(const el of box.querySelectorAll('.rq[data-w]')){ const m = byWamid(el.dataset.w); if(m) el.outerHTML = quoteHtml(el.dataset.w); }
+    box.scrollTop = t0 + box.scrollHeight - h0;
+  }catch(e){ if(S.seq === seq) toast(e.message); }
+  finally{ if(S.seq === seq) S.oldBusy = false; }
+}
+$('msgs').addEventListener('scroll', () => { if(S.more && $('msgs').scrollTop < 400) loadOlder(); }, { passive:true });
 async function pollChat(){
   if(!S.cur) return; const id = S.cur;
   try{
     const r = await api(`/api/wa/conversations/${id}/messages?after=${S.last}&since_status=${S.lastStat || S.last}`);
+    preMerge(id, r);
     if(S.cur !== id) return;
     if(r.contact){ S.contact = r.contact; renderBars(); }
     Object.assign(S.proofs || (S.proofs = {}), r.proofs || {});
     if('ready' in r && JSON.stringify(r.ready || null) !== JSON.stringify(S.ready || null)){ S.ready = r.ready || null; readyRender(); }
     const ins = (r.messages || []).some(m => m.dir === 'in');
-    addMsgs(mergeEv(r.messages || [], (r.events || []).filter(e => e.id > (S.lastEv || 0))));
+    addMsgs(mergeEv(r.messages || [], (r.events || []).filter(e => e.id > (S.lastEv || 0)))); gotTo(r.messages || []);
     for(const u of r.status_updates || []){ const e = document.querySelector(`[data-st="${u.id}"]`); if(e) e.innerHTML = TICK[u.status] || ''; }
     for(const v of r.revokes || []){ const m = (S.msgs || {})[v.id]; if(m && !m.revoked_at){ m.revoked_at = v.revoked_at;
       const el = document.querySelector(`.ln[data-id="${v.id}"] .m`); if(el && !el.querySelector('.rev')){ const meta = el.querySelector('.meta'); meta ? meta.insertAdjacentHTML('beforebegin', revTag(m)) : el.insertAdjacentHTML('beforeend', revTag(m)); } } }
@@ -905,16 +1040,43 @@ async function pollChat(){
   }catch(_){}
 }
 function markRead(){ if(S.cur) api(`/api/wa/conversations/${S.cur}/read`, { method:'POST', body:{} }).catch(() => {}); }
+// 📨 v48: كل محاولة إرسال ليها مفتاح ثابت. لو النت قطع بعد ما الرسالة وصلت للسيرفر بنعيد بنفس المفتاح،
+//   فالسيرفر بيرجّع نفس الرسالة من غير ما العميل توصله مرتين. الإرسال الجديد ليه مفتاح جديد.
+const sendKeys = new Map(), SEND_KEEP = 10 * 60000, SEND_WAIT = [1500, 4000];
+async function sendMsg(cid, body){
+  const sig = JSON.stringify([cid, body.text || '', body.reply_to || '', !!body.ready, body.media ? [body.media.filename, body.media.b64.length] : 0]);
+  let k = sendKeys.get(sig);
+  if(!k || Date.now() - k.at > SEND_KEEP) k = { id:Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12).padEnd(10, '0') };
+  k.at = Date.now(); sendKeys.set(sig, k);
+  const slow = body.media ? 0 : setTimeout(() => toast('⏳ الرسالة بتتبعت…', 15000), 2000);
+  try{
+    for(let n = 0; ; n++){
+      try{ const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ ...body, client_key:k.id } });
+        sendKeys.delete(sig); if(n || r.dup) toast('✓ الرسالة اتبعتت'); else if(slow && Date.now() - k.at > 2000) toast('✓ الرسالة اتبعتت', 1200); return r; }
+      catch(e){
+        const lost = S.token && (!e.status || (e.status >= 500 && !e.data?.error));   // مفيش رد من السيرفر نفسه ← مش عارفين اتبعتت ولا لأ
+        if(!lost){ sendKeys.delete(sig); throw e; }
+        if(n >= SEND_WAIT.length) throw Object.assign(new Error('النت قطع ومش أكيد إن الرسالة اتبعتت — ابعتها تاني، ومش هتوصل للعميل مرتين'), { lost:true });
+        await new Promise(z => setTimeout(z, SEND_WAIT[n]));
+      }
+    }
+  } finally { clearTimeout(slow); }
+}
 async function sendText(){
   const t = $('txt'), text = t.value.trim(); if(!text || !S.cur) return;
+  // نفس النص لنفس العميل ورا بعض ← نتأكد إنها مقصودة
+  const L = S.sentLast;
+  if(L && L.cid === S.cur && L.text === text && Date.now() - L.at < 30000 && !confirm('الرسالة دي لسه مبعوتة للعميل حالاً. تبعتها تاني؟')) return;
+  const mine = S.sentLast = { cid:S.cur, text, at:Date.now() };
   t.value = ''; autoH(t); sendIcon(); t.focus();
   const ready = !!(S.readySend && S.ready), dep = ready ? S.ready.deposit : null;
   const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
   const cid = S.cur;
-  try{ const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) } }); if(r.message && S.cur === cid) addMsgs([r.message], true);
+  try{ const r = await sendMsg(cid, { text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) }); if(r.message && S.cur === cid) addMsgs([r.message], true);
     if(ready){ if(S.cur === cid){ S.ready = null; S.readySend = false; readyRender(); }
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : dep ? `⚠️ العربون ماتسجّلش: ${r.zero.error} — ماتعلّموش Paid على شوبيفاي، الباقي لسه هيتحصّل` : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
   catch(e){
+    if(S.sentLast === mine) S.sentLast = null;
     // 🚫 v35: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين الرسالة برقمه الجديد
     if(ready && e.data?.code === 'cancelled' && confirm(e.message + '\n\n' + replAsk(dep))) return replSend(cid, e.data.order, text);
     toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
@@ -923,7 +1085,7 @@ async function sendMedia(blob, mime, filename, extra){
   const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
   const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
   const cid = S.cur;
-  const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:extra?.text || '', ...(rt ? { reply_to:rt } : {}), media:{ b64, mime, filename, voice:!!extra?.voice } } });
+  const r = await sendMsg(cid, { text:extra?.text || '', ...(rt ? { reply_to:rt } : {}), media:{ b64, mime, filename, voice:!!extra?.voice } });
   if(r.message && S.cur === cid) addMsgs([r.message], true);
 }
 async function sendFile(inp){
@@ -1017,7 +1179,7 @@ async function replSend(cid, order, text){
     const old = String(order).replace(/^SH-/, ''), rr = await api('/api/orders/' + encodeURIComponent(order) + '/recreate-paid', { method:'POST', body:{} });
     const nn = String(rr.name).replace('#', '');
     let r2;
-    try{ r2 = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:text.split(old).join(nn), ready:true } }); }
+    try{ r2 = await sendMsg(cid, { text:text.split(old).join(nn), ready:true }); }
     catch(e){ toast(`⚠️ اتعمل أوردر بديل ${nn} بس الرسالة ماتبعتتش: ${e.message}`, 9000); return; }
     if(S.cur === cid){ if(r2.message) addMsgs([r2.message], true); S.ready = null; S.readySend = false; const t = $('txt'); if(t.value.trim() === text.trim()){ t.value = ''; autoH(t); sendIcon(); } }
     toast(r2.zero && !r2.zero.ok ? `⚠️ اتعمل أوردر بديل ${nn} والرسالة اتبعتت، بس التحويل ماراحش لمراجعة المحاسب: ${r2.zero.error}` : `✅ اتعمل أوردر بديل ${nn} والعميل اتبلّغ`, 7000);
@@ -1128,7 +1290,7 @@ async function actCall(k, kind, body){
 }
 // 💳 v37: نص بيتبعت على طول (لينك الدفع) — لنفس المحادثة اللي الزرار اتداس فيها، من غير ما يمسح اللي مكتوب
 async function actSend(id, text){
-  try{ const r = await api(`/api/wa/conversations/${id}/send`, { method:'POST', body:{ text } }); if(r.message && S.cur === id) addMsgs([r.message], true); return true; }
+  try{ const r = await sendMsg(id, { text }); if(r.message && S.cur === id) addMsgs([r.message], true); return true; }
   catch(e){
     if(S.cur === id && !$('txt').value.trim()) actPut(text);
     toast('⚠️ الرسالة ماتبعتتش: ' + e.message, 7000);
@@ -1165,7 +1327,7 @@ async function actGo(k){
   if(a.off){ toast(a.off, 4000); return; }
   const no = actNo(d.order); S.actBusy = true; closeSheet();
   try{
-    if(k === 'status' || k === 'invoice'){ await actRun(k); return; }
+    if(k === 'status' || k === 'items' || k === 'invoice'){ await actRun(k); return; }
     if(k === 'code_check'){
       let r = await actRun(k); if(!r) return;
       if(r.need_code){ const c = prompt('مالقيتش كود في رسايل العميل — اكتب الكود:'); if(!c) return; r = await actRun(k, { code:c.trim() }); }
@@ -1292,7 +1454,7 @@ window.addEventListener('popstate', e => {
   else if(S.cur && !desk()) closeChat();
 });
 window.addEventListener('resize', () => { $('b-back').hidden = desk(); });
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(S.cur){ pollChat(); markRead(); } if(S.token) loadList().catch(() => {}); } else if(S.rec) recStop(false); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(S.cur){ pollChat(); markRead(); } if(S.token){ loadList().catch(() => {}); preSync(); } } else if(S.rec) recStop(false); });
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', ev => {
