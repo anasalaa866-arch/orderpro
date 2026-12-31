@@ -794,7 +794,7 @@ async function fwdSend(to){
       body.media = { b64, mime: m.mime || blob.type || 'application/octet-stream', filename: m.filename || ('file.' + ((blob.type || '').split('/')[1] || 'bin')), voice: m.type === 'audio' && /ogg/.test(m.mime || '') };
       if(t && m.type !== 'audio') body.text = t;
     } else { if(!t) throw new Error('الرسالة دي مينفعش تتحوّل'); body.text = t; }
-    await api(`/api/wa/conversations/${to}/send`, { method:'POST', body });
+    await sendMsg(to, body);
     const c = (S.list || []).find(x => x.wa_id === to);
     toast('↪️ اتحوّلت لـ ' + (c?.name || to));
   }catch(x){ toast('التحويل فشل: ' + x.message, 4000); }
@@ -905,16 +905,43 @@ async function pollChat(){
   }catch(_){}
 }
 function markRead(){ if(S.cur) api(`/api/wa/conversations/${S.cur}/read`, { method:'POST', body:{} }).catch(() => {}); }
+// 📨 v48: كل محاولة إرسال ليها مفتاح ثابت. لو النت قطع بعد ما الرسالة وصلت للسيرفر بنعيد بنفس المفتاح،
+//   فالسيرفر بيرجّع نفس الرسالة من غير ما العميل توصله مرتين. الإرسال الجديد ليه مفتاح جديد.
+const sendKeys = new Map(), SEND_KEEP = 10 * 60000, SEND_WAIT = [1500, 4000];
+async function sendMsg(cid, body){
+  const sig = JSON.stringify([cid, body.text || '', body.reply_to || '', !!body.ready, body.media ? [body.media.filename, body.media.b64.length] : 0]);
+  let k = sendKeys.get(sig);
+  if(!k || Date.now() - k.at > SEND_KEEP) k = { id:Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12).padEnd(10, '0') };
+  k.at = Date.now(); sendKeys.set(sig, k);
+  const slow = body.media ? 0 : setTimeout(() => toast('⏳ الرسالة بتتبعت…', 15000), 2000);
+  try{
+    for(let n = 0; ; n++){
+      try{ const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ ...body, client_key:k.id } });
+        sendKeys.delete(sig); if(n || r.dup) toast('✓ الرسالة اتبعتت'); else if(slow && Date.now() - k.at > 2000) toast('✓ الرسالة اتبعتت', 1200); return r; }
+      catch(e){
+        const lost = S.token && (!e.status || (e.status >= 500 && !e.data?.error));   // مفيش رد من السيرفر نفسه ← مش عارفين اتبعتت ولا لأ
+        if(!lost){ sendKeys.delete(sig); throw e; }
+        if(n >= SEND_WAIT.length) throw Object.assign(new Error('النت قطع ومش أكيد إن الرسالة اتبعتت — ابعتها تاني، ومش هتوصل للعميل مرتين'), { lost:true });
+        await new Promise(z => setTimeout(z, SEND_WAIT[n]));
+      }
+    }
+  } finally { clearTimeout(slow); }
+}
 async function sendText(){
   const t = $('txt'), text = t.value.trim(); if(!text || !S.cur) return;
+  // نفس النص لنفس العميل ورا بعض ← نتأكد إنها مقصودة
+  const L = S.sentLast;
+  if(L && L.cid === S.cur && L.text === text && Date.now() - L.at < 30000 && !confirm('الرسالة دي لسه مبعوتة للعميل حالاً. تبعتها تاني؟')) return;
+  const mine = S.sentLast = { cid:S.cur, text, at:Date.now() };
   t.value = ''; autoH(t); sendIcon(); t.focus();
   const ready = !!(S.readySend && S.ready), dep = ready ? S.ready.deposit : null;
   const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
   const cid = S.cur;
-  try{ const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) } }); if(r.message && S.cur === cid) addMsgs([r.message], true);
+  try{ const r = await sendMsg(cid, { text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) }); if(r.message && S.cur === cid) addMsgs([r.message], true);
     if(ready){ if(S.cur === cid){ S.ready = null; S.readySend = false; readyRender(); }
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : dep ? `⚠️ العربون ماتسجّلش: ${r.zero.error} — ماتعلّموش Paid على شوبيفاي، الباقي لسه هيتحصّل` : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
   catch(e){
+    if(S.sentLast === mine) S.sentLast = null;
     // 🚫 v35: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين الرسالة برقمه الجديد
     if(ready && e.data?.code === 'cancelled' && confirm(e.message + '\n\n' + replAsk(dep))) return replSend(cid, e.data.order, text);
     toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
@@ -923,7 +950,7 @@ async function sendMedia(blob, mime, filename, extra){
   const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
   const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
   const cid = S.cur;
-  const r = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:extra?.text || '', ...(rt ? { reply_to:rt } : {}), media:{ b64, mime, filename, voice:!!extra?.voice } } });
+  const r = await sendMsg(cid, { text:extra?.text || '', ...(rt ? { reply_to:rt } : {}), media:{ b64, mime, filename, voice:!!extra?.voice } });
   if(r.message && S.cur === cid) addMsgs([r.message], true);
 }
 async function sendFile(inp){
@@ -1017,7 +1044,7 @@ async function replSend(cid, order, text){
     const old = String(order).replace(/^SH-/, ''), rr = await api('/api/orders/' + encodeURIComponent(order) + '/recreate-paid', { method:'POST', body:{} });
     const nn = String(rr.name).replace('#', '');
     let r2;
-    try{ r2 = await api(`/api/wa/conversations/${cid}/send`, { method:'POST', body:{ text:text.split(old).join(nn), ready:true } }); }
+    try{ r2 = await sendMsg(cid, { text:text.split(old).join(nn), ready:true }); }
     catch(e){ toast(`⚠️ اتعمل أوردر بديل ${nn} بس الرسالة ماتبعتتش: ${e.message}`, 9000); return; }
     if(S.cur === cid){ if(r2.message) addMsgs([r2.message], true); S.ready = null; S.readySend = false; const t = $('txt'); if(t.value.trim() === text.trim()){ t.value = ''; autoH(t); sendIcon(); } }
     toast(r2.zero && !r2.zero.ok ? `⚠️ اتعمل أوردر بديل ${nn} والرسالة اتبعتت، بس التحويل ماراحش لمراجعة المحاسب: ${r2.zero.error}` : `✅ اتعمل أوردر بديل ${nn} والعميل اتبلّغ`, 7000);
@@ -1128,7 +1155,7 @@ async function actCall(k, kind, body){
 }
 // 💳 v37: نص بيتبعت على طول (لينك الدفع) — لنفس المحادثة اللي الزرار اتداس فيها، من غير ما يمسح اللي مكتوب
 async function actSend(id, text){
-  try{ const r = await api(`/api/wa/conversations/${id}/send`, { method:'POST', body:{ text } }); if(r.message && S.cur === id) addMsgs([r.message], true); return true; }
+  try{ const r = await sendMsg(id, { text }); if(r.message && S.cur === id) addMsgs([r.message], true); return true; }
   catch(e){
     if(S.cur === id && !$('txt').value.trim()) actPut(text);
     toast('⚠️ الرسالة ماتبعتتش: ' + e.message, 7000);
