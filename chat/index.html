@@ -64,6 +64,14 @@ body.chat-open #main{display:flex}
 .list{flex:1;overflow-y:auto}
 .row{display:flex;align-items:center;gap:13px;padding:0 13px;height:72px;cursor:pointer}
 .row:hover{background:var(--hov)}.row.cur{background:var(--act)}
+/* 👉 v52: سوايب على صف الشات — الصف بيتزحلق فوق الزراير. pan-y = السكرول الطولي بتاع المتصفح والعرضي بتاعنا */
+.swr{position:relative;overflow:hidden}.swr .row{position:relative;background:var(--side);touch-action:pan-y}.swr .row:hover{background:var(--hov)}.swr .row.cur{background:var(--act)}
+.swp{position:absolute;inset:0;display:none}.swr.r .swp.r,.swr.l .swp.l{display:flex}
+.swp.r{direction:ltr;justify-content:flex-start}.swp.r button{width:72px;height:100%;border:none;padding:0 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600;line-height:1.2;direction:rtl}
+.swp svg{width:22px;height:22px;fill:currentColor;flex:none}
+.swp.r .a{background:#591c2c;color:#fff}.swp.r .b{background:#765544;color:#fff}.swp.r .c{background:#d8bfa5;color:#591c2c}
+.swp.l{direction:ltr;justify-content:flex-end;align-items:center;gap:8px;padding:0 22px;background:#765544;color:#fff;font-weight:600;font-size:14.5px;transition:background .15s}.swp.l.go{background:#591c2c}.swp.l.go svg{transform:scale(1.25)}.swp.l svg{transition:transform .15s}
+.toast .un{border:none;background:none;color:#d8bfa5;font-weight:700;font-size:15px;padding:10px 12px;margin:-10px 8px -10px -12px}
 .av{width:49px;height:49px;border-radius:50%;background:#765544;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;flex:none;overflow:hidden}
 .av img{width:100%;height:100%;object-fit:cover}
 .rb{flex:1;min-width:0;height:100%;border-bottom:1px solid var(--bd);display:flex;flex-direction:column;justify-content:center;gap:2px}
@@ -414,10 +422,11 @@ async function bulk(action, value){
   catch(e){ toast(e.message, 4000); }
 }
 async function loadList(){
-  const gen = pre.gen, q = $('q').value.trim();
+  const gen = pre.gen, lg = SW.lg, q = $('q').value.trim();
   const r = await api(`/api/wa/conversations?f=${F.f}&box=${F.box}${F.ch ? '&ch=' + F.ch : ''}${F.agent ? '&agent=' + encodeURIComponent(F.agent) : ''}${F.line != null && F.line !== '' ? '&line=' + encodeURIComponent(F.line) : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`);
   if(gen !== pre.gen) return;   // خرج من الحساب والرد لسه في السكة
-  S.list = r.conversations || []; S.counts = r.counts || {}; S.me = r.me; S.quick = r.quick || []; S.poll = r.poll_s || 5; S.agents = r.agents || []; S.lines = (r.lines || []).map(l => l.n === 0 && l.color === '#16a34a' ? { ...l, color:'#591c2c' } : l);   // 🎨 v50: الأخضر القديم كان اللون الافتراضي لخط كافيلاكس
+  if(lg !== SW.lg) return;   // الرد ده اتطلب قبل سوايب غيّر القايمة ← قديم، وفيه تحميل جديد جاي
+  S.list = (r.conversations || []).filter(x => !SW.hid.has(x.wa_id)); S.counts = r.counts || {}; S.me = r.me; S.quick = r.quick || []; S.poll = r.poll_s || 5; S.agents = r.agents || []; S.lines = (r.lines || []).map(l => l.n === 0 && l.color === '#16a34a' ? { ...l, color:'#591c2c' } : l);   // 🎨 v50: الأخضر القديم كان اللون الافتراضي لخط كافيلاكس
   S.statuses = r.statuses || []; S.closed = r.closed; S.alertMin = r.wait_alert_min || 15; S.other = r.other_label || 'الشركة';
   if(S.sel) for(const id of [...S.sel]) if(!S.list.some(x => x.wa_id === id)) S.sel.delete(id);
   renderTabs(); renderList();
@@ -425,20 +434,113 @@ async function loadList(){
   if(navigator.setAppBadge){ const n = S.counts.unread || 0; (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); }
 }
 function renderList(){
+  if(SW.d && SW.d.lock === 'x'){ SW.dirty = true; return; }   // الصف في إيده دلوقتي — نرسم لما يسيبه
+  if(S.sel) SW.id = null;
   const pc = { green:'#16a34a', yellow:'#d97706', red:'#dc2626' };
   $('list').innerHTML = S.list.length ? S.list.map(c => {
     const nm = nameOf(c), sel = S.sel && S.sel.has(c.wa_id);
     const late = c.last_dir === 'in' && c.waiting_since && (Date.now() - new Date(c.waiting_since)) > S.alertMin * 60000 && c.status !== S.closed && !c.standby;
     const cl = closedLast(c), tags = [cl ? closedTxt(c) : c.status, c.assigned_to ? '👤 ' + agName(c.assigned_to) : 'مش متوزّعة'].filter(Boolean).join(' · ');
-    return `<div class="row ${S.cur === c.wa_id ? 'cur' : ''}" onclick="${S.sel ? `selToggle('${esc(c.wa_id)}')` : `openChat('${esc(c.wa_id)}')`}">
+    const op = SW.id === c.wa_id;
+    return `<div class="swr ${op ? 'r' : ''}" data-id="${esc(c.wa_id)}">${op ? swPanes(c) : ''}<div class="row ${S.cur === c.wa_id ? 'cur' : ''}" ${op ? `style="transform:translateX(${SW_W}px)"` : ''} onclick="${S.sel ? `selToggle('${esc(c.wa_id)}')` : `openChat('${esc(c.wa_id)}')`}">
       ${S.sel ? `<div class="ck ${sel ? 'on' : ''}">${sel ? '✓' : ''}</div>` : ''}
       <div class="av" style="background:${c.avatar ? 'none' : avColor(c.wa_id)}">${avHtml(c, nm)}</div>
       <div class="rb"><div class="r1"><b dir="auto">${chIco(c.channel)}${c.name || c.handle ? esc(nm) : `<bdi dir="ltr">${esc(nm)}</bdi>`}</b>${lineTag(c.wa_id)}<span class="tm ${c.unread ? 'n' : ''}">${esc(ago(cl ? c.closed_at : c.last_msg_at))}</span></div>
         <div class="r2"><span class="lt">${c.last_dir === 'out' ? '✓✓ ' : ''}${esc(c.last_text || '')}</span>${c.mgr_lock ? '🔒' : ''}${c.unread ? `<span class="ub">${c.unread}</span>` : ''}</div>
-        <div class="tg">${esc(tags)}${late ? ' · <span style="color:var(--er)">⏰ مستني</span>' : ''}${c.flow === 'proof_review' ? ` · <span style="color:${pc[c.proof_level] || '#7c3aed'}">🧾 صورة تحويل</span>` : ''}${c.standby ? ' · 👀 ' + esc(S.other) : ''}</div></div></div>`;
+        <div class="tg">${esc(tags)}${late ? ' · <span style="color:var(--er)">⏰ مستني</span>' : ''}${c.flow === 'proof_review' ? ` · <span style="color:${pc[c.proof_level] || '#7c3aed'}">🧾 صورة تحويل</span>` : ''}${c.standby ? ' · 👀 ' + esc(S.other) : ''}</div></div></div></div>`;
   }).join('') : `<div class="empty">${F.f === 'mine' ? 'مفيش شاتات متوزّعة عليك 👌' : 'مفيش شاتات هنا'}</div>`;
 }
 
+// 👉 v52: سوايب على الشات في القايمة (لمس بس)
+//   شمال = يتقفل ومعاه «تراجع» · المقفول بيتفتح. يمين = 3 اختيارات على الشمال: خدها ليا · حوّلها · مش مقروءة
+//   lg بيزيد مع كل أكشن عشان رد قديم من السيرفر مايرجّعش الصف، وhid = صفوف طلبها لسه في السكة
+const SW_W = 216, SW = { id:null, d:null, dirty:false, lg:0, hid:new Set(), t:0 };
+const swIc = p => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>`;
+const IC_TICK = 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z', IC_ME = 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+  IC_TO = 'M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z', IC_MAIL = 'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z';
+function swPanes(c){
+  const id = esc(c.wa_id), mine = c.assigned_to && c.assigned_to === S.me;
+  return `<div class="swp r"><button class="c" onclick="swRead('${id}')">${swIc(IC_MAIL)}${c.unread ? 'مقروءة' : 'مش مقروءة'}</button><button class="b" onclick="swAgents('${id}')">${swIc(IC_TO)}حوّلها</button><button class="a" onclick="swAssign('${id}',${mine ? 'null' : 'S.me'})">${swIc(IC_ME)}${mine ? 'سيبها' : 'خدها ليا'}</button></div>
+    <div class="swp l">${c.status === S.closed ? 'افتح' : 'اقفل'}${swIc(IC_TICK)}</div>`;
+}
+const swRow = id => S.list.find(x => x.wa_id === id);
+const swClean = el => setTimeout(() => { if(SW.id !== el.dataset.id && SW.d?.el !== el){ el.classList.remove('r', 'l'); el.querySelectorAll('.swp').forEach(x => x.remove()); } }, 190);
+function swShut(){ if(!SW.id) return; const el = document.querySelector(`.swr[data-id="${SW.id}"]`); SW.id = null; if(el){ const r = el.querySelector('.row'); r.style.transition = 'transform .18s'; r.style.transform = ''; swClean(el); } }
+// الأكشن + تحميل القايمة من جديد. gone = الصف بيختفي من القايمة اللي قدامه على طول
+async function swDo(id, call, gone){
+  const i = S.list.findIndex(x => x.wa_id === id), row = S.list[i];
+  SW.id = null; SW.lg++;
+  if(gone && row){ SW.hid.add(id); S.list.splice(i, 1); }
+  renderList();
+  try{ return await call(); }
+  catch(e){ if(gone && row && !swRow(id)) S.list.splice(i, 0, row); toast(e.status ? e.message : '⚠️ النت ضعيف — جرّب تاني', 4000); return null; }
+  finally{ SW.hid.delete(id); SW.lg++; renderList(); loadList().catch(() => {}); }
+}
+const swBulk = (id, action) => api('/api/wa/bulk', { method:'POST', body:{ ids:[id], action } });
+function swCur(id, st){ if(S.cur === id && S.contact){ S.contact.status = st; renderSub(); closeBtn(); } }
+async function swToggle(id){
+  const c = swRow(id); if(!c) return; const was = c.status, closed = was === S.closed, q = $('q').value.trim();
+  const r = await swDo(id, () => swBulk(id, closed ? 'open' : 'close'), !q && F.box === (closed ? 'closed' : 'open')); if(!r) return;
+  if(closed){ swCur(id, (S.statuses || []).find(x => x !== S.closed)); toast('📂 اتفتحت', 1500); return; }
+  pre.m.delete(id); swCur(id, S.closed);
+  toast('', 6000); const b = document.createElement('button'), s = document.createElement('span'); s.style.whiteSpace = 'nowrap'; s.textContent = '✅ اتقفلت'; b.className = 'un'; b.textContent = 'تراجع'; b.onclick = () => swUndo(id, was); s.append(b); $('toast').append(s);
+}
+async function swUndo(id, was){
+  $('toast').style.display = 'none';
+  const r = await swDo(id, () => swBulk(id, 'undo_close')); if(!r) return;
+  if(r.updated) swCur(id, was); toast(r.updated ? '↩️ رجعت زي ما كانت' : 'مابقتش محتاجة تراجع — المحادثة اتغيّرت بعد القفل', r.updated ? 1500 : 4000);
+}
+async function swAssign(id, u){
+  closeSheet(); const r = await swDo(id, () => api(`/api/wa/conversations/${id}/assign`, { method:'POST', body:{ to:u } })); if(!r) return;
+  if(S.cur === id && S.contact){ S.contact.assigned_to = u; renderSub(); } toast(u ? '👤 اتوزّعت على ' + agName(u) : 'اتشال التوزيع', 1800);
+}
+function swAgents(id){
+  const c = swRow(id) || {}; swShut();
+  sheet(`<div class="sh-h"><b>حوّل ${esc(nameOf(c))} لـ</b><button class="ic" onclick="closeSheet()" aria-label="إغلاق">✕</button></div><div class="fwdl">${S.agents.map(a => `<button onclick="swAssign('${esc(id)}',${esc(JSON.stringify(a.username))})">${c.assigned_to === a.username ? '✓ ' : ''}${esc(a.name)}${a.username === S.me ? ' (أنا)' : ''}</button>`).join('')}${c.assigned_to ? `<button onclick="swAssign('${esc(id)}',null)" style="color:var(--mu)">✕ شيل التوزيع</button>` : ''}</div>`);
+}
+async function swRead(id){ const c = swRow(id); if(!c) return; const a = c.unread ? 'read' : 'unread'; if(await swDo(id, () => swBulk(id, a))) toast(a === 'read' ? 'اتعلّمت مقروءة' : 'اتعلّمت مش مقروءة', 1500); }
+(function(){
+  const L = $('list'), EDGE = 20;   // حرف الشاشة سايبينه لسوايب الرجوع بتاع الموبايل
+  L.addEventListener('touchstart', e => {
+    const el = e.target.closest('.swr'), bt = e.target.closest('.swp button'); SW.d = null;
+    SW.b = bt && { bt, x:e.touches[0].clientX, y:e.touches[0].clientY };
+    if(SW.id && (!el || el.dataset.id !== SW.id)){ swShut(); SW.t = Date.now(); return; }   // لمسة برّه الصف المفتوح بتقفله بس
+    if(!el || S.sel || e.touches.length > 1 || e.target.closest('.swp')) return;
+    const t = e.touches[0]; if(t.clientX < EDGE || t.clientX > innerWidth - EDGE) return;
+    SW.d = { id:el.dataset.id, el, row:el.querySelector('.row'), x:t.clientX, y:t.clientY, b:SW.id ? SW_W : 0, p:SW.id ? SW_W : 0, w:el.offsetWidth, lock:null };
+  }, { passive:true });
+  L.addEventListener('touchmove', e => {
+    const d = SW.d; if(!d) return;
+    const dx = e.touches[0].clientX - d.x, dy = e.touches[0].clientY - d.y;
+    if(!d.lock){
+      if(Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if(Math.abs(dx) < Math.abs(dy) * 1.3){ SW.d = null; return; }
+      const c = swRow(d.id); if(!c){ SW.d = null; return; }
+      d.lock = 'x'; d.x += Math.sign(dx) * 10; d.lim = Math.min(170, d.w * .4); if(!d.el.querySelector('.swp')) d.row.insertAdjacentHTML('beforebegin', swPanes(c));
+      d.row.style.transition = 'none'; return;
+    }
+    let p = d.b + dx; if(d.b) p = Math.max(0, p);
+    if(p > SW_W) p = SW_W + (p - SW_W) * .2;
+    d.p = p; d.row.style.transform = `translateX(${p}px)`;
+    d.el.classList.toggle('r', p > 0); d.el.classList.toggle('l', p < 0);
+    const go = p <= -d.lim; if(go !== d.go){ d.go = go; d.el.querySelector('.swp.l').classList.toggle('go', go); if(go) navigator.vibrate?.(12); }
+  }, { passive:true });
+  const end = ok => {
+    const d = SW.d; SW.d = null; if(!d || d.lock !== 'x') return;
+    SW.t = Date.now();
+    const done = ok && d.go, open = !done && d.p > (d.b ? SW_W * .65 : 60), to = done ? -d.w : open ? SW_W : 0;
+    SW.id = open ? d.id : null;
+    d.row.style.transition = 'transform .18s ease-out'; d.row.style.transform = to ? `translateX(${to}px)` : '';
+    if(!done) swClean(d.el);
+    setTimeout(() => { if(done) swToggle(d.id); else if(SW.dirty && !SW.d){ SW.dirty = false; renderList(); } }, 190);
+  };
+  // المتصفح ساعات بيبلع الدوسة اللي بعد السوايب على طول، فالزرار بيشتغل من رفعة الصباع نفسها
+  L.addEventListener('touchend', e => {
+    const b = SW.b, t = e.changedTouches[0]; SW.b = null;
+    if(b){ if(b.bt.isConnected && Math.hypot(t.clientX - b.x, t.clientY - b.y) < 10){ e.preventDefault(); b.bt.click(); } return; }
+    end(true); }, { passive:false }); L.addEventListener('touchcancel', () => end(false), { passive:true });
+  L.addEventListener('click', e => { if(!e.target.closest('.swp') && (SW.id || Date.now() - SW.t < 400)){ swShut(); e.stopPropagation(); e.preventDefault(); } }, true);
+})();
 async function openChat(id, fromPop){
   if(S.rec || S.recDone) recStop(true);
   S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true; S.act = null; S.actOrd = null; $('actp').hidden = true;
