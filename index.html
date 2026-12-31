@@ -13560,7 +13560,7 @@ const PAGE_T={'noon':'🟡 أوردرات نون','noon-items':'🔗 أصناف 
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1399';
+const UI_BUILD = 'v1400';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -58927,13 +58927,32 @@ async function returnsLookup(){
     const r=await apiFetch(`/api/returns/lookup?q=${encodeURIComponent(q)}`,'GET');
     if(!r || r.error){ box.innerHTML=`<div class="card"><div style="padding:18px;color:var(--danger)">❌ ${escapeHtml(r?.error||'مالقتش الأوردر')}</div></div>`; return; }
     _ret={ shopify_id:r.shopify_id, name:r.name, items:r.items||[], locations:r.locations||[], defaultLoc:r.default_location_id, defaultLocName:r.default_location_name,
-           canCancel:!!r.can_cancel, paidAmount:Number(r.paid_amount)||0, defaultLocNameShip:r.default_location_name||'' };
+           canCancel:!!r.can_cancel, paidAmount:_retPaidLeft(r), cancelled:!!r.cancelled, defaultLocNameShip:r.default_location_name||'' };
     renderReturnOrder(r);
   }catch(e){ box.innerHTML=`<div class="card"><div style="padding:18px;color:var(--danger)">❌ ${escapeHtml(e.message)}</div></div>`; }
 }
+// 💳 v1400: الفلوس اللي لسه معانا من العميل = المدفوع ناقص اللي اترد
+function _retPaidLeft(r){ return Math.max(0, (Number(r.paid_amount)||0) - (Number(r.refunded_amount)||0)); }
+function _retMoney(n){ return Number(n).toLocaleString('ar-EG-u-nu-latn') + ' ج'; }
+const _RET_FIN={ PAID:'مدفوع', PARTIALLY_PAID:'مدفوع جزء', PENDING:'مش مدفوع', AUTHORIZED:'محجوز على الكارت', PARTIALLY_REFUNDED:'اترد جزء من الفلوس', REFUNDED:'الفلوس اتردت', VOIDED:'الدفع ملغي', EXPIRED:'الدفع انتهى' };
+const _RET_FUL={ FULFILLED:'متشحن', UNFULFILLED:'غير متشحن', PARTIALLY_FULFILLED:'متشحن جزء', RESTOCKED:'رجع المخزن', IN_PROGRESS:'بيتجهز', ON_HOLD:'متوقف' };
+function _retStatusHead(r){
+  const left=_retPaidLeft(r), fin=String(r.financial_status||'');
+  const chip=(t,bg)=>`<span style="background:${bg};color:#fff;font-size:15px;font-weight:800;padding:5px 14px;border-radius:99px;white-space:nowrap">${t}</span>`;
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      ${r.cancelled ? chip('❌ ملغي على شوبيفاي','#374151') : ''}
+      ${left>0.01 ? chip(`💳 ${fin==='PAID'?'مدفوع':(_RET_FIN[fin]||'مدفوع')} · ${_retMoney(left)}`,'#b91c1c') : chip(escapeHtml(_RET_FIN[fin]||fin||'—'),'#4b5563')}
+      <span style="font-size:12px;color:var(--muted)">${escapeHtml(_RET_FUL[r.fulfillment_status]||r.fulfillment_status||'')}</span>
+    </div>`;
+}
+function _retWarnings(r){
+  const left=_retPaidLeft(r);
+  return (left>0.01 ? `<div style="background:#b91c1c;color:#fff;padding:12px 14px;font-size:14px;font-weight:800">⚠️ العميل دافع ${_retMoney(left)}. المرتجع من هنا بيرجّع المخزون بس، والفلوس لازم تترد للعميل بإيدك.</div>` : '')
+    + (r.cancelled ? `<div style="background:#374151;color:#fff;padding:12px 14px;font-size:13px;font-weight:700">❌ الأوردر ده ملغي على شوبيفاي قبل كده. اتأكد إن المخزون مارجعش مع الإلغاء قبل ما تنفّذ مرتجع، عشان مايرجعش مرتين.</div>` : '');
+}
 function renderReturnOrder(r){
   const box=$('ret-order'); const items=r.items||[];
-  if(!items.length){ box.innerHTML=`<div class="card"><div style="padding:20px;text-align:center;color:var(--muted)">أوردر ${escapeHtml(r.name||'')} ${r.cancelled?'ملغي على شوبيفاي':'مفيهوش أصناف قابلة للإرجاع'}</div></div>`; return; }
+  if(!items.length){ box.innerHTML=`<div class="card"><div style="padding:20px;text-align:center;color:var(--muted)">أوردر ${escapeHtml(r.name||'')} ${r.cancelled?'ملغي على شوبيفاي':'مفيهوش أصناف قابلة للإرجاع'}${_retPaidLeft(r)>0.01?`<div style="margin-top:10px;background:#b91c1c;color:#fff;padding:10px 14px;border-radius:8px;font-size:14px;font-weight:800">⚠️ العميل دافع ${_retMoney(_retPaidLeft(r))} ولسه ماتردتش على شوبيفاي</div>`:''}</div></div>`; return; }
   const locs=r.locations||[];
   const locOpts=locs.map(l=>`<option value="${escapeHtml(l.id)}" ${l.id===r.default_location_id?'selected':''}>${escapeHtml(l.name)}</option>`).join('');
   const rows=items.map(it=>{
@@ -58955,12 +58974,12 @@ function renderReturnOrder(r){
   box.innerHTML=`<div class="card">
     <div style="padding:12px 14px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <div style="font-weight:800">أوردر ${escapeHtml(r.name||'')}</div>
-      <div style="font-size:11px;color:var(--muted)">${escapeHtml(r.financial_status||'')} · ${escapeHtml(r.fulfillment_status||'')}</div>
+      ${_retStatusHead(r)}
     </div>
+    ${_retWarnings(r)}
     ${r.can_cancel ? `<div style="padding:12px 14px;border-bottom:1px solid var(--border);background:#fef2f2">
       <div style="font-weight:800;margin-bottom:4px">❌ العميل مااستلمش — الأوردر كله رجع</div>
       <div style="font-size:11px;color:#7f1d1d;margin-bottom:8px">بيعمل Cancel order على شوبيفاي: المخزون بيرجع لـ«${escapeHtml(r.default_location_name||'مخزن الشحن')}»، من غير رد فلوس ولا إشعار للعميل. في أوردر برو بيبقى «مرتجع».</div>
-      ${Number(r.paid_amount)>0.01 ? `<div style="font-size:12px;font-weight:800;color:#b91c1c;margin-bottom:8px">⚠️ الطلب ده مدفوع ${Number(r.paid_amount).toLocaleString('ar-EG-u-nu-latn')} ج — الفلوس مش هترجع لوحدها، رجّعها بإيدك.</div>` : ''}
       <label style="display:flex;gap:6px;align-items:center;font-size:12px;font-weight:700;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="ret-notify" checked> 📲 ابعت رسالة للعميل (المندوب كلّمك؟)</label>
       <button class="btn" style="background:#7f1d1d;color:#fff;border:none" onclick="returnsCancelOrder()">❌ إلغاء الأوردر كله</button>
     </div>` : ''}
@@ -58988,13 +59007,18 @@ async function returnsExecute(){
   const locationId=$('ret-loc')?.value||'';
   if(!locationId){ toast('اختار المخزن'); return; }
   const locName=$('ret-loc')?.selectedOptions?.[0]?.textContent||'';
-  if(!confirm(`تأكيد: إرجاع ${totalRet} قطعة لمخزن "${locName}" على Shopify (من غير رد فلوس). تكمّل؟`)) return;
+  if(!confirm(`تأكيد: إرجاع ${totalRet} قطعة لمخزن "${locName}" على Shopify (من غير رد فلوس).`
+    + (_ret.paidAmount>0.01 ? `\n\n⚠️ الطلب مدفوع ${_retMoney(_ret.paidAmount)} — لازم ترد الفلوس للعميل بإيدك.` : '')
+    + (_ret.cancelled ? `\n\n❌ الأوردر ملغي قبل كده — اتأكد إن المخزون مارجعش مع الإلغاء.` : '')
+    + `\n\nتكمّل؟`)) return;
+  const paidLeft=_ret.paidAmount, ordName=_ret.name;
   const note=($('ret-note')?.value||'').trim();
   try{
     toast('⏳ جاري تنفيذ المرتجع...');
     const r=await apiFetch(`/api/returns/${_ret.shopify_id}/execute`,'POST',{ items, locationId, note });
     if(!r || r.error){ toast('❌ '+(r?.error||'فشل المرتجع')); return; }
     toast('✅ '+(r.message||'تم المرتجع'));
+    if(paidLeft>0.01) setTimeout(()=>alert(`⚠️ أوردر ${ordName} مدفوع ${_retMoney(paidLeft)}.\n\nالمخزون رجع بس الفلوس لأ — ردّها للعميل بإيدك.`), 300);
     returnsLookup(); returnsHistory();
   }catch(e){ toast('❌ '+e.message); }
 }
