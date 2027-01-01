@@ -274,7 +274,7 @@ body.chat-open #main{display:flex}
       <div class="rbar" id="rbar" hidden></div>
       <div class="cmp" id="cmp">
         <button class="ic" id="b-bot" hidden onclick="botToggle()" aria-label="Lax Bot" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73A2 2 0 0 1 12 2zM7.5 13a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm9 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg></button>
-        <button class="ic" id="b-att" onclick="$('file').click()" aria-label="مرفق" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg></button>
+        <button class="ic" id="b-att" onclick="S.fileFor=S.cur;$('file').click()" aria-label="مرفق" style="margin:5px 0"><svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg></button>
         <input type="file" id="file" accept="image/*,video/*,application/pdf" hidden onchange="sendFile(this)">
         <textarea id="txt" rows="1" placeholder="اكتب رسالة" onfocus="botHideOnType()" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&matchMedia('(pointer:fine)').matches){event.preventDefault();sendText()}" oninput="autoH(this);sendIcon()"></textarea>
         <div class="recbar" id="recbar" hidden><span class="dot"></span><span id="rec-t" style="font-variant-numeric:tabular-nums;direction:ltr">0:00</span><span class="hint" id="rec-h">دوس ⏹ عشان توقف</span><button class="rb del" id="rec-del" hidden onclick="recDiscard()">🗑️ امسح</button><button class="rb" id="rec-play" hidden onclick="recPlay()">▶️ اسمع</button></div>
@@ -354,7 +354,7 @@ async function doLogin(){
   finally{ $('l-btn').disabled = false; }
 }
 function logout(silent){
-  S.token = null; S.saved = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); preClear(); clearInterval(S.ci); S.cur = null;
+  S.token = null; S.saved = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); preClear(); clearInterval(S.ci); draftStash(); drafts.clear(); S.cur = null;
   view('login'); if(!silent) toast('خرجت');
 }
 async function boot(){
@@ -541,9 +541,45 @@ async function swRead(id){ const c = swRow(id); if(!c) return; const a = c.unrea
     end(true); }, { passive:false }); L.addEventListener('touchcancel', () => end(false), { passive:true });
   L.addEventListener('click', e => { if(!e.target.closest('.swp') && (SW.id || Date.now() - SW.t < 400)){ swShut(); e.stopPropagation(); e.preventDefault(); } }, true);
 })();
+// 📝 v54: الرد اللي لسه ماتبعتش (والرسالة المقتبسة) بيفضل مع محادثته هو بس. في الذاكرة — مابيتحفظش على الجهاز
+//   ready = رقم الطلب لو الرد «وصل التحويل» متعدّل: مابيرجعش للخانة غير لما السيرفر يقول لسه مستني، عشان مايتبعتش من غير ما الدفع يتسجّل
+const drafts = new Map();
+function boxSet(text){ const t = $('txt'); t.value = text || ''; autoH(t); sendIcon(); }
+function draftStash(){
+  if(S.cur){
+    const text = $('txt').value;
+    if(text.trim() || S.replyTo) drafts.set(S.cur, { text, replyTo:S.replyTo, ready:text.trim() && S.readySend && S.ready ? S.ready.order_id : null });
+    else if(!S.dWait) drafts.delete(S.cur);
+  }
+  S.dWait = null; S.replyTo = null; replyBar(); boxSet('');
+}
+function draftLoad(){
+  const d = drafts.get(S.cur); if(!d) return;
+  S.replyTo = d.replyTo || null;
+  if(d.ready){ S.dWait = d; return; }
+  drafts.delete(S.cur); boxSet(d.text);
+}
+function draftReady(){
+  const d = S.dWait; if(!d) return; S.dWait = null; drafts.delete(S.cur);
+  if($('txt').value.trim()) return;
+  boxSet(d.text);
+  if(S.ready && !S.ready.cancelled && S.ready.order_id === d.ready){ S.readySend = true; $('readyp').hidden = true; }
+  else toast('⚠️ راجع الرد قبل ما تبعته — تأكيد التحويل ده اتغيّر', 6000);
+}
+// الإرسال فشل ← الكلام يرجع لمحادثته، حتى لو الموظف فتح غيرها. true = رجع لمحادثة مش قدامه
+function putBack(cid, text, replyTo, ready){
+  if(!S.token) return false;
+  if(S.cur !== cid){ if(!drafts.has(cid) && (text || replyTo)) drafts.set(cid, { text, replyTo, ready:ready || null }); return true; }
+  if(replyTo && !S.replyTo){ S.replyTo = replyTo; replyBar(); }
+  if(!text || $('txt').value) return false;
+  if(ready && !S.readySend){ S.dWait = { text, ready }; drafts.set(cid, S.dWait); if(S.loaded) draftReady(); }   // خرج ورجع قبل ما الإرسال يفشل
+  else boxSet(text);
+  return false;
+}
 async function openChat(id, fromPop){
   if(S.rec || S.recDone) recStop(true);
-  S.cur = String(id); S.replyTo = null; if($('rbar')){ $('rbar').hidden = true; } S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true; S.act = null; S.actOrd = null; $('actp').hidden = true;
+  draftStash();
+  S.cur = String(id); S.loaded = false; S.botPrev = null; S.last = 0; S.lastStat = 0; S.contact = null; S.ai = null; S.bot = null; S.ready = null; S.readySend = false; $('readyp').hidden = true; S.act = null; S.actOrd = null; $('actp').hidden = true;
   S.more = false; S.oldBusy = false; clearInterval(S.ci);
   $('msgs').innerHTML = '<div class="empty">⏳</div>'; $('c-name').textContent = ''; $('c-sub').textContent = ''; $('c-ph').innerHTML = ''; $('c-ord').hidden = true; $('c-bars').innerHTML = ''; $('qr').innerHTML = ''; $('botp').hidden = true; $('b-bot').hidden = true;
   const li = S.list.find(x => x.wa_id === S.cur); if(li){ $('c-name').textContent = chIco(li.channel) + nameOf(li); li.unread = 0; }
@@ -552,15 +588,15 @@ async function openChat(id, fromPop){
   navigator.serviceWorker?.controller?.postMessage({ type:'clear', tag:'wa-' + S.cur });
   // ⚡ v49: النسخة المحفوظة بتظهر فوراً، والرد الجديد من السيرفر بيكمّل عليها. الرد الجاهز (وصل التحويل)
   //   واقتراح Lax Bot بيستنوا السيرفر دايماً عشان مايطلعوش من نسخة قديمة
-  const seq = S.seq = (S.seq || 0) + 1, hit = pre.m.get(S.cur), draft = $('txt').value;
+  const seq = S.seq = (S.seq || 0) + 1, hit = pre.m.get(S.cur); draftLoad(); const draft = $('txt').value;
   if(hit){ S.proofs = { ...hit.proofs }; S.contact = { ...hit.contact }; S.ai = hit.ai; renderHead({ contact:S.contact, orders:hit.orders }); paint(hit.msgs, hit.events, hit.more); }
-  sendIcon(); if(desk()) $('txt').focus();
+  replyBar(); sendIcon(); if(desk()) $('txt').focus();
   try{
     const r = await api(`/api/wa/conversations/${id}/messages?limit=${PAGE}`);
     preMerge(String(id), r, true);
     if(S.seq !== seq || S.cur !== String(id)) return;
     const box = $('msgs'), near = !hit || nearEnd(box);
-    S.proofs = Object.assign(S.proofs && hit ? S.proofs : {}, r.proofs || {}); S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; renderHead(r); readyRender(); sendIcon(); if(desk() && document.activeElement === document.body) $('txt').focus();
+    S.proofs = Object.assign(S.proofs && hit ? S.proofs : {}, r.proofs || {}); S.contact = r.contact; S.ai = r.ai || null; S.ready = r.ready || null; S.readySend = false; S.loaded = true; renderHead(r); readyRender(); draftReady(); replyBar(); sendIcon(); if(desk() && document.activeElement === document.body) $('txt').focus();
     hit ? refresh(r) : paint(r.messages || [], r.events, (r.messages || []).length >= PAGE);
     if(near) box.scrollTop = box.scrollHeight;
     markRead(); if(!S.bot && $('txt').value === draft) botAuto(); actLoad();
@@ -681,7 +717,7 @@ async function ordShow(id){
       </div>`);
   }catch(x){ sheet(`<div class="sh-h"><b>📦 طلب</b><button class="ic" onclick="closeSheet()">✕</button></div><div style="padding:16px;color:var(--er)">${esc(x.message)}</div>`); }
 }
-function closeChat(){ S.cur = null; clearInterval(S.ci); if(S.rec || S.recDone) recStop(true); view('list'); loadList().catch(() => {}); }
+function closeChat(){ draftStash(); S.cur = null; clearInterval(S.ci); if(S.rec || S.recDone) recStop(true); view('list'); loadList().catch(() => {}); }
 function renderHead(r){
   const c = r.contact || {}, nm = c.name || c.handle || ('+' + ph(S.cur));
   $('c-name').textContent = chIco(c.channel) + nm;
@@ -1128,6 +1164,7 @@ async function pollChat(){
     if(r.contact){ S.contact = r.contact; renderBars(); }
     Object.assign(S.proofs || (S.proofs = {}), r.proofs || {});
     if('ready' in r && JSON.stringify(r.ready || null) !== JSON.stringify(S.ready || null)){ S.ready = r.ready || null; readyRender(); }
+    if(S.dWait && 'ready' in r) draftReady();
     const ins = (r.messages || []).some(m => m.dir === 'in');
     addMsgs(mergeEv(r.messages || [], (r.events || []).filter(e => e.id > (S.lastEv || 0)))); gotTo(r.messages || []);
     for(const u of r.status_updates || []){ const e = document.querySelector(`[data-st="${u.id}"]`); if(e) e.innerHTML = TICK[u.status] || ''; }
@@ -1159,6 +1196,7 @@ async function sendMsg(cid, body){
     }
   } finally { clearTimeout(slow); }
 }
+const chatName = cid => { const c = S.list.find(x => x.wa_id === cid); return c ? nameOf(c) : 'العميل'; };
 async function sendText(){
   const t = $('txt'), text = t.value.trim(); if(!text || !S.cur) return;
   // نفس النص لنفس العميل ورا بعض ← نتأكد إنها مقصودة
@@ -1167,8 +1205,8 @@ async function sendText(){
   const mine = S.sentLast = { cid:S.cur, text, at:Date.now() };
   t.value = ''; autoH(t); sendIcon(); t.focus();
   const ready = !!(S.readySend && S.ready), dep = ready ? S.ready.deposit : null;
-  const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
-  const cid = S.cur;
+  const rm = S.replyTo, rt = rm?.wamid || null; S.replyTo = null; replyBar();
+  const cid = S.cur, rid = ready ? S.ready.order_id : null;
   try{ const r = await sendMsg(cid, { text, ...(rt ? { reply_to:rt } : {}), ...(ready ? { ready:true } : {}) }); if(r.message && S.cur === cid) addMsgs([r.message], true);
     if(ready){ if(S.cur === cid){ S.ready = null; S.readySend = false; readyRender(); }
       if(r.zero) toast(r.zero.ok ? '💳 ' + r.zero.result + ' · راح لمراجعة المحاسب' : dep ? `⚠️ العربون ماتسجّلش: ${r.zero.error} — ماتعلّموش Paid على شوبيفاي، الباقي لسه هيتحصّل` : '⚠️ ماتعلّمش مدفوع على شوبيفاي: ' + r.zero.error + ' — علّمه Paid بإيدك', 7000); } }
@@ -1176,24 +1214,25 @@ async function sendText(){
     if(S.sentLast === mine) S.sentLast = null;
     // 🚫 v35: «وصل التحويل» على أوردر ملغي ← أوردر بديل مدفوع بنفس الأصناف، وبعدين الرسالة برقمه الجديد
     if(ready && e.data?.code === 'cancelled' && confirm(e.message + '\n\n' + replAsk(dep))) return replSend(cid, e.data.order, text);
-    toast(e.message, 4000); if(!t.value){ t.value = text; autoH(t); sendIcon(); } if(rt && !S.replyTo){ S.replyTo = byWamid(rt); replyBar(); } if(e.data?.window_closed && S.contact){ S.contact.window_open = false; renderBars(); } }
+    const away = putBack(cid, text, rm, rid); toast(away ? `⚠️ رسالتك لـ ${chatName(cid)} ماتبعتتش، وهتلاقيها في محادثته: ${e.message}` : e.message, away ? 7000 : 4000); if(e.data?.window_closed && S.cur === cid && S.contact){ S.contact.window_open = false; renderBars(); } }
 }
-async function sendMedia(blob, mime, filename, extra){
+// cid والرد المقتبس بيتحددوا من لحظة الاختيار — تجهيز الملف بياخد وقت والموظف ممكن يفتح محادثة تانية
+async function sendMedia(cid, rt, blob, mime, filename, extra){
   const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
-  const rt = S.replyTo?.wamid || null; S.replyTo = null; replyBar();
-  const cid = S.cur;
   const r = await sendMsg(cid, { text:extra?.text || '', ...(rt ? { reply_to:rt } : {}), media:{ b64, mime, filename, voice:!!extra?.voice } });
   if(r.message && S.cur === cid) addMsgs([r.message], true);
 }
 async function sendFile(inp){
   const f = inp.files[0]; inp.value = ''; if(!f || !S.cur) return;
+  if(S.fileFor !== S.cur){ toast('المحادثة اتغيرت — الملف ماتبعتش'); return; }
   const isV = /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm|3gp)$/i.test(f.name);   // 🎬 فيديو — بيتضغط على السيرفر
   if(f.size > (isV ? 65 : 15) * 1048576){ toast((isV ? 'الفيديو' : 'الملف') + ' أكبر من ' + (isV ? 65 : 15) + ' ميجا'); return; }
+  const cid = S.cur, cap = $('txt').value.trim(), rm = S.replyTo; boxSet(''); S.replyTo = null; replyBar();
   let blob = f, mime = f.type || 'application/octet-stream';
   if(/^image\//.test(mime) && (!/^image\/(jpeg|png)$/.test(mime) || f.size > 1.5 * 1048576)){ try{ blob = await shrink(f); mime = 'image/jpeg'; }catch(_){} }
-  const cap = $('txt').value.trim(); $('txt').value = ''; autoH($('txt')); sendIcon();
   toast(isV ? '🎬 الفيديو بيتجهّز ويتبعت… (ممكن ياخد دقيقة)' : '⏳ بيتبعت…', isV ? 60000 : 9000);
-  try{ await sendMedia(blob, mime, f.name, { text:cap }); toast('اتبعت ✓'); }catch(e){ toast(e.message, 4000); }
+  try{ await sendMedia(cid, rm?.wamid || null, blob, mime, f.name, { text:cap }); toast('اتبعت ✓'); }
+  catch(e){ const away = putBack(cid, cap, rm); toast(away ? `⚠️ الملف لـ ${chatName(cid)} ماتبعتش: ${e.message}` : e.message, away ? 7000 : 4000); }
 }
 function shrink(f){ return new Promise((ok, no) => { const img = new Image(); img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const cv = document.createElement('canvas'); cv.width = img.width * k; cv.height = img.height * k; cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); cv.toBlob(b => b ? ok(b) : no(), 'image/jpeg', .85); URL.revokeObjectURL(img.src); }; img.onerror = no; img.src = URL.createObjectURL(f); }); }
 function zoom(src){ const d = document.createElement('div'); d.className = 'zoom'; d.innerHTML = `<img src="${src}" alt="">`; d.onclick = () => d.remove(); document.body.appendChild(d); }
@@ -1217,10 +1256,10 @@ function sendIcon(){ if(S.rec || S.recDone) return; const has = $('txt').value.t
 })();
 async function recStart(){
   if(S.rec) return; S.recPending = null;
-  let stream;
+  const cid = S.cur; let stream;
   try{ stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:true, noiseSuppression:true } }); }
   catch(e){ toast('لازم تسمح للمايك من إعدادات المتصفح', 4000); return; }
-  if(S.rec || S.recDone){ stream.getTracks().forEach(t => t.stop()); return; }
+  if(S.rec || S.recDone || S.cur !== cid){ stream.getTracks().forEach(t => t.stop()); return; }
   const mt = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
   const rec = new MediaRecorder(stream, mt ? { mimeType:mt } : undefined), chunks = [];
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
@@ -1241,7 +1280,7 @@ function recStop(cancel){
   const dur = Date.now() - R.t0, cur = S.cur;
   R.rec.onstop = () => {
     R.stream.getTracks().forEach(t => t.stop());
-    if(cancel){ recBarOff(); return; }
+    if(cancel || S.cur !== cur){ recBarOff(); return; }
     if(dur < 800){ recBarOff(); toast('التسجيل قصير أوي'); return; }
     const mime = R.mime.split(';')[0], blob = new Blob(R.chunks, { type:mime });
     // ⏸️ اتوقف ← تختار: امسح أو ابعت
@@ -1258,7 +1297,8 @@ async function recSendDone(){
   const D = S.recDone; if(!D) return; if(S.recAudio){ try{ S.recAudio.pause(); }catch(_){} S.recAudio = null; } S.recDone = null; recBarOff();
   if(S.cur !== D.cur){ toast('المحادثة اتغيرت — الرسالة ماتبعتتش'); return; }
   toast('⏳ الرسالة الصوتية بتتبعت…', 15000);
-  try{ await sendMedia(D.blob, D.mime, 'voice.' + (/mp4/.test(D.mime) ? 'm4a' : /ogg/.test(D.mime) ? 'ogg' : 'webm'), { voice:true }); toast('🎤 اتبعتت ✓'); }
+  const rm = S.replyTo; S.replyTo = null; replyBar();
+  try{ await sendMedia(D.cur, rm?.wamid || null, D.blob, D.mime, 'voice.' + (/mp4/.test(D.mime) ? 'm4a' : /ogg/.test(D.mime) ? 'ogg' : 'webm'), { voice:true }); toast('🎤 اتبعتت ✓'); }
   catch(e){ toast(e.message, 5000); }
 }
 
