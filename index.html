@@ -13619,7 +13619,7 @@ const PAGE_T={'order-mail':'📧 إيميلات الأوردرات','noon':'🟡
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1414';
+const UI_BUILD = 'v1415';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -48852,7 +48852,7 @@ function waiRenderList(){
   // 📂 v1060: مفتوحة / مقفولة + تحديد جماعي
   const bx = _wai.box || 'open', sel = _wai.sel;
   const bb = $('wai-box');
-  if(bb) bb.innerHTML = [['open','📂 مفتوحة',c.open_n],['closed','✅ مقفولة',c.closed_n]].map(([k,l,n]) =>
+  if(bb) bb.innerHTML = [['open','📂 مفتوحة',c.open_n],['closed','✅ مقفولة',c.closed_n],['blocked','🚫 محظورة',c.blocked_n]].map(([k,l,n]) =>
       `<button class="btn btn-sm ${bx===k?'btn-primary':'btn-ghost'}" style="flex:1;padding:4px 6px;font-size:12px" onclick="_wai.box='${k}';_wai.sel=null;waiLoad()">${l} <b style="font-family:Roboto,sans-serif">${n ?? ''}</b></button>`).join('')
     + `<button class="btn btn-sm ${sel?'btn-primary':'btn-ghost'}" style="padding:4px 8px;font-size:12px" title="تحديد جماعي" onclick="waiSelToggle()">☑️</button>`;
   const bk = $('wai-bulk');
@@ -48894,7 +48894,7 @@ function waiRenderList(){
         </div>
         <div style="font-size:10px;color:var(--muted);display:flex;gap:6px;margin-top:1px">
           ${cl?`<span>${x.closed_by==='auto:flow'?'✅ اتقفلت من الفلو':'✅ اتقفلت بواسطة '+escapeHtml((m.agents||[]).find(a => a.username === x.closed_by)?.name || x.closed_by || 'حد')}</span>`:x.status?`<span>${escapeHtml(x.status)}</span>`:''}${ag?`<span>· 👤 ${escapeHtml(ag)}</span>`:'<span style="color:#d97706">· مش متوزعة</span>'}
-          ${late && !x.standby?'<span style="color:#dc2626;font-weight:700">· ⏰ مستني</span>':''}${x.standby?'<span>· 👀 '+escapeHtml(m.other_label||'الشركة')+'</span>':''}${x.flow==='proof_review'?'<span style="color:#7c3aed;font-weight:700">· 🧾 صورة تحويل'+({green:' 🟢',yellow:' 🟡',red:' 🔴'}[x.proof_level]||'')+'</span>':x.flow==='await_proof'?'<span style="color:#7c3aed">· ⏳ مستني صورة التحويل</span>':''}${!x.window_open?'<span>· 🔒</span>':''}
+          ${late && !x.standby?'<span style="color:#dc2626;font-weight:700">· ⏰ مستني</span>':''}${x.standby?'<span>· 👀 '+escapeHtml(m.other_label||'الشركة')+'</span>':''}${x.flow==='proof_review'?'<span style="color:#7c3aed;font-weight:700">· 🧾 صورة تحويل'+({green:' 🟢',yellow:' 🟡',red:' 🔴'}[x.proof_level]||'')+'</span>':x.flow==='await_proof'?'<span style="color:#7c3aed">· ⏳ مستني صورة التحويل</span>':''}${!x.window_open?'<span>· 🔒</span>':''}${x.blocked?'<span style="color:#dc2626;font-weight:700">· 🚫 محظور</span>':''}
         </div>
       </div></div>`;
   }).join('') : '<div style="padding:24px;text-align:center;color:var(--muted);font-size:12.5px">مفيش محادثات</div>';
@@ -48947,12 +48947,14 @@ function _waiEvHtml(e){
   const to = e.to_user ? nm(e.to_user) : '', fr = e.from_user ? nm(e.from_user) : '', by = String(e.by_user || '');
   const AUTO = { 'auto:round':'اتوزّعت تلقائي بالدور', 'auto:flow':'الفلو وزّع المحادثة', 'auto:tpl':'اتوزّعت تلقائي مع القالب' };
   let t;
-  if(e.kind === 'close') t = by === 'auto:flow' ? 'المحادثة اتقفلت تلقائي من الفلو' : `المحادثة اتقفلت بواسطة ${nm(by) || 'حد'}`;   // 🔐 v1365
+  if(e.kind === 'block') t = `${nm(by) || 'حد'} عمل بلوك للعميل${e.note ? ' · ' + e.note : ''}`;   // 🚫 v1415
+  else if(e.kind === 'unblock') t = `${nm(by) || 'حد'} فك البلوك`;
+  else if(e.kind === 'close') t = by === 'auto:flow' ? 'المحادثة اتقفلت تلقائي من الفلو' : `المحادثة اتقفلت بواسطة ${nm(by) || 'حد'}`;   // 🔐 v1365
   else if(AUTO[by]) t = to ? `${AUTO[by]} على ${to}` : AUTO[by];
   else if(!to) t = `${nm(by) || 'حد'} شال التوزيع${fr ? ' من ' + fr : ''}`;
   else if(by && by === e.to_user) t = `${to} أخد المحادثة${fr ? ' (كانت مع ' + fr + ')' : ''}`;
   else t = `${nm(by) || 'حد'} وزّع المحادثة على ${to}${fr ? ' (كانت مع ' + fr + ')' : ''}`;
-  return `<div style="align-self:center;background:#fff7e6;color:#8a5a00;border:1px solid #f5d9a6;border-radius:7px;padding:3px 12px;font-size:12px;margin:6px 0;max-width:85%;text-align:center">${e.kind === 'close' ? '✅' : '👥'} ${escapeHtml(t)} · <span style="font-family:Roboto">${_waiTime(e.at)}</span></div>`;
+  return `<div style="align-self:center;background:#fff7e6;color:#8a5a00;border:1px solid #f5d9a6;border-radius:7px;padding:3px 12px;font-size:12px;margin:6px 0;max-width:85%;text-align:center">${e.kind === 'block' ? '🚫' : e.kind === 'close' || e.kind === 'unblock' ? '✅' : '👥'} ${escapeHtml(t)} · <span style="font-family:Roboto">${_waiTime(e.at)}</span></div>`;
 }
 function _waiBubble(m){
   const q = m.ctx_wamid ? _wai.msgs.find(x => x.wamid === m.ctx_wamid) : null;
@@ -49019,6 +49021,7 @@ function waiRenderChat(scroll){
       ${(currentUser?.username === 'admin' || currentUser?.role === 'admin') ? `<button class="btn btn-sm ${c.mgr_lock ? '' : 'btn-ghost'}" style="${c.mgr_lock ? 'background:#7c3aed;color:#fff;border-color:#7c3aed' : ''}" title="${c.mgr_lock ? 'الشات مقفول عليك — دوس عشان أي حد يقدر يرد' : 'اقفل الشات عليك — محدش غيرك يقدر يرد'}" onclick="waiMgrLock(${c.mgr_lock ? 'false' : 'true'})">${c.mgr_lock ? '🔒 مقفول عليّ' : '🔓 اقفل عليّ'}</button>` : (c.mgr_lock ? '<span style="font-size:11px;background:#ede9fe;color:#6d28d9;border-radius:8px;padding:3px 8px">🔒 مقفول على المدير</span>' : '')}
       ${(_wai.orders || []).length || _wai.contact?.flow_order ? `<button class="btn btn-ghost btn-sm" title="لينك فاتورة الطلب على cafelax.com" onclick="waiInvPick()">🧾 فاتورة</button>` : ''}
       <button class="btn btn-sm ${c.status === m.closed ? 'btn-ghost' : ''}" style="${c.status === m.closed ? '' : 'background:#16a34a;color:#fff;border-color:#16a34a;'}padding:3px 10px" onclick="waiCloseToggle()">${c.status === m.closed ? '📂 افتح' : '✅ اقفل'}</button>
+      ${c.blocked ? '' : `<button class="btn btn-ghost btn-sm" style="color:#dc2626" title="العميل مش هيقدر يبعتلنا" onclick="waiBlock()">🚫 بلوك</button>`}
       <select class="form-input" style="width:auto;padding:4px 6px;font-size:12px" onchange="waiStatus(this.value)">
         ${(m.statuses||[]).map(s => `<option ${c.status===s?'selected':''}>${escapeHtml(s)}</option>`).join('')}
       </select>
@@ -49026,7 +49029,10 @@ function waiRenderChat(scroll){
     <div id="wai-aisum"></div>
     <div class="wai-msgs" id="wai-msgs">${rows || '<div style="margin:auto;color:#667781">مفيش رسايل</div>'}</div>
 `;
-  const _comp = (c.mgr_lock && c.mgr_lock !== me) ? `<div class="wai-comp"><div style="text-align:center;font-size:12.5px;color:#6d28d9;background:#f5f3ff;border-radius:8px;padding:10px">🔒 المدير قافل الشات ده عليه — هو بس اللي يرد</div></div>` : `<div class="wai-comp">
+  const k = c.blocked, _app = { fb:'ماسنجر', ig:'إنستجرام' }[c.channel] || 'واتساب';   // 🚫 v1415
+  const _comp = k ? `<div class="wai-comp"><div style="text-align:center;font-size:12.5px;color:#b91c1c;background:#fef2f2;border-radius:8px;padding:10px">🚫 محظور${k.by ? ' بواسطة ' + escapeHtml(agents.find(a => a.username === k.by)?.name || k.by) : ''}${k.reason ? ' · ' + escapeHtml(k.reason) : ''}
+      ${k.can ? ' <button class="btn btn-sm btn-ghost" onclick="waiUnblock()">✅ فك البلوك</button>' : ''}
+      ${k.meta === 'wait' ? '<div style="font-size:11.5px;margin-top:4px">رسايله مابتعملش إشعار وبتفضل في «محظورة» بس. والبلوك هيكمل على واتساب نفسه لوحده أول ما يبعت رسالة.</div>' : k.meta === 'err' ? `<div style="font-size:11.5px;margin-top:4px">رسايله مابتعملش إشعار وبتفضل في «محظورة» بس، بس ${_app} نفسه رفض البلوك: ${escapeHtml(k.meta_err || '')}</div>` : ''}</div></div>` : (c.mgr_lock && c.mgr_lock !== me) ? `<div class="wai-comp"><div style="text-align:center;font-size:12.5px;color:#6d28d9;background:#f5f3ff;border-radius:8px;padding:10px">🔒 المدير قافل الشات ده عليه — هو بس اللي يرد</div></div>` : `<div class="wai-comp">
       ${c.standby ? `<div style="text-align:center;font-size:12.5px;color:#92400e;background:#fffbeb;border-radius:8px;padding:8px">👀 المحادثة دي بيرد عليها ${escapeHtml(m.other_label || 'الشركة')} — OrderPro بيشوفها بس. عشان ترد من هنا لازم تحوّل «Conversation routing» لـ CAFELAX API.</div>` : (locked && !c.last_in_at) ? `<div style="text-align:center;font-size:12.5px;color:#92400e;padding:8px">⏳ العميل لسه مارّدش — Meta بتسمح بالكتابة الحرة أول ما العميل يبعت أي رسالة أو يدوس زرار.</div>` : locked ? `<div style="text-align:center;font-size:12.5px;color:#b91c1c;padding:8px">${_waiMeta() ? 'عدّت مدة الرد المسموحة من آخر رسالة من العميل (7 أيام) — ميتا مش بتسمح بالرد. استنى العميل يبعت تاني.' : 'عدّى 24 ساعة من آخر رسالة من العميل — Meta مش بتسمح برسالة حرة. الرد بقالب هيتعمل في المرحلة الجاية.'}</div>` : `
       <div id="wai-actbox"></div>
       <div id="wai-sugbox"></div>
@@ -52065,6 +52071,23 @@ async function waiMgrLock(on){   // 🔒 v1100
   if(!r || r.error){ toast('❌ ' + (r?.error || _errText(_apiLastErr, 'فشل'))); return; }
   _wai.contact.mgr_lock = r.mgr_lock; toast(on ? '🔒 الشات اتقفل عليك' : '🔓 أي حد يقدر يرد دلوقتي');
   const keep = $('wai-text')?.value || ''; waiRenderChat(false); if($('wai-text')) $('wai-text').value = keep;
+}
+// 🚫 v1415: بلوك العميل
+async function waiBlock(){
+  const id = _wai.cur, meta = _waiMeta();
+  const reason = prompt('🚫 بلوك للعميل\n\nمش هيقدر يبعتلنا، ومحادثته هتروح لقايمة «محظورة».' + (meta ? '' : '\n⚠️ رسايل طلباته على واتساب (التأكيد والدفع والتوصيل) هتقف هي كمان.') + '\n\nالسبب (اختياري):', '');
+  if(reason === null) return;
+  return _waiBlkCall(id, { on:true, reason }, '🚫 اتعمله بلوك');
+}
+async function waiUnblock(){ if(confirm('تفك البلوك؟ العميل هيقدر يبعتلنا تاني')) return _waiBlkCall(_wai.cur, { on:false }, '✅ البلوك اتفك'); }
+async function _waiBlkCall(id, body, msg){
+  const r = await apiFetch('/api/wa/conversations/' + id + '/block', 'POST', body);
+  if(!r || r.error){
+    const e = r?.error || _errText(_apiLastErr, 'فشل');
+    if(!body.on && !body.force && /مافكّش/.test(e) && confirm(e + '\n\nتشيله من عندنا بس؟ العميل ممكن يفضل مش عارف يبعت.')) return _waiBlkCall(id, { on:false, force:true }, msg);
+    return toast('❌ ' + e);
+  }
+  toast(msg); waiLoad(); if(_wai.cur === id) waiOpen(id);
 }
 async function waiAssign(to){
   const r = await apiFetch('/api/wa/conversations/' + _wai.cur + '/assign', 'POST', { to: to || null });
