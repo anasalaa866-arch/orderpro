@@ -13607,7 +13607,7 @@ const PAGE_T={'order-mail':'📧 إيميلات الأوردرات','noon':'🟡
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1409';
+const UI_BUILD = 'v1410';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -84595,6 +84595,7 @@ async function ctLoad(keepTab){
   await ctLoadItems(); ctNotifPoll(); ctRender();
 }
 async function ctLoadItems(){
+  if(_ct.tab === 'lib') await ctLibLoad();
   if(!_ct.camp){ _ct.items = []; return; }
   const r = await apiFetch('/api/content/items?campaign=' + _ct.camp.id);
   _ct.items = r?.items || [];
@@ -84602,11 +84603,11 @@ async function ctLoadItems(){
 }
 function ctPickCamp(id){ _ct.camp = _ct.camps.find(c => c.id === Number(id)) || null; try{ localStorage.setItem('ct_camp', String(id)); }catch(_){}
   _ct.month = (_ct.camp?.start_date ? _ctD(_ct.camp.start_date) : new Date().toISOString()).slice(0, 7); ctLoadItems().then(ctRender); }
-async function ctTab(t){ _ct.tab = t; if(t === 'tasks' && _ct.camp){ const r = await apiFetch('/api/content/tasks?campaign=' + _ct.camp.id); _ct.tasks = r?.tasks || []; } ctRender(); }
+async function ctTab(t){ _ct.tab = t; if(t === 'lib') await ctLibLoad(); if(t === 'tasks' && _ct.camp){ const r = await apiFetch('/api/content/tasks?campaign=' + _ct.camp.id); _ct.tasks = r?.tasks || []; } ctRender(); }
 
 function ctRender(){
   const el = $('ct-body'); if(!el) return; const C = _ct.camp;
-  const tabs = [['cal', '📅 التقويم'], ['list', '📋 لستة'], ['brief', '🧭 البريف'], ['copy', '✍️ الكابشنز'], ['scripts', '🎬 السكريبتات'], ['tasks', '✅ الإنتاج'], ['kpi', '📈 المؤشرات']]
+  const tabs = [['cal', '📅 التقويم'], ['lib', '🖼️ الصور'], ['list', '📋 لستة'], ['brief', '🧭 البريف'], ['copy', '✍️ الكابشنز'], ['scripts', '🎬 السكريبتات'], ['tasks', '✅ الإنتاج'], ['kpi', '📈 المؤشرات']]
     .concat(_ct.mgr ? [['budget', '💰 الميزانية'], ['settings', '⚙️ إعدادات']] : []);
   const cnt = {}; _ct.items.forEach(i => cnt[i.status] = (cnt[i.status] || 0) + 1);
   el.innerHTML = `<div class="card" style="padding:10px 14px;margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -84618,7 +84619,7 @@ function ctRender(){
       <button class="btn btn-sm" style="position:relative" onclick="ctNotifs()">🔔<span id="ct-bell" style="${_ct.unread ? '' : 'display:none;'}position:absolute;top:-6px;left:-6px;background:#dc2626;color:#fff;border-radius:99px;font-size:10px;font-weight:800;min-width:18px;height:18px;line-height:18px;padding:0 4px">${_ct.unread}</span></button>
       <button class="btn btn-sm btn-ghost" onclick="ctLoad(true)">🔄</button></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(([k, l]) => `<button class="btn btn-sm" style="${_ct.tab === k ? 'background:#1d4ed8;color:#fff;font-weight:800' : ''}" onclick="ctTab('${k}')">${l}</button>`).join('')}</div>
-    <div id="ct-tab">${C ? ({ cal: ctCal, list: ctList, brief: ctBrief, copy: ctCopy, scripts: ctScripts, tasks: ctTasks, kpi: ctKpi, budget: ctBudget, settings: ctSettings }[_ct.tab] || ctCal)() : `<div class="card" style="padding:30px;text-align:center;color:var(--muted)">${_ct.mgr ? 'مفيش كامبين لسه — اضغط ➕ كامبين' : 'مفيش كامبين لسه'}</div>`}</div>`;
+    <div id="ct-tab">${C || _ct.tab === 'lib' ? ({ cal: ctCal, lib: ctLib, list: ctList, brief: ctBrief, copy: ctCopy, scripts: ctScripts, tasks: ctTasks, kpi: ctKpi, budget: ctBudget, settings: ctSettings }[_ct.tab] || ctCal)() : `<div class="card" style="padding:30px;text-align:center;color:var(--muted)">${_ct.mgr ? 'مفيش كامبين لسه — اضغط ➕ كامبين' : 'مفيش كامبين لسه'}</div>`}</div>`;
 }
 
 // ── التقويم ──
@@ -84666,10 +84667,99 @@ function ctList(){
     </tbody></table></div></div>`;
 }
 
+// ── 🖼️ v1410: فولدر الصور — الملف بيترفع خام زي ما هو (من غير ضغط) ──
+const _ctl = { images: [], folders: [], folder: '', use: '', sel: new Set(), max: 40 };
+const _ctThumb = u => /^\/content-media\//.test(u || '') ? _ctMediaUrl(u) + '?thumb=1' : u;
+const _ctMB = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round((n || 0) / 1024) + ' KB';
+async function ctLibLoad(){
+  const r = await apiFetch('/api/content/library'); if(!r || r.error){ alert(_ctErr(r)); return false; }
+  _ctl.images = r.images || []; _ctl.folders = r.folders || []; _ctl.max = r.max_mb || 40;
+  if(_ctl.folder && !_ctl.folders.some(f => f.folder === _ctl.folder)) _ctl.folder = '';
+  const ids = new Set(_ctl.images.map(i => i.id)); _ctl.sel.forEach(i => ids.has(i) || _ctl.sel.delete(i)); return true;
+}
+async function ctSendFile(f, params){
+  const r = await fetch((API_URL || BACKEND_URL).replace(/\/$/, '') + '/api/content/library?' + new URLSearchParams({ name: f.name, ...params }), { method: 'POST', body: f,
+    headers: { 'Content-Type': f.type || 'application/octet-stream', Authorization: 'Bearer ' + window._adminToken } }).catch(() => null);
+  return r ? r.json().catch(() => ({ error: 'فشل الرفع' })) : { error: 'النت قطع — جرب تاني' };
+}
+const _ctLibShown = () => _ctl.images.filter(i => (!_ctl.folder || i.folder === _ctl.folder) && (!_ctl.use || (_ctl.use === 'new') === !i.uses.length));
+function ctLib(){
+  const L = _ctLibShown(), n = _ctl.sel.size;
+  const chip = (on, txt, act) => `<button class="btn btn-sm" style="${on ? 'background:#1d4ed8;color:#fff;font-weight:800' : ''}" onclick="${act}">${txt}</button>`;
+  return `<div class="card" style="padding:12px" ondragover="event.preventDefault()" ondrop="event.preventDefault();ctLibUpload(event.dataTransfer.files)">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <input id="ctl-folder" class="form-input" list="ctl-dl" style="width:170px" placeholder="الفولدر (عام)" value="${_ctE(_ctl.folder)}"><datalist id="ctl-dl">${_ctl.folders.map(f => `<option value="${_ctE(f.folder)}">`).join('')}</datalist>
+      <label class="btn btn-sm" style="background:#15803d;color:#fff;font-weight:800;cursor:pointer">⬆️ ارفع صور<input type="file" accept="image/jpeg,image/png,image/webp" multiple style="display:none" onchange="ctLibUpload(this.files);this.value=''"></label>
+      <span id="ctl-msg" style="font-size:12px;color:var(--muted)">بتتحفظ بكامل الجودة · لحد ${_ctl.max} ميجا للصورة · أو اسحبها هنا</span></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${chip(!_ctl.folder, `📁 الكل (${_ctl.folders.reduce((a, f) => a + f.n, 0)})`, `_ctl.folder='';ctRender()`)}${_ctl.folders.map((f, i) => chip(_ctl.folder === f.folder, `📁 ${_ctE(f.folder)} (${f.n})`, `_ctl.folder=_ctl.folders[${i}].folder;ctRender()`)).join('')}
+      <select class="form-input" style="width:auto;font-size:12px;margin-inline-start:auto" onchange="_ctl.use=this.value;ctRender()">${[['', 'كل الصور'], ['new', 'لسه من غير بوست'], ['used', 'اتعمل منها بوست']].map(([k, l]) => `<option value="${k}" ${_ctl.use === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    ${n ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;background:#eff6ff;border-radius:10px;padding:8px 10px;margin-top:10px;font-size:12.5px"><b>${n} صورة مختارة</b>
+      <button class="btn btn-sm" style="background:#1d4ed8;color:#fff;font-weight:800" onclick="ctLibPost([..._ctl.sel])">✍️ اعمل منهم بوست واحد</button><button class="btn btn-sm" onclick="ctLibMove()">📁 انقل لفولدر</button><button class="btn btn-sm" onclick="_ctl.sel.clear();ctRender()">✕ الغي الاختيار</button></div>` : ''}
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px">${L.map(i => `<div style="border:2px solid ${_ctl.sel.has(i.id) ? '#1d4ed8' : 'var(--border)'};border-radius:12px;overflow:hidden;position:relative">
+      <input type="checkbox" aria-label="اختار" ${_ctl.sel.has(i.id) ? 'checked' : ''} onchange="_ctl.sel[this.checked?'add':'delete'](${i.id});ctRender()" style="position:absolute;top:8px;right:8px;width:20px;height:20px;z-index:1;cursor:pointer">
+      <img loading="lazy" src="${_ctE(_ctThumb(i.url))}" onclick="ctLibOpen(${i.id})" style="width:100%;height:150px;object-fit:contain;background:#f5efe6;cursor:pointer;display:block">
+      <div style="padding:6px 8px;font-size:11.5px"><div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" dir="auto">${_ctE(i.name)}</div><div style="color:var(--muted)">${i.width}×${i.height} · ${_ctMB(i.size)}</div>${i.note ? `<div style="color:#b45309;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${_ctE(i.note)}">📝 ${_ctE(i.note)}</div>` : ''}
+      ${i.uses.length ? _ctUse(i.uses[0], i.uses.length) : `<button class="btn btn-sm" style="margin-top:5px;width:100%" onclick="ctLibPost([${i.id}])">✍️ كابشن وميعاد</button>`}</div></div>`).join('') || '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:30px">مفيش صور هنا لسه</div>'}</div></div>`;
+}
+function _ctUse(u, n){ const c = CT_ST[u.status] || CT_ST.not_started; return `<div onclick="document.getElementById('ctl-modal')?.remove();ctOpen(${u.id})" style="cursor:pointer;margin-top:5px;background:${c[2]};color:${c[1]};border-radius:8px;padding:4px 6px;font-weight:700">📅 ${_ctE(u.day)} ${_ctE(u.tm)} · ${u.scheduled ? '🕒 اتجدول' : c[0]}${n > 1 ? ` +${n - 1}` : ''}</div>`; }
+async function ctLibUpload(files){
+  const L = [...(files || [])], folder = ($('ctl-folder')?.value || '').trim(), errs = []; let ok = 0; if(!L.length || _ctl.busy) return; _ctl.busy = true;
+  const say = t => { const m = $('ctl-msg'); if(m) m.textContent = t; };
+  for(const [i, f] of L.entries()){
+    say(`⏳ برفع ${i + 1} من ${L.length}: ${f.name}`);
+    if(f.size > _ctl.max * 1048576){ errs.push(`${f.name}: أكبر من ${_ctl.max} ميجا`); continue; }
+    const r = await ctSendFile(f, { folder }); if(r.error) errs.push(`${f.name}: ${r.error}`); else ok++;
+  }
+  _ctl.busy = false; if(ok){ _ctl.folder = folder; _ctl.use = ''; toast(`✅ اترفع ${ok} صورة`); }
+  await ctLibLoad(); if(_ct.tab === 'lib') ctRender(); if(errs.length) alert('ما اترفعش:\n' + errs.join('\n'));
+}
+async function ctLibMove(){
+  const folder = prompt('اسم الفولدر (موجود أو جديد):', _ctl.folder); if(folder === null) return;
+  const r = await apiFetch('/api/content/library', 'PATCH', { ids: [..._ctl.sel], folder }); if(!r || r.error) return alert(_ctErr(r));
+  _ctl.sel.clear(); await ctLibLoad(); ctRender();
+}
+function ctLibPost(ids){
+  if(!_ct.camp) return alert('محتاج كامبين الأول — المدير يعمله من ➕ كامبين');
+  const L = ids.map(i => _ctl.images.find(x => x.id === i)).filter(Boolean), pf = (_ct.settings.platforms || []).filter(p => /insta|face|إنست|فيس/i.test(p)), fm = _ct.settings.formats || [], want = L.length > 1 ? 'Carousel' : 'Post';
+  document.getElementById('ctl-modal')?.remove();
+  ctOpen(null, new Date(Date.now() + 26 * 3600e3).toISOString().slice(0, 10), { format: fm.includes(want) ? want : fm[0], platforms: pf, notes: L.map(i => i.note).filter(Boolean).join('\n').slice(0, 1000), media: L.map(i => ({ url: i.url, name: i.name, type: 'image' })) });
+}
+function ctLibOpen(id){
+  const i = _ctl.images.find(x => x.id === id); if(!i) return; document.getElementById('ctl-modal')?.remove();
+  const own = _ct.mgr || i.by_user === _ct.me.u, d = document.createElement('div'); d.id = 'ctl-modal';
+  d.style.cssText = 'position:fixed;inset:0;z-index:10040;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:20px 10px;overflow:auto';
+  d.onclick = e => { if(e.target === d) d.remove(); };
+  d.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;max-width:820px;width:100%;padding:14px">
+    <div style="display:flex;gap:8px;align-items:center"><b dir="auto" style="overflow:hidden;text-overflow:ellipsis">${_ctE(i.name)}</b><button class="btn btn-sm" style="margin-inline-start:auto" onclick="this.closest('#ctl-modal').remove()">✕</button></div>
+    <div style="font-size:12px;color:var(--muted);margin:4px 0 8px">${i.width}×${i.height} · ${_ctMB(i.size)} · 📁 ${_ctE(i.folder)} · رفعها ${_ctE(i.by_name)}${i.source === 'claude' ? ' من كلود' : ''} · ${_ctE(String(i.created_at).slice(0, 10))}</div>
+    <img src="${_ctE(_ctMediaUrl(i.url))}" style="display:block;max-width:100%;max-height:60vh;margin:auto;border-radius:10px">
+    <textarea id="ctl-note" rows="2" dir="auto" placeholder="ملاحظة للكونتنت كريتور (الفكرة، المنتج، العرض...)" style="width:100%;margin-top:10px;padding:8px;border:1px solid var(--border);border-radius:8px">${_ctE(i.note)}</textarea>
+    ${i.uses.map(u => _ctUse(u, 1)).join('')}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"><button class="btn btn-sm" style="background:#1d4ed8;color:#fff;font-weight:800" onclick="ctLibPost([${i.id}])">✍️ كابشن وميعاد</button>
+      <a class="btn btn-sm" href="${_ctE(_ctMediaUrl(i.url))}?dl=1">⬇️ حمّل الأصلية</a><button class="btn btn-sm" onclick="ctLibNote(${i.id})">💾 احفظ الملاحظة</button>${own ? `<button class="btn btn-sm" style="color:#b91c1c;margin-inline-start:auto" onclick="ctLibDel(${i.id})">🗑️ امسح</button>` : ''}</div></div>`;
+  document.body.appendChild(d);
+}
+async function ctLibNote(id){ const r = await apiFetch('/api/content/library', 'PATCH', { ids: [id], note: $('ctl-note').value }); if(!r || r.error) return alert(_ctErr(r)); toast('💾 اتحفظ'); await ctLibLoad(); ctRender(); }
+async function ctLibDel(id){ if(!confirm('تمسح الصورة دي نهائي؟')) return; const r = await apiFetch('/api/content/library/' + id, 'DELETE'); if(!r || r.error) return alert(_ctErr(r)); document.getElementById('ctl-modal')?.remove(); await ctLibLoad(); ctRender(); }
+// اختيار من الفولدر جوه نافذة البوست
+async function ctLibPick(){
+  if(!await ctLibLoad()) return; const d = document.createElement('div'); d.id = 'ctl-pick';
+  d.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:30px 10px;overflow:auto';
+  const has = u => (_ct.cur.media || []).some(m => m.url === u);
+  d.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;max-width:760px;width:100%;padding:14px"><div style="display:flex;align-items:center"><b>📁 اختار من فولدر الصور</b><button class="btn btn-sm" style="margin-inline-start:auto;font-weight:800" onclick="this.closest('#ctl-pick').remove()">✔ تمام</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-top:10px">${_ctl.images.map(i => `<button title="${_ctE(i.name)}" onclick="ctLibTake(${i.id},this)" style="padding:0;background:#f5efe6;cursor:pointer;border-radius:10px;overflow:hidden;border:3px solid ${has(i.url) ? '#1d4ed8' : 'transparent'}"><img loading="lazy" src="${_ctE(_ctThumb(i.url))}" style="width:100%;height:105px;object-fit:contain;display:block"><div style="font-size:10.5px;padding:3px">${_ctE(i.folder)}</div></button>`).join('') || '<div style="color:var(--muted)">الفولدر فاضي</div>'}</div></div>`;
+  document.body.appendChild(d);
+}
+function ctLibTake(id, b){
+  const i = _ctl.images.find(x => x.id === id), M = _ct.cur.media = _ct.cur.media || [], k = M.findIndex(m => m.url === i.url);
+  if(k >= 0) M.splice(k, 1); else M.push({ url: i.url, name: i.name, type: 'image' });
+  b.style.borderColor = k >= 0 ? 'transparent' : '#1d4ed8'; ctMediaRender();
+}
+
 // ── نافذة العنصر ──
 function ctNew(day){ ctOpen(null, day || new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10)); }
-async function ctOpen(id, day){
-  let it = { day, status: 'not_started', platforms: [], media: [], script: [], format: (_ct.settings.formats || [])[0] || 'Reel' }, comments = [];
+async function ctOpen(id, day, preset){
+  let it = { day, status: 'not_started', platforms: [], media: [], script: [], format: (_ct.settings.formats || [])[0] || 'Reel', ...preset }, comments = [];
   if(id){ const r = await apiFetch('/api/content/items/' + id); if(!r || r.error) return alert(_ctErr(r)); it = r.item; comments = r.comments || []; }
   _ct.cur = it; document.getElementById('ct-modal')?.remove();
   const S = _ct.settings, mgr = _ct.mgr, locked = !mgr && ['approved', 'published'].includes(it.status), ro = locked ? 'disabled' : '';
@@ -84687,7 +84777,7 @@ async function ctOpen(id, day){
   d.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;max-width:880px;width:100%;padding:16px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <b style="font-size:15px">${id ? CT_FI(it.format) + ' ' + _ctE(it.title || 'محتوى') : '➕ محتوى جديد'}</b>
-      <span style="background:${c[2]};color:${c[1]};padding:3px 10px;border-radius:99px;font-weight:800;font-size:12px">${c[0]}</span>
+      <span style="background:${c[2]};color:${c[1]};padding:3px 10px;border-radius:99px;font-weight:800;font-size:12px">${c[0]}</span>${it.social_at ? `<span title="${_ctE(it.social_note)}" style="background:#e0f2fe;color:#0369a1;padding:3px 10px;border-radius:99px;font-weight:800;font-size:12px">🕒 اتجدول على السوشيال</span>` : ''}
       <span style="margin-inline-start:auto"></span>${id && mgr ? `<button class="btn btn-sm" style="color:#b91c1c" onclick="ctDel(${id})">🗑️</button>` : ''}<button class="btn btn-sm" onclick="this.closest('#ct-modal').remove()">✕</button></div>
     ${locked ? '<div style="background:#f0fdf4;color:#15803d;padding:6px 10px;border-radius:8px;font-size:12px;margin-top:8px">✅ المحتوى معتمد — تقدر تحط لينك البوست والأست بس. لو محتاج تغيير اكتب تعليق للمدير.</div>' : ''}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 12px">
@@ -84707,11 +84797,11 @@ async function ctOpen(id, day){
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 12px">
       <label style="display:block;font-size:12px;font-weight:700;margin-top:8px">📁 لينك الأست (Drive للفيديو)<input id="ctf-asset_link" value="${_ctE(it.asset_link)}" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-weight:400"></label>
       <label style="display:block;font-size:12px;font-weight:700;margin-top:8px">📤 لينك البوست بعد النشر<input id="ctf-post_link" value="${_ctE(it.post_link)}" style="width:100%;padding:7px;border:1px solid var(--border);border-radius:8px;font-weight:400"></label></div>
-    <div style="margin-top:10px;font-size:12px;font-weight:700">🖼️ الصور <span style="font-weight:400;color:var(--muted)">(لحد 8 ميجا — الفيديو حطه لينك فوق)</span></div>
+    <div style="margin-top:10px;font-size:12px;font-weight:700">🖼️ الصور <span style="font-weight:400;color:var(--muted)">(بكامل الجودة — الفيديو حطه لينك فوق)</span></div>
     <div id="ct-media" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"></div>
-    ${locked ? '' : `<input type="file" accept="image/*" multiple onchange="ctUpload(this)" style="margin-top:6px;font-size:12px">`}
+    ${locked ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><button class="btn btn-sm" onclick="ctLibPick()">📁 من فولدر الصور</button><input type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="ctUpload(this)" style="font-size:12px"></div>`}
     <div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding-top:10px">
-      ${locked ? `<button class="btn btn-sm" onclick="ctSave()">💾 احفظ اللينكات</button>` : `<button class="btn btn-sm" style="font-weight:800" onclick="ctSave()">💾 حفظ</button>`} ${id ? acts : ''}<span id="ct-msg" style="font-size:12px"></span></div>
+      ${locked ? `<button class="btn btn-sm" onclick="ctSave()">💾 احفظ اللينكات</button>` : `<button class="btn btn-sm" style="font-weight:800" onclick="ctSave()">💾 حفظ</button>`} ${id ? acts : mgr ? btn('approved', '✅ احفظ واعتمد', '#15803d') : btn('review', '👀 احفظ وابعت للمراجعة', '#b45309')}<span id="ct-msg" style="font-size:12px"></span></div>
     ${id ? `<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:10px"><b style="font-size:13px">💬 التعليقات</b>
       <div id="ct-cm" style="margin-top:6px">${comments.map(_ctCm).join('') || '<div style="color:var(--muted);font-size:12px">مفيش تعليقات</div>'}</div>
       <div style="display:flex;gap:6px;margin-top:6px"><input id="ct-cm-in" placeholder="اكتب تعليق..." style="flex:1;padding:7px;border:1px solid var(--border);border-radius:8px" onkeydown="if(event.key==='Enter')ctComment()"><button class="btn btn-sm" onclick="ctComment()">إرسال</button></div></div>` : ''}
@@ -84721,17 +84811,14 @@ async function ctOpen(id, day){
 function _ctCm(c){ return `<div style="background:${c.is_mgr ? '#eff6ff' : '#fbf8f3'};border-radius:8px;padding:6px 9px;margin-top:4px;font-size:12.5px"><b>${_ctE(c.author_name)}</b> <span style="color:var(--muted);font-size:11px">${_ctE(String(c.created_at).slice(0, 16).replace('T', ' '))}</span><div style="white-space:pre-wrap">${_ctE(c.body)}</div></div>`; }
 function ctMediaRender(){
   const el = $('ct-media'); if(!el) return; const M = _ct.cur.media || [], lk = !_ct.mgr && ['approved', 'published'].includes(_ct.cur.status);
-  el.innerHTML = M.map((m, i) => `<div style="position:relative"><a href="${_ctE(_ctMediaUrl(m.url))}" target="_blank"><img src="${_ctE(_ctMediaUrl(m.url))}" style="width:90px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--border)"></a>${lk ? '' : `<button onclick="_ct.cur.media.splice(${i},1);ctMediaRender()" style="position:absolute;top:2px;left:2px;background:#fff;border:0;border-radius:99px;cursor:pointer">✕</button>`}</div>`).join('');
+  el.innerHTML = M.map((m, i) => `<div style="position:relative"><a href="${_ctE(_ctMediaUrl(m.url))}" target="_blank"><img src="${_ctE(_ctThumb(m.url))}" style="width:90px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--border)"></a>${lk ? '' : `<button onclick="_ct.cur.media.splice(${i},1);ctMediaRender()" style="position:absolute;top:2px;left:2px;background:#fff;border:0;border-radius:99px;cursor:pointer">✕</button>`}</div>`).join('');
 }
 async function ctUpload(inp){
   const files = [...(inp.files || [])]; const msg = $('ct-msg');
   for(const f of files){
-    if(f.size > 8 * 1024 * 1024){ alert(f.name + ' أكبر من 8 ميجا'); continue; }
     if(msg) msg.textContent = '⏳ برفع ' + f.name;
-    const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
-    const r = await apiFetch('/api/content/upload', 'POST', { dataUrl, name: f.name });
-    if(!r || r.error){ alert(_ctErr(r)); continue; }
-    (_ct.cur.media = _ct.cur.media || []).push({ url: r.url, name: f.name, type: 'image' });
+    const r = (await ctSendFile(f, { library: '0' })); if(r.error){ alert(f.name + ': ' + r.error); continue; }
+    (_ct.cur.media = _ct.cur.media || []).push({ url: r.image.url, name: f.name, type: 'image' });
   }
   if(msg) msg.textContent = ''; inp.value = ''; ctMediaRender();
 }
@@ -84745,7 +84832,7 @@ async function ctSave(status){
   if(!b.day) return alert('حدد اليوم');
   const r = await apiFetch('/api/content/items', 'POST', b);
   if(!r || r.error) return alert(_ctErr(r));
-  toast(status ? '✅ ' + (CT_ST[status]?.[0] || '') : '💾 اتحفظ'); document.getElementById('ct-modal')?.remove();
+  toast(status ? '✅ ' + (CT_ST[status]?.[0] || '') : '💾 اتحفظ'); document.getElementById('ct-modal')?.remove(); _ctl.sel.clear();
   await ctLoadItems(); ctRender();
 }
 async function ctDel(id){ if(!confirm('تمسح المحتوى ده وتعليقاته؟')) return; const r = await apiFetch('/api/content/items/' + id, 'DELETE'); if(!r || r.error) return alert(_ctErr(r));
@@ -84888,13 +84975,13 @@ function ctSettings(){
     ${f('remind_h', 'التذكير قبل الميعاد بكام ساعة (0 = مقفول)', 'number')}${f('overdue_h', 'تنبيه التأخير بعد الميعاد بكام ساعة', 'number')}${f('default_time', 'ساعة النشر الافتراضية لو مش محددة', 'time')}
     ${f('max_push_day', 'أقصى عدد إشعارات أبلكيشن في اليوم (0 = من غير حد)', 'number')}
     <label style="display:block;font-size:12.5px;font-weight:700;margin-top:8px"><input type="checkbox" id="cts-warn_empty_days" ${S.warn_empty_days ? 'checked' : ''}> علّم الأيام اللي في الكامبين ومافيهاش محتوى</label>
-    ${f('platforms', 'المنصات (مفصولة بفاصلة)')}${f('formats', 'الفورمات')}${f('distributions', 'التوزيع')}
+    ${f('max_img_mb', 'أقصى حجم للصورة في الفولدر بالميجا (لحد 100)', 'number')}${f('platforms', 'المنصات (مفصولة بفاصلة)')}${f('formats', 'الفورمات')}${f('distributions', 'التوزيع')}
     <button class="btn btn-sm" style="margin-top:10px;font-weight:800" onclick="ctSettingsSave()">💾 حفظ</button>
     <div style="margin-top:14px;font-size:12px;color:var(--muted)">👤 الكونتنت كريتور: اعمله يوزر من الإعدادات وادّيله صفحة «📅 تقويم المحتوى» بس — مش هيقدر يفتح أي حاجة تانية في OrderPro، ومش هيشوف الميزانية.</div></div>`;
 }
 async function ctSettingsSave(){
   const v = k => $('cts-' + k)?.value, L = k => String(v(k) || '').split(',').map(x => x.trim()).filter(Boolean);
-  const r = await apiFetch('/api/content/settings', 'POST', { remind_h: v('remind_h'), overdue_h: v('overdue_h'), default_time: v('default_time'), max_push_day: v('max_push_day'), warn_empty_days: $('cts-warn_empty_days').checked, platforms: L('platforms'), formats: L('formats'), distributions: L('distributions') });
+  const r = await apiFetch('/api/content/settings', 'POST', { remind_h: v('remind_h'), overdue_h: v('overdue_h'), default_time: v('default_time'), max_push_day: v('max_push_day'), max_img_mb: v('max_img_mb'), warn_empty_days: $('cts-warn_empty_days').checked, platforms: L('platforms'), formats: L('formats'), distributions: L('distributions') });
   if(!r || r.error) return alert(_ctErr(r)); _ct.settings = r.settings; toast('💾 اتحفظ'); ctRender();
 }
 
@@ -84911,7 +84998,7 @@ async function ctNotifs(){
   d.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.35);display:flex;justify-content:center;align-items:flex-start;padding:50px 10px';
   d.innerHTML = `<div style="background:var(--card,#fff);border-radius:14px;max-width:520px;width:100%;padding:12px;max-height:80vh;overflow:auto">
     <div style="display:flex;justify-content:space-between;align-items:center"><b>🔔 تنبيهات المحتوى</b><span><button class="btn btn-sm" onclick="apiFetch('/api/content/notifs/read','POST',{}).then(()=>{document.getElementById('ct-nt').remove();ctNotifPoll()})">✔ قريتهم كلهم</button> <button class="btn btn-sm" onclick="this.closest('#ct-nt').remove()">✕</button></span></div>
-    ${(_ct.notifs || []).map(n => `<div onclick="apiFetch('/api/content/notifs/read','POST',{id:${n.id}});document.getElementById('ct-nt').remove();ctNotifPoll();${n.item_id ? `ctOpen(${n.item_id})` : ''}" style="cursor:pointer;padding:8px;border-bottom:1px solid var(--border);font-size:12.5px;${n.read ? 'color:var(--muted)' : 'font-weight:700'}">${_ctE(n.icon)} ${_ctE(n.text)}<div style="font-size:11px;color:var(--muted);font-weight:400">${_ctE(String(n.created_at).slice(0, 16).replace('T', ' '))}</div></div>`).join('') || '<div style="color:var(--muted);padding:10px">مفيش تنبيهات</div>'}</div>`;
+    ${(_ct.notifs || []).map(n => `<div onclick="apiFetch('/api/content/notifs/read','POST',{id:${n.id}});document.getElementById('ct-nt').remove();ctNotifPoll();${n.item_id ? `ctOpen(${n.item_id})` : n.icon === '🖼️' ? `ctTab('lib')` : ''}" style="cursor:pointer;padding:8px;border-bottom:1px solid var(--border);font-size:12.5px;${n.read ? 'color:var(--muted)' : 'font-weight:700'}">${_ctE(n.icon)} ${_ctE(n.text)}<div style="font-size:11px;color:var(--muted);font-weight:400">${_ctE(String(n.created_at).slice(0, 16).replace('T', ' '))}</div></div>`).join('') || '<div style="color:var(--muted);padding:10px">مفيش تنبيهات</div>'}</div>`;
   document.body.appendChild(d);
 }
 setInterval(() => { try{ if(window._adminToken && document.querySelector('.ni[data-p=content]') && document.querySelector('.ni[data-p=content]').style.display !== 'none') ctNotifPoll(); }catch(_){} }, 120e3);
