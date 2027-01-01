@@ -5,6 +5,8 @@
 const C = 'cfx-pc-v1';
 const PAGE = new URL('./', self.location).href;
 const LOGO = new URL('logo.png', self.location).href;
+// قارئ كاميرا الموبايل: رقم النسخة في الاسم، فالمحفوظ الأول. بيتحفظ أول ما حد يستخدمه بس
+const LIB = ['js', 'wasm'].map(x => new URL('zxing-3.1.9.' + x, self.location).href);
 const WAIT = 5000;
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
@@ -32,8 +34,8 @@ async function netFirst(e, key){
   if(!saved) return net;
   return Promise.race([net, new Promise(r => setTimeout(r, WAIT, saved))]).catch(() => saved);
 }
-// الخطوط مابتتغيرش — المحفوظ الأول، عشان الصفحة ماتقفش مستنياها والنت واقع
-async function fontFirst(req){
+// الخطوط والقارئ مابيتغيروش — المحفوظ الأول، عشان الصفحة ماتقفش مستنياهم والنت واقع
+async function savedFirst(req){
   const saved = await caches.match(req.url);
   if(saved) return saved;
   const r = await fetch(req.url, { mode: 'cors', credentials: 'omit' });
@@ -46,5 +48,6 @@ self.addEventListener('fetch', e => {
   const u = new URL(req.url), clean = u.origin + u.pathname;
   if(req.mode === 'navigate' && (clean === PAGE || clean === PAGE + 'index.html')) return e.respondWith(netFirst(e, PAGE));
   if(clean === LOGO) return e.respondWith(netFirst(e, LOGO));
-  if(FONT_HOSTS.includes(u.hostname)) return e.respondWith(fontFirst(req));
+  if(LIB.includes(clean)) return e.respondWith(savedFirst(req));
+  if(FONT_HOSTS.includes(u.hostname)) return e.respondWith(savedFirst(req));
 });

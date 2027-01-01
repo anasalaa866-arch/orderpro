@@ -55,6 +55,39 @@
   body.result .stage{ flex:1; margin:2vh 0; }
   .card{ justify-content:center; gap:0; }
   body:not(.result) .form{ margin-top:5vh; }
+
+  /* ── الموبايل بس (كلاس mob) — التابلت والشاشة الكبيرة زي ما هما ── */
+  .cam-btn{ display:none; }
+  body.mob{ height:100dvh; }
+  .mob .card{ width:94vw; min-height:86dvh; padding:28px 20px 40px; border-radius:26px; }
+  .mob .logo img{ height:52px; }
+  .mob h1{ font-size:30px; margin-top:20px; }
+  .mob .pill{ font-size:14px; padding:7px 18px; margin-top:10px; }
+  .mob .form{ width:100%; }
+  .mob .form input{ height:54px; font-size:17px; border-radius:14px; }
+  .mob .form button{ height:54px; font-size:18px; border-radius:14px; margin-top:12px; }
+  .mob .form button[type=submit]{ background:#fff; color:var(--brand); border:1.5px solid var(--brand); }
+  .mob .down{ display:none; }
+  .mob .meta{ font-size:11px; gap:8px; left:16px; bottom:8px; } .mob .dot{ width:8px; height:8px; }
+  .mob .setup{ width:100%; } .mob .setup h2{ font-size:22px; } .mob .setup button{ height:54px; font-size:18px; border-radius:14px; } .mob .setup .err{ font-size:15px; }
+  .mob .res{ flex-direction:column; gap:14px; }
+  .mob .img{ flex:none; width:min(56vw, 30dvh); height:min(56vw, 30dvh); border-radius:20px; } .mob .img img{ padding:10px; } .mob .img .ph{ font-size:60px; }
+  .mob .info{ flex:none; width:100%; text-align:center; }
+  .mob .t{ font-size:19px; } .mob .v{ font-size:15px; }
+  .mob .price{ justify-content:center; gap:8px; margin-top:12px; } .mob .now{ font-size:52px; } .mob .cur{ font-size:20px; } .mob .was{ font-size:20px; } .mob .save{ font-size:15px; padding:5px 14px; margin-top:10px; }
+  .mob .nf .ico{ font-size:56px; } .mob .nf h2{ font-size:22px; } .mob .nf p{ font-size:16px; } .mob .nf .code{ font-size:14px; }
+  .mob .bar{ width:100%; height:4px; }
+  .mob.cam-ok .cam-btn{ display:flex; align-items:center; justify-content:center; gap:10px; margin:0 0 12px; }
+  .mob.cam-ok.result #scan, .mob.cam-ok.result .form button[type=submit]{ display:none; }   /* السعر محتاج المكان، والخانة بترجع مع الشاشة الأساسية */
+  .cam-btn svg{ width:24px; height:24px; }
+
+  .cam{ position:fixed; inset:0; z-index:10; background:#000; display:none; }
+  .cam.on{ display:block; }
+  .cam video{ width:100%; height:100%; object-fit:cover; display:block; }
+  .cam .frame{ position:absolute; left:8%; right:8%; top:32%; height:30%; border:3px solid #fff; border-radius:20px; box-shadow:0 0 0 100vmax rgba(0,0,0,.45); }
+  .cam .frame::after{ content:''; position:absolute; left:6%; right:6%; top:50%; height:2px; background:var(--sand); }
+  .cam .msg{ position:absolute; left:20px; right:20px; top:calc(62% + 20px); text-align:center; color:#fff; font-family:Cairo, sans-serif; font-size:17px; font-weight:700; line-height:1.6; }
+  .cam button{ position:absolute; left:24px; right:24px; bottom:calc(28px + env(safe-area-inset-bottom)); height:54px; border:none; border-radius:14px; background:#fff; color:var(--brand); font-family:Cairo, sans-serif; font-size:18px; font-weight:700; }
 </style>
 </head>
 <body>
@@ -64,6 +97,7 @@
   <div class="pill-wrap"><div class="pill" id="pill">Ready to Scan</div></div>
   <div class="stage" id="main"></div>
   <form class="form" id="form" autocomplete="off">
+    <button type="button" class="cam-btn" id="cam-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 8v8M10.5 8v8M14 8v8M17 8v8"/></svg>Scan with Camera</button>
     <input id="scan" inputmode="none" placeholder="Scan or type barcode" autocomplete="off">
     <button type="submit">Check Price</button>
   </form>
@@ -71,6 +105,7 @@
   <div class="down"><svg viewBox="0 0 24 14"><path d="M2 2 L12 12 L22 2" stroke="#591c2c" stroke-width="3.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>SCAN DOWN HERE</div>
 </div>
 <div class="meta"><span class="dot" id="st-dot"></span><span id="st-store"></span><span id="st-count"></span><span id="st-at" dir="ltr"></span></div>
+<div class="cam" id="cam"><video id="cam-v" playsinline muted></video><div class="frame" id="cam-f"></div><div class="msg" id="cam-m"></div><button type="button" id="cam-x">إغلاق الكاميرا</button></div>
 <script>
 (function(){
   'use strict';
@@ -210,6 +245,87 @@
   scan.addEventListener('pointerdown', function(){ scan.setAttribute('inputmode', 'numeric'); });
   scan.addEventListener('blur', function(){ scan.setAttribute('inputmode', 'none'); });
 
+  // ── كاميرا الموبايل ── القارئ (zxing) بيتحمّل أول مرة بس لما حد يدوس الزرار.
+  //   مش BarcodeDetector بتاع المتصفح عشان مش موجود على الآيفون
+  var ZX = 'zxing-3.1.9', FORMATS = ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128', 'Code39'];
+  var mob = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+  var camOk = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.WebAssembly);
+  var cam = $('cam'), camV = $('cam-v'), camRun = 0, camStream = null, zxP = null;
+  function loadZx(){
+    if(!zxP) zxP = new Promise(function(res, rej){
+      var s = document.createElement('script'); s.src = ZX + '.js'; s.onload = res; s.onerror = function(){ s.remove(); rej(new Error('lib')); }; document.head.appendChild(s);
+    }).then(function(){
+      return window.ZXingWASM.prepareZXingModule({ overrides: { locateFile: function(){ return new URL(ZX + '.wasm', location.href).href; } }, fireImmediately: true });
+    }).catch(function(e){ zxP = null; throw e; });
+    return zxP;
+  }
+  function camClose(){
+    camRun++; cam.classList.remove('on');
+    if(camStream) camStream.getTracks().forEach(function(t){ t.stop(); });
+    camStream = null; camV.srcObject = null;
+  }
+  function camMsg(t){ $('cam-m').textContent = t; }
+  // نفس الباركود ممكن يتكتب 12 رقم (UPC) أو 13 بصفر في الأول — ناخد اللي متسجل عندنا
+  function known(code){
+    var v = [code]; if(/^0\d{12}$/.test(code)) v.push(code.slice(1)); else if(/^\d{12}$/.test(code)) v.push('0' + code);
+    return v.find(function(c){ return index.has(c); });
+  }
+  // الجزء اللي جوه الإطار بس، عشان ماياخدش باركود المنتج اللي جنبه
+  function grab(cv, zoom){
+    var vw = camV.videoWidth, vh = camV.videoHeight; if(!vw || !vh) return null;
+    var b = camV.getBoundingClientRect(), f = $('cam-f').getBoundingClientRect(), k = Math.max(b.width / vw, b.height / vh);
+    var sw = Math.min(vw, f.width / k), sh = Math.min(vh, f.height / k), z = Math.min(zoom, 1800 / sw);
+    cv.width = Math.round(sw * z); cv.height = Math.round(sh * z);
+    var x = cv.getContext('2d', { willReadFrequently: true });
+    x.drawImage(camV, (vw - sw) / 2, Math.max(0, vh / 2 + (f.top + f.height / 2 - b.top - b.height / 2) / k - sh / 2), sw, sh, 0, 0, cv.width, cv.height);
+    return x.getImageData(0, 0, cv.width, cv.height);
+  }
+  function camOpen(){
+    camClose(); clearTimeout(timer); bar(0);
+    var run = camRun; cam.classList.add('on'); camMsg('بنفتح الكاميرا…');
+    var lib = loadZx(); lib.catch(function(){});
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] } }).then(function(st){
+      if(run !== camRun){ st.getTracks().forEach(function(t){ t.stop(); }); return; }
+      camStream = st; camV.srcObject = st;
+      return Promise.all([camV.play(), lib]).then(function(){ if(run === camRun){ camMsg('حط الباركود جوه الإطار'); camLoop(run); } });
+    }).catch(function(e){
+      if(run !== camRun) return;
+      if(camStream) camStream.getTracks().forEach(function(t){ t.stop(); });
+      camStream = null; var n = e && e.name;
+      camMsg(n === 'NotAllowedError' ? 'الكاميرا مقفولة على الصفحة دي. اسمح بيها من إعدادات المتصفح وجرّب تاني' :
+        n === 'NotFoundError' || n === 'OverconstrainedError' ? 'مفيش كاميرا على الجهاز ده' :
+        n === 'NotReadableError' ? 'الكاميرا شغالة في برنامج تاني. اقفله وجرّب تاني' : 'الكاميرا مافتحتش. اتأكد من النت وجرّب تاني');
+    });
+  }
+  // كل لقطة بتتقري بطريقة من 3 بالدور: كل واحدة بتلقط حالات التانيين مابيلقطوهاش (صورة مهزوزة، هامش أبيض ضيق، ضوء ضعيف)
+  var WAYS = [{ z: 1, b: 'LocalAverage' }, { z: 1, b: 'FixedThreshold' }, { z: 2, b: 'LocalAverage' }];
+  // والقارئ بيغلط أحياناً برقم تاني شكله سليم (اتشاف في التجربة)، فبنعدّ كل رقم اتقرا كام مرة:
+  // متسجل عندنا ← مرتين كفاية. مش متسجل ← 4 مرات من طريقتين مختلفتين (أو 15 من طريقة واحدة) ومفيش رقم تاني بينافسه
+  function camLoop(run){
+    var cv = document.createElement('canvas'), seen = {}, empty = 0, turn = 0;
+    (function step(){
+      if(run !== camRun) return;
+      var w = turn++ % WAYS.length, img = grab(cv, WAYS[w].z);
+      (img ? window.ZXingWASM.readBarcodes(img, { formats: FORMATS, tryHarder: true, maxNumberOfSymbols: 1, binarizer: WAYS[w].b }) : Promise.resolve([])).catch(function(){ return []; }).then(function(r){
+        if(run !== camRun) return;
+        var code = r[0] && r[0].isValid ? norm(r[0].text) : '';
+        if(code.length < 4){ if(++empty > 12) seen = {}; }
+        else {
+          empty = 0;
+          var c = seen[code] || (seen[code] = { n: 0, ways: {} }), hit = known(code); c.n++; c.ways[w] = 1;
+          var rival = Object.keys(seen).some(function(k){ return k !== code && seen[k].n * 3 > c.n; });
+          if(hit ? c.n >= 2 : !rival && (c.n >= 15 || (c.n >= 4 && Object.keys(c.ways).length > 1))){ camClose(); if(navigator.vibrate) navigator.vibrate(80); handle(hit || code); return; }
+        }
+        setTimeout(step, 60);
+      });
+    })();
+  }
+  if(mob){ document.body.classList.add('mob'); scan.placeholder = 'Type barcode'; }
+  $('cam-btn').addEventListener('click', function(){ if(store) camOpen(); });
+  $('cam-x').addEventListener('click', function(){ camClose(); idle(); });
+  // الموبايل اتقفل أو راح لبرنامج تاني ← نقفل الكاميرا
+  document.addEventListener('visibilitychange', function(){ if(document.hidden && cam.classList.contains('on')){ camClose(); idle(); } });
+
   // ── اختيار المحل أول مرة ──
   function setup(){
     document.body.classList.add('result'); main.innerHTML = '<div class="setup ar"><h2>أنهي محل؟</h2><div id="sl">⏳</div></div>';
@@ -224,6 +340,7 @@
   function pick(s){ store = String(s.id); storeName = s.name || ''; ls('store', store); ls('store_name', storeName); start(); }
 
   function start(){
+    if(mob && camOk) document.body.classList.add('cam-ok');
     idle();
     Promise.all([dbGet('cat_' + (store || '0')), dbGet('at_' + (store || '0'))]).then(function(r){
       var c = r[0];
