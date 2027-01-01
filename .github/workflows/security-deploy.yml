@@ -1,5 +1,5 @@
 # Security gate + deploy for the OrderPro web app (GitHub Pages).
-# Every push to main is scanned; the site is published only if the scan passes.
+# Every pull request: code scan (Semgrep) + secret scan. Every push to main: secret scan, then publish.
 # Monthly run = scheduled vulnerability scan (incl. OWASP ZAP against the live site).
 # Policy: see SECURITY.md / CHANGE_MANAGEMENT.md in orderpro-backend.
 name: security-deploy
@@ -18,33 +18,30 @@ permissions:
 
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  sast:
-    name: Code scan (Semgrep)
+  # One job per event: each job is billed as at least one full minute on a private repo.
+  scan:
+    name: Code + secret scan
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    container: semgrep/semgrep:latest
     steps:
       - uses: actions/checkout@v4
+      - name: Secret scan (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            dir /repo --redact --no-banner --exit-code 1 -v
       - name: Extract inline scripts from HTML
         run: python3 .github/scripts/extract_scripts.py /tmp/scan
       - name: Semgrep — block on ERROR-severity findings
         run: >
+          docker run --rm -v /tmp/scan:/tmp/scan semgrep/semgrep:latest
           semgrep scan /tmp/scan
           --config p/javascript --config p/secrets
           --severity ERROR --error --metrics off
           --max-target-bytes 20000000 --timeout 30 --timeout-threshold 0
-
-  secrets:
-    name: Secret scan (gitleaks)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
-            dir /repo --redact --no-banner --exit-code 1 -v
 
   dast:
     name: Live site scan (OWASP ZAP baseline)
@@ -64,8 +61,9 @@ jobs:
 
   deploy:
     name: Deploy to GitHub Pages
-    needs: [sast, secrets]
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [scan]
+    # push: the code scan already ran on the pull request, so only secrets are re-checked here
+    if: always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.scan.result == 'success'))
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -75,6 +73,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Secret scan (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            dir /repo --redact --no-banner --exit-code 1 -v
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
