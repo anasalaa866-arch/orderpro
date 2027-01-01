@@ -1371,15 +1371,25 @@ function actRender(){
   const p = $('actp'), d = S.act; if(!d){ p.hidden = true; return; }
   const sug = d.actions.filter(a => a.sug);
   p.hidden = false;
-  p.innerHTML = `<button class="m" onclick="actAll()">⚡ ${d.order ? 'طلب <bdi dir="ltr">' + esc(actNo(d.order)) + '</bdi>' : 'Lax Bot'} ▾</button>` + sug.map(a => `<button onclick="actGo('${a.k}')">${a.i} ${esc(a.l)}</button>`).join('');
+  p.innerHTML = `<button class="m" onclick="actAll()">⚡ ${d.order ? 'طلب <bdi dir="ltr">' + esc(actNo(d.order)) + '</bdi>' + (d.note ? ' 🔎' : '') : 'Lax Bot'} ▾</button>` + sug.map(a => `<button onclick="actGo('${a.k}')">${a.i} ${esc(a.l)}</button>`).join('');
 }
 function actAll(){
   const d = S.act; if(!d) return;
-  const ord = d.orders.length ? `<select onchange="S.actOrd=this.value;actLoad().then(()=>actAll())">${d.orders.map(o => `<option value="${esc(o.id)}" ${o.id === d.order ? 'selected' : ''}>${esc(actNo(o.id))} · ${Number(o.total).toLocaleString('en-US')} ج · ${esc(o.status || '')}${o.delivery_type === 'pickup' ? ' · 🏪' : ''}</option>`).join('')}</select>` : '<div style="font-size:13px;opacity:.7">مفيش طلبات على الرقم ده</div>';
-  sheet(`<div class="acts"><b>⚡ Lax Bot — إجراءات</b>${ord}
+  const ord = d.orders.length ? `<select onchange="S.actOrd=this.value;actLoad().then(()=>actAll())">${d.orders.map(o => `<option value="${esc(o.id)}" ${o.id === d.order ? 'selected' : ''}>${esc(actNo(o.id))} · ${Number(o.total).toLocaleString('en-US')} ج · ${esc(o.status || '')}${o.delivery_type === 'pickup' ? ' · 🏪' : ''}${o.other ? ' · 🔎 رقم تاني' : ''}</option>`).join('')}</select>` : '<div style="font-size:13px;opacity:.7">مفيش طلبات على الرقم ده</div>';
+  sheet(`<div class="acts"><b>⚡ Lax Bot — إجراءات</b>${ord}${d.note ? `<div class="w">${esc(d.note)}</div>` : ''}
+    <input id="act-fq" dir="auto" enterkeyhint="search" autocomplete="off" placeholder="🔎 طلب تاني: رقم الطلب أو موبايل أو إيميل" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();actFind(this.value)}" onchange="actFind(this.value)"><div id="act-fr"></div>
     <div class="al">${d.actions.map(a => `<button class="${a.sug ? 's' : ''}" ${a.off ? 'disabled' : ''} title="${esc(a.off || '')}" onclick="actGo('${a.k}')">${a.i} ${esc(a.l)}</button>`).join('')}</div>
     ${d.actions.some(a => a.off) ? `<div style="font-size:12px;opacity:.7">${d.actions.filter(a => a.off).map(a => `${a.i} ${esc(a.l)}: ${esc(a.off)}`).join('<br>')}</div>` : ''}</div>`);
 }
+// 🔎 v53: الموظف يدوّر على الطلب لو العميل بيكلمنا من رقم تاني ومكتبش حاجة نعرفه بيها
+async function actFind(q){
+  const id = S.cur, el = $('act-fr'); q = String(q || '').trim(); if(!el || !q || el.dataset.q === q) return;
+  el.dataset.q = q; el.textContent = '⏳';
+  try{ const r = await api(`/api/wa/actions/${id}/find?q=${encodeURIComponent(q)}`); if(S.cur !== id || el.dataset.q !== q) return;
+    el.innerHTML = (r.orders || []).map(o => `<div class="pi" data-o="${esc(o.id)}" onclick="actPick(this.dataset.o)"><div style="flex:1">طلب <bdi dir="ltr">${esc(actNo(o.id))}</bdi> · ${esc(o.status || '')}</div><div>${Number(o.total).toLocaleString('en-US')} ج</div></div>`).join('') || '<div style="font-size:13px;opacity:.7;margin-top:6px">مفيش طلب بالبيانات دي</div>';
+  }catch(e){ el.dataset.q = ''; el.textContent = e.message; }
+}
+function actPick(o){ S.actOrd = o; actLoad().then(() => actAll()); }
 function actPut(text){ if(!text) return; const t = $('txt'); t.value = text; autoH(t); sendIcon(); t.focus(); }
 async function actCall(k, kind, body){
   const id = S.cur;

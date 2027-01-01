@@ -13607,7 +13607,7 @@ const PAGE_T={'order-mail':'📧 إيميلات الأوردرات','noon':'🟡
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1408';
+const UI_BUILD = 'v1409';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -51626,7 +51626,7 @@ function _waaRender(){
   const sug = d.actions.filter(a => a.sug), btn = (a, hi) => `<button class="btn btn-sm ${hi ? '' : 'btn-ghost'}" ${a.off ? 'disabled' : ''} title="${escapeHtml(a.off || (a.write ? 'بيعرض معاينة الأول' : 'بيحط الرد في الخانة'))}"
       style="padding:2px 9px;font-size:11.5px;${hi ? 'background:#ecfdf5;color:#15803d;border-color:#86efac;font-weight:700;' : ''}${a.off ? 'opacity:.45;cursor:not-allowed;' : ''}" onclick="waaGo('${a.k}')">${a.i} ${escapeHtml(a.l)}</button>`;
   const ord = d.orders.length ? `<select class="form-input" style="width:auto;padding:1px 4px;font-size:11px;font-family:Roboto,sans-serif" onchange="_waa.ord=this.value;waaLoad()">${d.orders.map(o =>
-      `<option value="${escapeHtml(o.id)}" ${o.id === d.order ? 'selected' : ''}>${escapeHtml(String(o.id).replace(/^SH-/, ''))} · ${Number(o.total).toLocaleString('en-US')} · ${escapeHtml(o.status || '')}${o.delivery_type === 'pickup' ? ' · 🏪' : ''}</option>`).join('')}</select>` : '<span style="font-size:11px;color:var(--muted)">مفيش طلبات على الرقم</span>';
+      `<option value="${escapeHtml(o.id)}" ${o.id === d.order ? 'selected' : ''}>${escapeHtml(String(o.id).replace(/^SH-/, ''))} · ${Number(o.total).toLocaleString('en-US')} · ${escapeHtml(o.status || '')}${o.delivery_type === 'pickup' ? ' · 🏪' : ''}${o.other ? ' · 🔎 رقم تاني' : ''}</option>`).join('')}</select>` : '<span style="font-size:11px;color:var(--muted)">مفيش طلبات على الرقم</span>';
   const rs = (d.restock || []).filter(x => x.back_at).map(x => `<div style="background:#fef9c3;border-radius:6px;padding:3px 8px;font-size:11.5px;margin-top:4px;display:flex;gap:6px;align-items:center">🔔 رجع للستوك: <b>${escapeHtml(x.title)}</b>
       <button class="btn btn-sm" style="padding:0 8px;font-size:11px;margin-inline-start:auto" onclick="waaRestockMsg(${x.id})">✏️ حط رسالة</button><button class="btn btn-ghost btn-sm" style="padding:0 6px;font-size:11px" title="خلاص اتبلّغ" onclick="waaRestockDone(${x.id})">✓</button></div>`).join('');
   box.innerHTML = `<div style="margin-bottom:5px;border:1px dashed #86efac;border-radius:8px;padding:4px 6px">
@@ -51634,8 +51634,18 @@ function _waaRender(){
       <span style="font-size:11px;font-weight:800;color:#15803d">⚡ Lax Bot</span>${ord}
       ${sug.map(a => btn(a, true)).join('')}
       <button class="btn btn-ghost btn-sm" style="padding:1px 8px;font-size:11px;margin-inline-start:auto" onclick="_waa.open=!_waa.open;_waaRender()">${_waa.open ? '▲ اقفل' : '▼ كل الإجراءات'}</button></div>
+    ${d.note ? `<div style="background:#fffbeb;color:#92400e;border-radius:6px;padding:3px 8px;font-size:11.5px;margin-top:4px">${escapeHtml(d.note)}</div>` : ''}
+    ${_waa.open ? `<input id="waa-fq" class="form-input" dir="auto" autocomplete="off" style="width:100%;padding:4px 8px;font-size:12px;margin-top:5px" placeholder="🔎 طلب تاني: رقم الطلب أو موبايل أو إيميل (Enter)" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();waaFind(this.value)}"><div id="waa-fr"></div>` : ''}
     ${_waa.open ? `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">${d.actions.filter(a => !a.sug).map(a => btn(a, false)).join('')}</div>
       <div style="font-size:10.5px;color:var(--muted);margin-top:3px">الباهت مش متاح على الطلب ده — وقّف الماوس عليه تعرف ليه · بتقفلها من الإعدادات ← ⚡ Lax Bot — الأزرار</div>` : ''}${rs}</div>`;
+}
+// 🔎 v1409: العميل بيكلمنا من رقم تاني — الموظف يدوّر على الطلب ويشغّل عليه الأزرار
+async function waaFind(q){
+  const id = _wai.cur, el = $('waa-fr'); q = String(q || '').trim(); if(!el || !q) return;
+  el.textContent = '⏳';
+  const r = await apiFetch('/api/wa/actions/' + id + '/find?q=' + encodeURIComponent(q), 'GET'); if(_wai.cur !== id) return;
+  if(!r || r.error){ el.textContent = r?.error || _errText(_apiLastErr, 'فشل'); return; }
+  el.innerHTML = (r.orders || []).map(o => `<button class="btn btn-ghost btn-sm" style="padding:2px 9px;font-size:11.5px;margin:4px 0 0 4px" data-o="${escapeHtml(o.id)}" onclick="_waa.ord=this.dataset.o;waaLoad()">طلب ${escapeHtml(String(o.id).replace(/^SH-/, ''))} · ${Number(o.total).toLocaleString('en-US')} · ${escapeHtml(o.status || '')}</button>`).join('') || '<div style="font-size:11.5px;color:var(--muted);margin-top:4px">مفيش طلب بالبيانات دي</div>';
 }
 function _waaPut(text){
   const ta = $('wai-text'); if(!ta || !text) return;
