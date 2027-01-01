@@ -404,7 +404,7 @@ function setF(k, v){ F[k] = v; if(k === 'box') S.sel = null; localStorage.setIte
 if(F.ch === 'fb' || F.ch === 'ig') F.line = ''; else F.ch = F.line ? 'wa' : '';
 const srcKey = () => F.ch === 'fb' || F.ch === 'ig' ? F.ch : (F.line || '');
 const DDA = '<svg class="dda" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>';
-const boxOpts = () => { const c = S.counts || {}; return [['all', 'الكل', (c.open_n || 0) + (c.closed_n || 0)], ['open', 'مفتوحة', c.open_n], ['closed', 'مقفولة', c.closed_n]]; };
+const boxOpts = () => { const c = S.counts || {}; return [['all', 'الكل', (c.open_n || 0) + (c.closed_n || 0)], ['open', 'مفتوحة', c.open_n], ['closed', 'مقفولة', c.closed_n], ['blocked', 'محظورة', c.blocked_n]]; };
 const srcOpts = () => {
   const c = S.counts || {}, BL = c.by_line || {}, B = c.by_src || { ...BL, fb: c.ch_fb, ig: c.ch_ig };
   return [['', 'كل الخطوط', Object.values(BL).reduce((a, b) => a + b, 0)],
@@ -468,13 +468,13 @@ function renderList(){
   $('list').innerHTML = S.list.length ? S.list.map(c => {
     const nm = nameOf(c), sel = S.sel && S.sel.has(c.wa_id);
     const late = c.last_dir === 'in' && c.waiting_since && (Date.now() - new Date(c.waiting_since)) > S.alertMin * 60000 && c.status !== S.closed && !c.standby;
-    const cl = closedLast(c), tags = [cl ? closedTxt(c) : c.status, c.assigned_to ? '👤 ' + agName(c.assigned_to) : 'مش متوزّعة'].filter(Boolean).join(' · ');
+    const cl = closedLast(c), tags = [c.blocked ? '🚫 محظور' : '', cl ? closedTxt(c) : c.status, c.assigned_to ? '👤 ' + agName(c.assigned_to) : 'مش متوزّعة'].filter(Boolean).join(' · ');
     const op = SW.id === c.wa_id;
     return `<div class="swr ${op ? 'r' : ''}" data-id="${esc(c.wa_id)}">${op ? swPanes(c) : ''}<div class="row ${S.cur === c.wa_id ? 'cur' : ''}" ${op ? `style="transform:translateX(${SW_W}px)"` : ''} onclick="${S.sel ? `selToggle('${esc(c.wa_id)}')` : `openChat('${esc(c.wa_id)}')`}">
       ${S.sel ? `<div class="ck ${sel ? 'on' : ''}">${sel ? '✓' : ''}</div>` : ''}
       <div class="av" style="background:${c.avatar ? 'none' : avColor(c.wa_id)}">${avHtml(c, nm)}</div>
       <div class="rb"><div class="r1"><b dir="auto">${chIco(c.channel)}${c.name || c.handle ? esc(nm) : `<bdi dir="ltr">${esc(nm)}</bdi>`}</b>${lineTag(c.wa_id)}<span class="tm ${c.unread ? 'n' : ''}">${esc(ago(cl ? c.closed_at : c.last_msg_at))}</span></div>
-        <div class="r2"><span class="lt">${c.last_dir === 'out' ? '✓✓ ' : ''}${esc(c.last_text || '')}</span>${c.mgr_lock ? '🔒' : ''}${c.unread ? `<span class="ub">${c.unread}</span>` : ''}</div>
+        <div class="r2"><span class="lt">${c.last_dir === 'out' ? '✓✓ ' : ''}${esc(c.last_text || '')}</span>${c.blocked ? '🚫' : ''}${c.mgr_lock ? '🔒' : ''}${c.unread ? `<span class="ub">${c.unread}</span>` : ''}</div>
         <div class="tg">${esc(tags)}${late ? ' · <span style="color:var(--er)">⏰ مستني</span>' : ''}${c.flow === 'proof_review' ? ` · <span style="color:${pc[c.proof_level] || '#7c3aed'}">🧾 صورة تحويل</span>` : ''}${c.standby ? ' · 👀 ' + esc(S.other) : ''}</div></div></div></div>`;
   }).join('') : `<div class="empty">${F.f === 'mine' ? 'مفيش شاتات متوزّعة عليك 👌' : 'مفيش شاتات هنا'}</div>`;
 }
@@ -785,7 +785,9 @@ function menuOpen(ev){
     ${S.agents.map(a => `<button class="${c.assigned_to === a.username ? 'on' : ''}" onclick="assignTo('${esc(a.username)}')">${c.assigned_to === a.username ? '✓ ' : ''}${esc(a.name)}${a.username === S.me ? ' (أنا)' : ''}</button>`).join('')}
     ${c.assigned_to ? `<button onclick="assignTo(null)" style="color:var(--mu)">✕ شيل التوزيع</button>` : ''}
     <div class="mh" style="border-top:1px solid var(--bd);margin-top:4px">🏷️ الحالة</div>
-    ${(S.statuses || []).map(x => `<button class="${c.status === x ? 'on' : ''}" onclick="menuClose();setStatus(${esc(JSON.stringify(x))})">${c.status === x ? '✓ ' : ''}${esc(x)}</button>`).join('')}`;
+    ${(S.statuses || []).map(x => `<button class="${c.status === x ? 'on' : ''}" onclick="menuClose();setStatus(${esc(JSON.stringify(x))})">${c.status === x ? '✓ ' : ''}${esc(x)}</button>`).join('')}
+    <div style="border-top:1px solid var(--bd);margin-top:4px"></div>
+    ${c.blocked ? (c.blocked.can ? '<button onclick="menuClose();blkOff()">✅ فك البلوك</button>' : '') : '<button onclick="menuClose();blkOpen()" style="color:var(--er)">🚫 بلوك للعميل</button>'}`;
   document.body.append(bg, m);
   const w = m.offsetWidth, h = m.offsetHeight;
   m.style.top = Math.min(r.bottom + 4, innerHeight - h - 8) + 'px';
@@ -797,13 +799,38 @@ function renderSub(){ const c = S.contact || {}; const wa = !c.channel || c.chan
   $('c-sub').innerHTML = (wa ? lineTag(S.cur) : '') + [c.assigned_to ? esc(agName(c.assigned_to)) : 'مش متوزّعة', c.status ? esc(c.status) : ''].filter(Boolean).join(' · '); }
 function renderBars(){
   const c = S.contact || {}, b = []; let lock = false;
-  if(c.mgr_lock && c.mgr_lock !== S.me){ b.push(`<div class="warn r">🔒 المدير قافل الشات ده عليه — مينفعش ترد</div>`); lock = true; }
+  if(c.blocked){ const k = c.blocked;
+    b.push(`<div class="warn r">🚫 محظور${k.by ? ' بواسطة ' + esc(agName(k.by)) : ''}${k.reason ? ' · ' + esc(k.reason) : ''}${k.can ? '<button class="btn reop" onclick="blkOff()">✅ فك البلوك</button>' : ''}${blkNote(c) ? `<div style="font-size:12px;margin-top:4px;opacity:.85">${esc(blkNote(c))}</div>` : ''}</div>`); lock = true; }
+  else if(c.mgr_lock && c.mgr_lock !== S.me){ b.push(`<div class="warn r">🔒 المدير قافل الشات ده عليه — مينفعش ترد</div>`); lock = true; }
   else if(c.standby){ b.push(`<div class="warn">المحادثة دي مع ${esc(S.other || 'جهة تانية')} — للعرض بس</div>`); lock = true; }
   else if(c.window_open === false){
     const wa = !c.channel || c.channel === 'wa', can = wa && !/^000[1-9]/.test(String(S.cur));   // القالب بيطلع من الخط الأساسي بس
     b.push(`<div class="warn">⏰ عدّى ${wa ? '24 ' : ''}ساعة من آخر رسالة من العميل${can ? '<button class="btn reop" onclick="reopenOpen()">📤 افتح المحادثة تاني</button>' : wa ? ' — ابعت قالب من OrderPro' : ' — استنى لما العميل يبعت'}</div>`); lock = true; }
   $('c-bars').innerHTML = b.join('');
   $('cmp').hidden = lock; $('qr').hidden = lock; if(lock) $('botp').hidden = true;
+}
+// 🚫 v57: بلوك العميل — السيرفر بيوقف كل رسايله وبيعمل البلوك على واتساب/ماسنجر/إنستجرام نفسه
+const blkApp = c => c.channel === 'fb' ? 'ماسنجر' : c.channel === 'ig' ? 'إنستجرام' : 'واتساب';
+const blkNote = c => c.blocked.meta === 'wait' ? 'رسايله مابتعملش إشعار وبتفضل في «محظورة» بس. والبلوك هيكمل على واتساب نفسه لوحده أول ما يبعت رسالة.'
+  : c.blocked.meta === 'err' ? `رسايله مابتعملش إشعار وبتفضل في «محظورة» بس، بس ${blkApp(c)} نفسه رفض البلوك: ${c.blocked.meta_err}` : '';
+function blkOpen(){
+  const c = S.contact || {}, wa = blkApp(c) === 'واتساب';
+  S.blk = S.cur;
+  sheet(`<div class="sh-h"><b>🚫 بلوك للعميل</b><button class="ic" onclick="closeSheet()">✕</button></div>
+    <div style="font-size:13.5px;line-height:1.7;margin:0 2px 10px">مش هيقدر يبعتلنا على ${blkApp(c)}، ومحادثته هتروح لقايمة «محظورة».${wa ? '<br>⚠️ رسايل طلباته على واتساب (التأكيد والدفع والتوصيل) هتقف هي كمان.' : ''}</div>
+    <input class="reop-f" id="blk-r" maxlength="200" placeholder="السبب (اختياري)">
+    <button class="btn" id="blk-go" style="background:#b3261e;color:#fff" onclick="blkOn()">🚫 اعمل بلوك</button>`);
+}
+async function blkCall(id, body){ const r = await api(`/api/wa/conversations/${id}/block`, { method:'POST', body }); if(S.cur === id && S.contact){ S.contact.blocked = r.blocked; renderBars(); renderSub(); } pre.m.delete(id); loadList().catch(() => {}); if(S.cur === id) pollChat(); return r; }
+async function blkOn(){
+  const id = S.blk, go = $('blk-go'), reason = $('blk-r').value; go.disabled = true; go.textContent = 'لحظة…';
+  try{ const r = await blkCall(id, { on:true, reason }); closeSheet(); toast(r.blocked && r.blocked.meta === 'ok' ? '🚫 اتعمله بلوك' : '🚫 اتعمله بلوك عندنا — التفاصيل تحت في الشات', 3500); }
+  catch(e){ toast('❌ ' + e.message, 5000); go.disabled = false; go.textContent = '🚫 اعمل بلوك'; }
+}
+async function blkOff(force){
+  const id = S.cur; if(!force && !confirm('تفك البلوك؟ العميل هيقدر يبعتلنا تاني')) return;
+  try{ await blkCall(id, { on:false, force:!!force }); toast('✅ البلوك اتفك', 2500); }
+  catch(e){ if(!force && e.data?.can_force && confirm(e.message + '\n\nتشيله من عندنا بس؟ العميل ممكن يفضل مش عارف يبعت.')) return blkOff(true); toast('❌ ' + e.message, 5000); }
 }
 // 📤 v40: بعد 24 ساعة — قالب معتمد من جوه الشات، ولما العميل يرد الكتابة بتتفتح لوحدها
 async function reopenOpen(){
@@ -1150,6 +1177,8 @@ async function checkProof(id, btn){
 }
 // 👥 v1341: سطر التوزيع في نص الشات
 function evText(e){
+  if(e.kind === 'block') return `🚫 ${agName(e.by_user) || 'حد'} عمل بلوك للعميل${e.note ? ' · ' + e.note : ''}`;
+  if(e.kind === 'unblock') return `✅ ${agName(e.by_user) || 'حد'} فك البلوك`;
   if(e.kind === 'close') return e.by_user === 'auto:flow' ? '✅ المحادثة اتقفلت تلقائي من الفلو' : `✅ المحادثة اتقفلت بواسطة ${agName(e.by_user) || 'حد'}`;   // v43
   const to = e.to_user ? agName(e.to_user) : '', fr = e.from_user ? agName(e.from_user) : '';
   const by = String(e.by_user || '');
