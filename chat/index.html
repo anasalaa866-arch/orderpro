@@ -298,14 +298,19 @@ const desk = () => matchMedia('(min-width:900px)').matches;
 function toast(t, ms){ const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', ms || 2600); }
 async function api(path, opt){
   opt = opt || {};
-  const r = await fetch(API + path, { method: opt.method || 'GET', headers: { 'Content-Type':'application/json', ...(S.token ? { Authorization:'Bearer ' + S.token } : {}) },
+  // v56: opt.ms = أقصى انتظار. الآيفون لما يرجّع التطبيق من الخلفية ممكن يسيب الطلب متعلّق من غير رد ولا خطأ
+  const ac = opt.ms ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), opt.ms), cut = () => new Error('السيرفر اتأخر في الرد');
+  try{
+  const r = await fetch(API + path, { signal: ac ? ac.signal : undefined, method: opt.method || 'GET', headers: { 'Content-Type':'application/json', ...(S.token ? { Authorization:'Bearer ' + S.token } : {}) },
     body: opt.body ? JSON.stringify(opt.body) : undefined });
-  let j = null; try{ j = await r.json(); }catch(_){ j = {}; }
+  let j = null; try{ j = await r.json(); }catch(_){ if(ac && ac.signal.aborted) throw cut(); j = {}; }
   if(r.status === 401 && !opt.noAuth){ logout(true); throw new Error('سجّل دخول تاني'); }
   if(!r.ok) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { status:r.status, data:j });
   // v16: أي أكشن (إرسال/قفل/تحويل/حالة/جماعي) بيفك التحديد — وضع التحديد يفضل مفتوح عشان تحدد على طول
   if(opt.method && opt.method !== 'GET' && S.sel && S.sel.size && /\/(send|status|assign|bulk)$/.test(path)){ S.sel = new Set(); try{ renderBulk(); renderList(); }catch(_){} }
   return j;
+  }catch(e){ throw e.name === 'AbortError' ? cut() : e; }
+  finally{ clearTimeout(tm); }
 }
 const COLORS = ['#765544','#591c2c','#9c7a52','#8a5a62','#6b625c','#a8674a','#4f4640','#7d6b3f'];
 const avColor = s => COLORS[[...String(s || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
@@ -357,19 +362,40 @@ async function doLogin(){
 }
 function logout(silent){
   S.token = null; S.saved = null; localStorage.removeItem('laxchat_token'); clearInterval(S.pi); preClear(); clearInterval(S.ci); draftStash(); drafts.clear(); S.cur = null;
+  BT.n++; BT.up = false; BT.fails = 0; clearTimeout(BT.t); S.list = []; S.counts = {}; S.me = ''; $('list').innerHTML = WAIT; $('box').innerHTML = $('tabs').innerHTML = '';
   view('login'); if(!silent) toast('خرجت');
 }
+// 🤍 v56: الشاشة بتظهر فوراً، والقايمة بتيجي بعدها. قبل كده كل حاجة كانت مستخبية لحد رد السيرفر،
+//   فلو الآيفون قفل التطبيق في الخلفية والرد اتعلّق كانت بتفضل بيضا لحد ما يتقفل ويتفتح
+const WAIT = '<div class="empty">⏳</div>', LIST_MS = 20000;
+const BT = { n:0, at:0, up:false, fails:0, t:null, go:null };   // n رقم المحاولة · up القايمة جت والتحديث شغال · go شات مطلوب فتحه من إشعار
 async function boot(){
   if(!S.token){ view('login'); return; }
+  const n = ++BT.n; BT.at = Date.now(); BT.up = false; clearTimeout(BT.t);
+  if($('app').hidden){
+    BT.go = new URLSearchParams(location.search).get('c') || BT.go;
+    view('list'); history.replaceState({ v:'list' }, '', location.pathname);
+  }
+  if(!S.me) $('list').innerHTML = WAIT;
   try{ await loadList(); }
-  catch(e){ view('login'); $('l-err').textContent = e.status === 403 ? 'حسابك مالوش صلاحية محادثات واتساب' : e.message; if(e.status === 403){ localStorage.removeItem('laxchat_token'); S.token = null; } return; }
-  view('list'); history.replaceState({ v:'list' }, '');
+  catch(e){
+    if(!S.token){ $('l-err').textContent = e.message; return; }   // 401: رجع لشاشة الدخول
+    if(n !== BT.n) return;   // فيه محاولة أحدث شغالة
+    if(e.status === 403){ logout(true); $('l-err').textContent = 'حسابك مالوش صلاحية محادثات واتساب'; return; }
+    if(!S.me) $('list').innerHTML = `<div class="empty">📡 ${e.status ? esc(e.message) : 'مش قادرين نوصل للسيرفر'}<br>بنحاول تاني لوحدنا<br><button class="btn" style="width:auto;padding:10px 24px;margin-top:14px" onclick="boot()">حاول دلوقتي</button></div>`;
+    BT.t = setTimeout(boot, Math.min(30000, 3000 * 2 ** BT.fails++)); return;
+  }
+  if(n !== BT.n) return;
+  BT.up = true; BT.fails = 0;
   clearInterval(S.pi); S.pi = setInterval(() => { if(!document.hidden && (desk() || !S.cur)) loadList().catch(() => {}); }, S.poll * 1000);
   clearInterval(pre.t); pre.t = setInterval(preSync, PRE_EVERY); preSync();
   pushRefresh(); svBlobs.clear(); svLoad().catch(() => {});
-  const c = new URLSearchParams(location.search).get('c');
-  if(c){ history.replaceState({ v:'list' }, '', location.pathname); openChat(c); }
+  const c = BT.go; BT.go = null;
+  if(c && !S.cur) openChat(c);
 }
+// رجع للتطبيق أو النت رجع والقايمة لسه ماجتش ← محاولة جديدة بدل ما نستنى القديمة
+const bootAgain = () => { if(S.token && !BT.up && Date.now() - BT.at > 1500) boot(); };
+window.addEventListener('online', bootAgain);
 
 const F = JSON.parse(localStorage.getItem('laxchat_f') || 'null') || { box:'open', f:'mine', agent:'', ch:'' };
 if(F.f === 'unread') F.f = 'mine';   // التاب اتشال
@@ -425,7 +451,7 @@ async function bulk(action, value){
 }
 async function loadList(){
   const gen = pre.gen, lg = SW.lg, q = $('q').value.trim();
-  const r = await api(`/api/wa/conversations?f=${F.f}&box=${F.box}${F.ch ? '&ch=' + F.ch : ''}${F.agent ? '&agent=' + encodeURIComponent(F.agent) : ''}${F.line != null && F.line !== '' ? '&line=' + encodeURIComponent(F.line) : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`);
+  const r = await api(`/api/wa/conversations?f=${F.f}&box=${F.box}${F.ch ? '&ch=' + F.ch : ''}${F.agent ? '&agent=' + encodeURIComponent(F.agent) : ''}${F.line != null && F.line !== '' ? '&line=' + encodeURIComponent(F.line) : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`, { ms:LIST_MS });
   if(gen !== pre.gen) return;   // خرج من الحساب والرد لسه في السكة
   if(lg !== SW.lg) return;   // الرد ده اتطلب قبل سوايب غيّر القايمة ← قديم، وفيه تحميل جديد جاي
   S.list = (r.conversations || []).filter(x => !SW.hid.has(x.wa_id)); S.counts = r.counts || {}; S.me = r.me; S.quick = r.quick || []; S.poll = r.poll_s || 5; S.agents = r.agents || []; S.lines = (r.lines || []).map(l => l.n === 0 && l.color === '#16a34a' ? { ...l, color:'#591c2c' } : l);   // 🎨 v50: الأخضر القديم كان اللون الافتراضي لخط كافيلاكس
@@ -670,7 +696,7 @@ async function preWork(){
 async function preSync(){
   if(!S.token || document.hidden || pre.busy || Date.now() - pre.full < PRE_EVERY / 2) return;
   pre.busy = true; const gen = pre.gen;
-  try{ const r = await api('/api/wa/conversations?f=all&box=open'); if(gen === pre.gen) preFeed(r.conversations || [], true); }catch(_){} finally{ pre.busy = false; }
+  try{ const r = await api('/api/wa/conversations?f=all&box=open', { ms:LIST_MS }); if(gen === pre.gen) preFeed(r.conversations || [], true); }catch(_){} finally{ pre.busy = false; }
 }
 // ✏️ v8: تعديل الطلب — بيفتح «تعديل الطلب» بتاع OrderPro في تاب لوحده (نفس الحساب)
 function ordEdit(id){
@@ -1663,7 +1689,7 @@ window.addEventListener('popstate', e => {
   else if(S.cur && !desk()) closeChat();
 });
 window.addEventListener('resize', () => { $('b-back').hidden = desk(); });
-document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(S.cur){ pollChat(); markRead(); } if(S.token){ loadList().catch(() => {}); preSync(); } } else if(S.rec) recStop(false); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ if(S.cur){ pollChat(); markRead(); } if(S.token && !BT.up) bootAgain(); else if(S.token){ loadList().catch(() => {}); preSync(); } } else if(S.rec) recStop(false); });
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', ev => {
