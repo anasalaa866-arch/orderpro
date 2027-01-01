@@ -6,7 +6,8 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if(e.request.method !== 'GET' || u.origin !== location.origin) return;   // الـ API دايماً من النت
-  const net = fetch(e.request).then(r => { if(r.ok){ const cp = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, cp)).catch(() => {})); } return r; });
+  const net = fetch(e.request).then(r => { if(r.ok){ const cp = r.clone(); caches.open(CACHE).then(c => c.put(e.request, cp)).catch(() => {}); } return r; });
+  e.waitUntil(net.catch(() => {}));   // الرد المتأخر يتحفظ للمرة الجاية
   const saved = () => caches.match(e.request).then(r => r || caches.match('./index.html'));
   // v56: فتح الصفحة نفسها مايستناش النت أكتر من 4 ثواني — بعدها النسخة المحفوظة بدل شاشة بيضا
   const slow = e.request.mode === 'navigate' ? new Promise(ok => setTimeout(ok, 4000)).then(saved).then(r => r || net) : net;
