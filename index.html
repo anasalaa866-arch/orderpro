@@ -12670,6 +12670,15 @@ body.solo #page-wa-inbox .wai{height:calc(100vh - 62px)}
           <!-- يتولد تلقائياً من buildPermissionsGrid() -->
         </div>
       </div>
+      <!-- 🙈 v1412: السيرفر هو اللي بيخفي — الخانة دي بتحدد التاريخ بس -->
+      <div class="fg" id="au-tre-box">
+        <label>🙈 إخفاء حركات الخزنة اللي قبل يوم</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="date" id="au-tre-from" style="flex:1">
+          <button type="button" class="btn btn-ghost btn-xs" onclick="document.getElementById('au-tre-from').value=''">يشوف الكل</button>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:4px">فاضي = يشوف كل الحركات. لو حددت يوم، اللي قبله مابيظهرش للمستخدم ده، وبيبان له مجموعه بس كرصيد أول المدة عشان الرصيد يفضل مظبوط.</div>
+      </div>
     </div>
     <div class="mft">
       <button class="btn btn-ghost" onclick="closeM('m-add-user')">إلغاء</button>
@@ -13610,7 +13619,7 @@ const PAGE_T={'order-mail':'📧 إيميلات الأوردرات','noon':'🟡
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1411';
+const UI_BUILD = 'v1412';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -32522,6 +32531,7 @@ function openAddUser(){
   editingUsername=null;
   ['au-name','au-username','au-pass'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   document.getElementById('add-user-modal-title').textContent='+ مستخدم جديد';
+  document.getElementById('au-tre-from').value='';
   const hint=document.getElementById('au-pass-hint');
   if(hint)hint.style.display='none';
   // اعمل grid بكل الصفحات متاحة كـ default (ماعدا settings)
@@ -32541,6 +32551,7 @@ function openEditUser(username){
   document.getElementById('au-name').value=u.name||'';
   document.getElementById('au-username').value=u.username||'';
   document.getElementById('au-pass').value='';
+  document.getElementById('au-tre-from').value=u.treFrom||'';
   document.getElementById('add-user-modal-title').textContent='✏️ تعديل المستخدم';
   const hint=document.getElementById('au-pass-hint');
   if(hint)hint.style.display='';
@@ -32580,14 +32591,16 @@ async function saveUser(){
     toast('❗ أدخل كلمة المرور للمستخدم الجديد');return;
   }
 
-  const userData = {username, name, role:'custom', pages, active:true};
+  const treFrom = document.getElementById('au-tre-from')?.value || '';   // 🙈 v1412
+  const userData = {username, name, role:'custom', pages, active:true, treFrom};
   if(passHash) userData.passHash = passHash;
 
   // 🆕 v237: استنى الـ Backend response قبل ما تحفظ في localStorage
   if(API_URL){
     try{
       // 🔧 v294: ابعت passHash بس لو موجود (تغيير كلمة مرور)
-      const payload = {username, name, pages, active:true};
+      const payload = {username, name, pages, active:true, treFrom};
+      if(!treFrom && editingUsername && sysUsers.find(u=>u.username===editingUsername)?.treFrom === undefined) delete payload.treFrom;   // الجهاز ماعرفش القيمة الحالية ← مانمسحهاش
       if(passHash) payload.passHash = passHash;
 
       const r = await apiFetch('/api/users','POST', payload);
@@ -33552,6 +33565,7 @@ function renderSettleHistory(){
 }
 
 var _treasuries = []; // [{id, name, opening, note}]
+var _treHideFrom = '';   // 🙈 v1412: أول يوم المستخدم ده يشوفه في الخزنة (من السيرفر)
 var _treasuryTx = []; // [{id, treasuryId, type:'in'/'out', amount, reason, date}]
 var _activeTreasuryId = null;
 var _txType = 'in';
@@ -35264,7 +35278,7 @@ async function loadTreasury(){
       apiFetch('/api/treasuries'),
       apiFetch('/api/treasury-tx')
     ]);
-    if(r1?.treasuries) _treasuries = r1.treasuries;
+    if(r1?.treasuries){ _treasuries = r1.treasuries; _treHideFrom = r1.treFrom || ''; }
     if(r2?.transactions) _treasuryTx = r2.transactions;
   }catch(e){ console.error('loadTreasury:', e); }
 }
@@ -35463,6 +35477,7 @@ function _treRangeDefault(force){
   const f = document.getElementById('treasury-from'), t = document.getElementById('treasury-to');
   if(!f || !t) return;
   if(force || !f.value){ const d = new Date(Date.now() - 29 * 86400000); f.value = _treYmd(d.toISOString()); }
+  f.min = _treHideFrom; if(_treHideFrom && f.value < _treHideFrom) f.value = _treHideFrom;
   if(force || !t.value) t.value = _treYmd(new Date().toISOString());
 }
 function renderTreasuryTx(tId){
