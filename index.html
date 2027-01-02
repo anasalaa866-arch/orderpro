@@ -13619,7 +13619,7 @@ const PAGE_T={'order-mail':'📧 إيميلات الأوردرات','noon':'🟡
 let API_URL=localStorage.getItem('orderpro_api')||'https://orderpro-backend-production.up.railway.app';
 // 🏷️ v803: نسخة الواجهة. بتتحدّث مع كل رفعة، وبتظهر تحت القايمة
 //   جنب نسخة السيرفر — فلو واحدة فيهم قديمة تبان على طول.
-const UI_BUILD = 'v1416';
+const UI_BUILD = 'v1417';
 // 🏠 v1325: OrderPro لبيتلاكس — المتجر المختار (بيتحفظ على الجهاز). الصفحات اللي بتدعمه بس بتتأثر.
 let _opStore = (() => { try{ return localStorage.getItem('op_store') === 'beitlax' ? 'beitlax' : 'cafelax'; }catch(e){ return 'cafelax'; } })();
 let _opMe = null;
@@ -18212,57 +18212,31 @@ async function printPackingSlip(orderId){
   const ok = await _checkAndWarnIfPrintedBefore(orderId, 'invoice');
   if(!ok){ toast('تم إلغاء الطباعة'); return; }
 
-  // جرّب الفاتورة المخزنة من الـ backend أولاً (أسرع + صور مضمونة)
-  if(API_URL){
-    try{
-      const invoiceUrl = API_URL.replace(/\/$/,'')+'/api/orders/'+encodeURIComponent(orderId)+'/invoice';
-      // تحقق أن الـ endpoint شغال قبل ما نفتح نافذة
-      const testResp = await fetch(invoiceUrl, { method: 'HEAD' }).catch(()=>null);
-      if(testResp && testResp.ok){
-        const w = window.open(invoiceUrl, '_blank', 'width=900,height=1000');
-        if(w){
-          // 🆕 v259: انتظر signal "invoice-ready" من النافذة (الصور جاهزة فعلاً)
-          // بدل setTimeout(1500) اللي كان guess
-          let printed = false;
-          const tryPrint = () => {
-            if(printed) return;
-            printed = true;
-            try{ w.focus(); w.print(); }catch(e){}
-          };
-          
-          // listener للـ event
-          const onMsg = (ev) => {
-            if(ev.source !== w) return;
-            if(ev.data && ev.data.type === 'invoice-ready'){
-              window.removeEventListener('message', onMsg);
-              tryPrint();
-            }
-          };
-          window.addEventListener('message', onMsg);
-          
-          // safety timeout - 5 ثوان كحد أقصى (لو الـ signal فشل، نطبع برضو)
-          setTimeout(() => {
-            window.removeEventListener('message', onMsg);
-            tryPrint();
-          }, 5000);
-          
-          // 🆕 v154: سجّل الطباعة
-          _logPrintAction(orderId, 'invoice');
-          return;
-        }
-      } else {
-        console.log('Invoice endpoint not ready, using legacy print');
-      }
-    }catch(e){ console.warn('cached invoice failed, falling back:', e); }
+  // 🧾 v1417: نفس فاتورة الدفعة من السيرفر، بكود الفتح فوق وكود القفل تحت.
+  //   قبل كده السؤال كان بيروح من غير تسجيل دخول فالسيرفر يرفضه، وكل طباعة فردية كانت بتطلع بالشكل القديم من غير أكواد
+  const w = window.open('', '_blank', 'width=900,height=1000');
+  if(w) w.document.write('<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><title>الفاتورة</title></head><body style="font:700 18px Cairo,Tahoma,sans-serif;text-align:center;padding-top:80px">جاري تجهيز الفاتورة...</body></html>');
+  const r = API_URL ? await _withTimeout(apiFetch('/api/invoices/batch-html', 'POST', { orderIds: [orderId] }).catch(() => null), 25000) : null;
+  const html = r?.invoices?.[0]?.html;
+  if(w?.closed) return;
+  if(html){
+    if(w){
+      let printed = false;
+      const go = () => { if(printed) return; printed = true; window.removeEventListener('message', onMsg); try{ w.focus(); w.print(); }catch(e){} };
+      const onMsg = ev => { if(ev.source === w && ev.data?.type === 'invoice-ready') go(); };
+      window.addEventListener('message', onMsg);   // الفاتورة بتبلّغ لما الصور تجهز
+      setTimeout(go, 5000);
+      w.document.open(); w.document.write(html); w.document.close();
+    } else if(!(await _openPrintHtml(html.replace('</body>', '<script>addEventListener("load",()=>setTimeout(()=>print(),500))<\/script></body>'), 1))) return;   // المتصفح منع النافذة
+  } else {
+    // السيرفر مردّش أو الطلب مش متسجّل عليه: الشكل القديم أحسن من مفيش
+    toast('⚠️ السيرفر مارجّعش الفاتورة، فهتطلع من غير أكواد التحضير. اطبعها تاني لما النت يرجع', 'error');
+    await printPackingSlipLegacy(orderId, w);
   }
-
-  // Fallback — الطريقة القديمة لو الـ backend مش شغال أو الـ endpoint مش موجود
-  await printPackingSlipLegacy(orderId);
-  // 🆕 v154: سجّل الطباعة بعد ما الـ legacy تخلص
-  _logPrintAction(orderId, 'invoice');
+  _logPrintAction(orderId, 'invoice');   // v154
 }
 
-async function printPackingSlipLegacy(orderId){
+async function printPackingSlipLegacy(orderId, win){
   const o = orders.find(x=>x.id===orderId);
   if(!o){ toast('❗ الطلب غير موجود'); return; }
 
@@ -18377,7 +18351,8 @@ async function printPackingSlipLegacy(orderId){
     : _sn==='pos' ? 'POS'
     : /^\d+$/.test(_sn) ? 'Mobile App'
     : _sn;
-  const w = window.open('','_blank','width=900,height=1000');
+  const w = win || window.open('','_blank','width=900,height=1000');
+  if(win) w.document.open();
   w.document.write(`<!DOCTYPE html><html lang="en"><head>
   <meta charset="UTF-8"><title>Order ${orderNum}</title>
   <style>
